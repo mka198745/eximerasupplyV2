@@ -37,7 +37,8 @@ Après extraction, şu yollar oluşmalı:
 
 cPanel → Setup Node.js App:
 
-  Node.js Version:    22.x (en az 20.9)
+  Node.js Version:    24.x (EN AZ 22.13 — node:sqlite Node içinde gömülü,
+                      22.13 altı sürümler --experimental-sqlite'sız açılmaz)
   Application Mode:   Production
   Application Root:   public_html/eximerasupply
   Application URL:    YOUR_DOMAIN
@@ -56,7 +57,8 @@ Panel → Environment Variables → satır satır ekleyin:
   Name: NODE_ENV              Value: production
   Name: HOSTNAME              Value: 0.0.0.0
   Name: DB_ENGINE             Value: sqlite
-  Name: SQLITE_PATH           Value: sqlite:/home/EXIMASUPPLY/public_html/eximerasupply/data/eximera.sqlite
+  Name: SQLITE_PATH           Value: /home/EXIMASUPPLY/public_html/eximerasupply/data/eximera.sqlite
+                              (DÜZ yol — "sqlite:" öneki KOYMAYIN, kod öneki kırmaz)
   Name: NEXT_PUBLIC_SITE_URL  Value: https://YOUR_DOMAIN
 
 **PORT satırı EKLEMEYİN** — panel Passenger doğru portu kendisi verir.

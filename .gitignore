@@ -28,3 +28,7 @@ data/*.sqlite-wal
 Thumbs.db
 .idea/
 .vscode/
+
+# Dağıtım üretimleri
+.build-staging/
+eximerasupply-prebuilt.zip

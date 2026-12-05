@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Build estimetrasyonunda yapay zekâ/LLM hiç kullanılmaz — kural tabanlı.
   // Veritabanı node:sqlite ile sunucu tarafında; client'e içerik gönderilmez.
-  output: "standalone",
-  // node:sqlite Next.js server side'da builtin — external package gerektirmez
+  // NOT: Custom server (server.ts) doğrudan .next'i servis eder; standalone
+  // çıktısı kullanılmadığı için üretilmez (zip boyutu ~64MB küçülür).
   serverExternalPackages: ["node:sqlite"],
   async headers() {
     return [

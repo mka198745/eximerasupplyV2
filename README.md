@@ -32,6 +32,11 @@ npm run admin:create "EnAz12KarakterParola" "admin"
 `MYSQL_*` değişkenleri tanımlanır. Hosting (cPanel/Passenger) kurulum
 adımları için `KURULUM.txt` dosyasına bakın.
 
+## Canlıya alma (cPanel/CloudLinux)
+
+Hazır paket modeli ve panel ayarları için `docs/DEPLOY-GUZELHOSTIN.md` dosyasına,
+zip üretimi için `node scripts/make-prebuilt-zip.mjs` komutuna bakın.
+
 ## Notlar
 
 - Yapay zekâ katmanı tamamen kural tabanlıdır (`src/server/ruleEngine.ts`);

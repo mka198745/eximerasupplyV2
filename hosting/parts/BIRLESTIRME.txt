@@ -1,0 +1,10 @@
+Bu klasördeki parçalar prebuilt zip'in 80MB bölünmüş halidir (GitHub 100MB blob limiti).
+
+Birleştirme:
+  cat eximera.part-00 eximera.part-01 > eximerasupply-prebuilt.zip
+
+Bütünlük doğrulama (sha256):
+  2e764de38a391b76e125ac772e6b1604c0d9997baa74947cdbdf5d587826bd30
+
+Ardından: unzip -q eximerasupply-prebuilt.zip  (zip kökü = uygulama kökü)
+Kurulum: docs/DEPLOY-GUZELHOSTIN.md

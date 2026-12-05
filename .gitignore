@@ -1,0 +1,30 @@
+# Bağımlılıklar
+node_modules/
+
+# Next.js build çıktısı
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# Ortam dosyaları
+.env
+.env.local
+.env.production
+.env.*
+!.env.example
+
+# Geçici / log
+tmp/
+*.log
+npm-debug.log*
+
+# SQLite çalışma zamanı yan dosyaları (WAL/SHM — veritabanı ana dosyası kalır)
+data/*.sqlite-shm
+data/*.sqlite-wal
+
+# İşletim sistemi / editör
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

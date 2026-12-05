@@ -146,6 +146,7 @@ curl -sS $BASE/api/no-such-endpoint              # 404 JSON (askıda kalmamalı)
 
 | Belirti | Sebep / Çözüm |
 |---|---|
+| Terminalde `bash: node: command not found` | Node selector terminal PATH'ine otomatik girmez — `source ~/nodevenv/public_html/eximerasupply/24/bin/activate` çalıştırın (sürüm klasörünü `ls ~/nodevenv/public_html/eximerasupply/` ile görün) veya node'u tam yolla çağırın: `~/nodevenv/public_html/eximerasupply/24/bin/node scripts/set-admin-password.mjs "Parola" "admin"` (Passenger siteyi zaten bu binary ile çalıştırır; bu yalnızca terminal sorunu) |
 | Boot'ta `ERR_UNKNOWN_FILE_EXTENSION` / `.ts` hatası | Eski `start-standalone.mjs` — tsx programatik kaydı bu dosyada; güncel zip'i kullanın |
 | Boot'ta `node:sqlite` yok hatası | Node selector < 22.13 — Node 24.x seçin |
 | `SQLITE_PATH` ile boot patlaması | `sqlite:` öneki koymuşsunuz — düz mutlak yol yazın |

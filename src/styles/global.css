@@ -32,21 +32,7 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
-/* Tablet viewports (768px+) render the exact desktop layout scaled proportionally */
-@media (min-width: 768px) and (max-width: 1359.98px) {
-  html {
-    font-size: calc(100vw / 85);
-  }
-  .text-\[9px\] {
-    font-size: 0.5625rem;
-  }
-  .text-\[10px\] {
-    font-size: 0.625rem;
-  }
-  .text-\[11px\] {
-    font-size: 0.6875rem;
-  }
-}
+/* Tablet (>=600px) masaüstü düzenini birebir render eder (ölçekleme kaldırıldı). */
 
 body {
   font-family: var(--font-family);

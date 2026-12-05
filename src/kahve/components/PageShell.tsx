@@ -36,7 +36,7 @@ export default function PageShell({ children }: { children: ReactNode }) {
 
   /* Tablet/masaüstü genişliğine geçildiğinde mobil drawer açık kalmamalı. */
   useEffect(() => {
-    const desk = window.matchMedia("(min-width: 600px)");
+    const desk = window.matchMedia("(min-width: 768px)");
     const close = () => {
       if (desk.matches) setMobileOpen(false);
     };

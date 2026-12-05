@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@theme {
+  --breakpoint-md: 767.98px;
+  --breakpoint-lg: 767.99px;
+  --breakpoint-xl: 768px;
+  --breakpoint-desk: 768px;
+  --breakpoint-2xl: 1280px;
+  --color-brand-navy: #0b1f3a;
+  --color-brand-blue: #1f5eff;
+  --color-brand-silver: #bfc5ce;
+  --color-brand-green: #00a86b;
+  --color-brand-surface: #f5f7fa;
+  --color-brand-text: #172033;
+  --color-primary-50: #EFF6FF;
+  --color-primary-100: #DBEAFE;
+  --color-primary-600: #2563EB;
+  --color-primary-700: #1D4ED8;
+  --color-primary-900: #1E3A8A;
+  --color-primary-950: #172554;
+  --color-accent-500: #F97316;
+  --color-accent-600: #EA580C;
+}
+
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
+}
+
+.animate-marquee {
+  animation: marquee 30s linear infinite;
+}
+
+.animate-marquee:hover {
+  animation-play-state: paused;
+}
+
+@keyframes dark-orange-pulse {
+  0%, 100% {
+    transform: scale(1);
+    filter: drop-shadow(0 2px 8px rgba(194, 65, 12, 0.3));
+  }
+  50% {
+    transform: scale(1.025);
+    filter: drop-shadow(0 6px 20px rgba(234, 88, 12, 0.75));
+  }
+}
+
+.animate-dark-orange-attention {
+  animation: dark-orange-pulse 2s infinite ease-in-out;
+}
+
+@keyframes gradient-sheen {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+.text-gradient-sheen {
+  background-size: 200% 100%;
+  animation: gradient-sheen 5s linear infinite;
+}
+
+

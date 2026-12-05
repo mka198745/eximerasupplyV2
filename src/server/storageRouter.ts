@@ -1,0 +1,178 @@
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import { randomUUID, createHash } from 'node:crypto';
+import { temporaryAccessConfig } from './temporaryAccess';
+import { passwordlessAdminConfig } from './passwordlessAccess';
+import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getStore, getStoreAsync } from './database';
+
+export const storageRouter = Router();
+export function cookie(req: Request, name: string): string { return (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1) || ''; }
+export async function adminSession(req: Request) { const store = await getStoreAsync(); return store.session(cookie(req,'wxm_session')); }
+export function requireAdmin(req: Request,res: Response,next: NextFunction) {
+  void (async () => {
+    const session = await adminSession(req);
+    if (!session) { res.status(401).json({error:'Yönetici oturumu gerekli.'}); return; }
+    next();
+  })();
+}
+export function writeGuard(req: Request,res: Response,next: NextFunction) {
+  if (req.headers['x-wxm-request'] !== '1') { res.status(403).json({error:'İstek doğrulanamadı.'}); return; }
+  next();
+}
+const attempts = new Map<string,{count:number;at:number}>();
+function rateLimit(req: Request,res: Response,next: NextFunction) {
+  const key = req.ip || 'unknown'; const now = Date.now();
+  const entry = attempts.get(key); const row = !entry || now-entry.at>60000 ? {count:0,at:now} : entry;
+  row.count++; attempts.set(key,row);
+  if (attempts.size>10000) for(const [k,v] of attempts) if(now-v.at>60000) attempts.delete(k);
+  if(row.count>500) {res.status(429).json({error:'Çok fazla istek. Bir dakika sonra tekrar deneyin.'});return;}
+  next();
+}
+function visitorScope(req: Request,res: Response) {
+  let id = cookie(req,'wxm_visitor');
+  if (!/^[a-f0-9-]{36}$/.test(id)) {
+    id = randomUUID();
+    res.cookie('wxm_visitor',id,{httpOnly:true,sameSite:'lax',secure:req.secure || req.headers['x-forwarded-proto']==='https',maxAge:31536000000,path:'/'});
+  }
+  return 'visitor:'+id;
+}
+storageRouter.use((_req,res,next) => { res.setHeader('Cache-Control','no-store'); next(); });
+storageRouter.get('/bootstrap',async (req,res) => {
+  const db = await getStoreAsync(); const admin = await adminSession(req); const scope = visitorScope(req,res);
+  const allRows = await db.rows();
+  const rows = allRows.filter(r => (admin ? ADMIN_KEYS : PUBLIC_KEYS).has(r.key)).map(r => {
+    if (!admin && r.key === 'wxm_blog_posts') return {...r,value:JSON.stringify(JSON.parse(r.value).filter((p:any) => p.status==='published'))};
+    if (!admin && r.key === 'wxm_blog_comments') return {...r,value:JSON.stringify(JSON.parse(r.value).filter((p:any) => p.status==='approved').map(({authorEmail,...c}:any) => c))};
+    return r;
+  });
+  const prefRows = await db.rows(scope);
+  res.json({engine: (db as any).pool ? 'MySQL' : 'SQLite', user:admin || null, rows:[...rows,...prefRows.filter(r => PREF_KEYS.has(r.key))]});
+});
+async function login(req:Request,res:Response,credentials:unknown) {
+  const {username,password} = (credentials || {}) as {username?:unknown;password?:unknown};
+  if(typeof username!=='string'||(password!==undefined&&(typeof password!=='string'||password.length>1024))) {res.status(400).json({error:'Geçersiz giriş.'});return;}
+  const db = getStore();
+  if(!await db.db.prepare('SELECT id FROM users LIMIT 1').get()) {res.status(503).json({error:'Yönetici henüz oluşturulmamış. Sunucuda npm run admin:create komutunu çalıştırın.'});return;}
+  // Şifresiz portal girişi: parola gönderilmemiş/boşsa yalnızca portal kullanıcı doğrulanır.
+  // Yönetici (admin) girişi için parola her zaman zorunludur.
+  if(password===undefined||password==='') {
+    const user=await db.db.prepare('SELECT id,role,active,company_id FROM users WHERE username=?').get(username) as {id:string;role:string;active:number;company_id:string|null} | undefined;
+    if(!user||user.role==='admin'||!user.active||!user.company_id) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
+    const token=db.createSession(user.id,86400000);
+    if(!token) {res.status(500).json({error:'Oturum oluşturulamadı.'});return;}
+    res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+    res.json({ok:true});
+    return;
+  }
+  const token = db.login(username,password);
+  if(!token) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
+  res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+  res.json({ok:true});
+}
+storageRouter.post('/login',writeGuard,rateLimit,async (req,res)=>{ await login(req,res,req.body); });
+storageRouter.get('/temporary-access',(_req,res)=>{
+  const config=temporaryAccessConfig();
+  res.json(config ? {enabled:true,username:config.username,expiresAt:config.expiresAt} : {enabled:false});
+});
+storageRouter.post('/temporary-login',writeGuard,rateLimit,async (req,res)=>{
+  const config=temporaryAccessConfig();
+  if(!config){res.status(403).json({error:'Geçici otomatik giriş kapalı veya süresi dolmuş.'});return;}
+  await login(req,res,config);
+});
+storageRouter.get('/passwordless-access',(_req,res)=>{
+  const config=passwordlessAdminConfig();
+  res.json(config ? {enabled:true} : {enabled:false});
+});
+storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
+  if(!passwordlessAdminConfig()){res.status(403).json({error:'Şifresiz giriş kapalı.'});return;}
+  const db=getStore();
+  if(!await db.db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){res.status(503).json({error:'Yönetici hesabı henüz oluşturulmamış.'});return;}
+  const user=await db.db.prepare("SELECT id,username,role FROM users WHERE role='admin' ORDER BY created_at LIMIT 1").get() as {id:string;username:string;role:string};
+  const token=db.createSession(user.id,86400000);
+  if(!token){res.status(500).json({error:'Şifresiz oturum oluşturulamadı.'});return;}
+  res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+  res.json({ok:true,user:{id:user.id,username:user.username,role:user.role}});
+});
+storageRouter.post('/logout',writeGuard,async (req,res) => {getStore().logout(cookie(req,'wxm_session'));res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
+storageRouter.patch('/state',writeGuard,(req,res) => {
+  const changes = req.body?.changes;
+  if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}
+  const admin = adminSession(req); const visitor = visitorScope(req,res);
+  const keys = new Set<string>();
+  for(const c of changes) {
+    if(!c || typeof c.key!=='string' || keys.has(c.key) || !Number.isSafeInteger(c.revision) || c.revision<0 || (typeof c.value!=='string' && c.value!==null) || (c.value?.length || 0)>15_000_000) {res.status(400).json({error:'Geçersiz veri.'});return;}
+    keys.add(c.key);
+    if(!PREF_KEYS.has(c.key) && (!admin || !ADMIN_KEYS.has(c.key))) {res.clearCookie('wxm_session',{path:'/'});res.status(403).json({error:'Bu veriyi değiştirme izniniz yok.'});return;}
+    if(c.value!==null) {
+      if(PREF_KEYS.has(c.key)) {
+        if(!(c.key==='eximera_lang'?['tr','en']:['light','dark']).includes(c.value)) {res.status(422).json({error:'Geçersiz tercih.'});return;}
+      } else if(c.key!=='wxm_active_theme_id') {
+        try { const parsed = JSON.parse(c.value); if(parsed===null || typeof parsed!=='object' && !['wxm_blog_enabled'].includes(c.key)) throw Error(); }
+        catch {res.status(422).json({error:`Geçersiz JSON: ${c.key}`});return;}
+      }
+    }
+  }
+  try {
+    const rows = getStore().batch(changes.map(c => ({...c,scope:PREF_KEYS.has(c.key)?visitor:'global'})));
+    res.json({ok:true,rows});
+  } catch(error) {
+    if(error instanceof ConflictError) {res.status(409).json({error:error.message});return;}
+    throw error;
+  }
+});
+storageRouter.get('/database',requireAdmin,async (_req,res)=>{ const db = await getStoreAsync(); res.json(await db.health()); });
+storageRouter.get('/export',requireAdmin,async (_req,res) => {
+  const db = await getStoreAsync();
+  const rows = await db.rows();
+  const records = await db.db.prepare('SELECT id,collection,owner,payload,created_at FROM records').all();
+  res.setHeader('Content-Disposition','attachment; filename="eximera-state-backup.json"');
+  res.json({version:1,engine:'MySQL',exportedAt:new Date().toISOString(),rows:rows.filter(r=>ADMIN_KEYS.has(r.key)),records});
+});
+storageRouter.get('/profile',requireAdmin,async (req,res) => {
+  const admin=await adminSession(req); const profile=await (await getStoreAsync()).getProfile(admin?.id || '');
+  if(!profile) {res.status(404).json({error:'Hesap bulunamadı.'});return;}
+  res.json(profile);
+});
+storageRouter.post('/password',writeGuard,rateLimit,requireAdmin,async (req,res) => {
+  const body=req.body || {};
+  if(typeof body.currentPassword!=='string'||typeof body.newPassword!=='string') {res.status(400).json({error:'Geçersiz parola isteği.'});return;}
+  try{
+    const admin=await adminSession(req);
+    await (await getStoreAsync()).changePassword(admin!.id,body.currentPassword,body.newPassword,createHash('sha256').update(cookie(req,'wxm_session')).digest('hex'));
+    res.json({ok:true});
+  }catch(error){res.status(422).json({error:error instanceof Error?error.message:'Parola değiştirilemedi.'});}
+});
+storageRouter.post('/submissions',writeGuard,rateLimit,async (req,res) => {
+  const body=req.body;
+  if(!body || typeof body.formId!=='string'||typeof body.formName!=='string'||!body.data||typeof body.data!=='object'||Array.isArray(body.data)||Object.keys(body.data).length>50 || Object.values(body.data).some(v=>typeof v!=='string'||v.length>12000)) {res.status(422).json({error:'Geçersiz başvuru.'});return;}
+  const db=await getStoreAsync(); const forms=await db.json<any[]>('wxm_forms',[]);
+  if(!forms.some(f=>f.id===body.formId&&f.active!==false)) {res.status(422).json({error:'Başvuru formu aktif değil.'});return;}
+  const submission={id:randomUUID(),formId:body.formId,formName:body.formName.slice(0,200),data:body.data,status:'pending',submittedAt:new Date().toISOString()};
+  await db.transaction(async()=>{
+    await db.put('wxm_submissions',JSON.stringify([submission,...(await db.json<any[]>('wxm_submissions',[]))]));
+    db.put('wxm_forms',JSON.stringify(forms.map(f=>f.id===body.formId?{...f,submissionsCount:(f.submissionsCount||0)+1}:f)));
+    db.addRecord('audit',{action:'submission.created',id:submission.id,ip:req.ip});
+  });
+  res.status(201).json({ok:true,id:submission.id});
+});
+storageRouter.post('/blog/:id/:action',writeGuard,rateLimit,async (req,res) => {
+  const id=String(req.params.id); const action=String(req.params.action); const db=await getStoreAsync();
+  if(!['view','like','comment'].includes(action)) {res.sendStatus(404);return;}
+  let found=false;
+  await db.transaction(async()=>{
+    const posts=await db.json<any[]>('wxm_blog_posts',[]);
+    const post=posts.find((p:any)=>String(p.id)===id && p.status==='published');
+    if(!post)return;
+    found=true;
+    if(action==='comment') {
+      const data=req.body;
+      if(typeof data?.content!=='string'||!data.content.trim()||data.content.length>5000||typeof data?.authorName!=='string') {found=false;return;}
+      const comment={id:randomUUID(),postId:id,postTitle:post.title,authorName:data.authorName.slice(0,100),authorEmail:String(data.authorEmail||'').slice(0,200),content:data.content,status:'pending',likes:0,createdAt:new Date().toISOString()};
+      await db.put('wxm_blog_comments',JSON.stringify([comment,...(await db.json<any[]>('wxm_blog_comments',[]))]));
+    } else {
+      const key=action==='like'?'likes':'views';
+      await db.put('wxm_blog_posts',JSON.stringify(posts.map((p:any)=>p===post?{...p,[key]:(Number(p[key])||0)+1}:p)));
+    }
+  });
+  if(!found){res.status(422).json({error:'Yazı veya yorum verisi geçersiz.'});return;}
+  res.json({ok:true});
+});

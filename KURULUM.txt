@@ -1,0 +1,104 @@
+═══════════════════════════════════════════════════════════════
+  EXIMERA Supply Chain — Hosting Kurulum Rehberi
+═══════════════════════════════════════════════════════════════
+
+BU PAKET ÖN-DERLENDİR. "Run NPM Install" DÜĞMESINE BASMAYIN.
+
+────────────────────────────────────────────────────────────────
+  1. PAKETİ YÜKLEYIN
+────────────────────────────────────────────────────────────────
+
+Panel → Dosya Yöneticisi → public_html → "eximerasupply" (veya istediğiniz
+uygulama klasör adı) oluşturun.
+
+Bu zip'i `public_html/eximerasupply/` içine yükleyin ve **Extract** yapın.
+
+Après extraction, şu yollar oluşmalı:
+
+  /home/EXIMASUPPLY/public_html/eximerasupply/
+    server.ts
+    next.config.ts
+    tsconfig.json
+    package.json
+    .env.example
+    scripts/
+      start-standalone.mjs
+      set-admin-password.mjs
+    src/
+    app/
+    public/
+    .next/          (Next.js build çıktısı)
+    node_modules/   (production bağımlılıkları + tsx)
+    data/           (SQLite veritabanı & yedekler)
+
+────────────────────────────────────────────────────────────────
+  2. PANEL AYARLARI
+────────────────────────────────────────────────────────────────
+
+cPanel → Setup Node.js App:
+
+  Node.js Version:    22.x (en az 20.9)
+  Application Mode:   Production
+  Application Root:   public_html/eximerasupply
+  Application URL:    YOUR_DOMAIN
+  Application Startup File:  scripts/start-standalone.mjs
+  Passenger log file: (boş bırakabilir)
+
+**CRITICAL: "Run NPM Install" düğmesine BASMAYIN.**
+Paket ön-derlenmiş; node_modules ve .next zaten mevcut.
+
+────────────────────────────────────────────────────────────────
+  3. ENVIRONMENT VARIABLES
+────────────────────────────────────────────────────────────────
+
+Panel → Environment Variables → satır satır ekleyin:
+
+  Name: NODE_ENV              Value: production
+  Name: HOSTNAME              Value: 0.0.0.0
+  Name: DB_ENGINE             Value: sqlite
+  Name: SQLITE_PATH           Value: sqlite:/home/EXIMASUPPLY/public_html/eximerasupply/data/eximera.sqlite
+  Name: NEXT_PUBLIC_SITE_URL  Value: https://YOUR_DOMAIN
+
+**PORT satırı EKLEMEYİN** — panel Passenger doğru portu kendisi verir.
+
+MySQL kullanacaksanız:
+
+  Name: DB_ENGINE             Value: mysql
+  Name: MYSQL_HOST            Value: 127.0.0.1
+  Name: MYSQL_PORT            Value: 3306
+  Name: MYSQL_USER            Value: eximera
+  Name: MYSQL_PASSWORD        Value: SIFRE
+  Name: MYSQL_DATABASE        Value: eximera
+
+────────────────────────────────────────────────────────────────
+  4. BAŞLAT & KONTROL
+────────────────────────────────────────────────────────────────
+
+Panel → **Stop** → 5-10 sn bekle → **Start/Restart**
+
+Sağlık kontrolü:
+  curl -sS https://YOUR_DOMAIN/api/health
+
+Beklenen: {"ok":true,"service":"EXIMERA Supply Chain",...}
+
+────────────────────────────────────────────────────────────────
+  5. YÖNETİCİ PAROLASI
+────────────────────────────────────────────────────────────────
+
+Panel → Terminal:
+
+  cd /home/EXIMASUPPLY/public_html/eximerasupply
+  source /home/EXIMASUPPLY/nodevenv/public_html/eximerasupply/22/bin/activate
+  node scripts/set-admin-password.mjs "EnAz12KarakterSifre" "admin"
+
+Sonra tarayıcıda: https://YOUR_DOMAIN/wxm → admin + parola ile giriş.
+
+────────────────────────────────────────────────────────────────
+  6. YEDEK & GÜNCELLEME
+────────────────────────────────────────────────────────────────
+
+Yedek: data/backups/ klasörüne SQLite DB kopyası atın.
+
+Güncelleme: Yeni paketi yükleyin → Extract → Stop → Start.
+
+═══════════════════════════════════════════════════════════════

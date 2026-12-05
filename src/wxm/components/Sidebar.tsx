@@ -1,0 +1,263 @@
+import React, { useState } from 'react';
+import { cn } from '../../utils/cn';
+import { Logo } from '../../components/layout/Logo';
+import {
+  LayoutDashboard,
+  Palette,
+  LayoutGrid,
+  BookOpen,
+  Image,
+  ClipboardList,
+  Search,
+  BarChart3,
+  ShieldCheck,
+  Code,
+  Gauge,
+  ArrowLeft,
+  ChevronDown,
+  ChevronRight,
+  List,
+  PlusCircle,
+  FolderTree,
+  Tag,
+  MessageSquare,
+  Puzzle,
+  Database,
+  Server,
+  Settings,
+  FileCheck,
+  Smile
+} from 'lucide-react';
+
+interface SidebarProps {
+  activeView: string;
+  setActiveView: (view: string) => void;
+  onExit: () => void;
+  activeBlogTab?: string;
+  setActiveBlogTab?: (tab: any) => void;
+  blogEnabled?: boolean;
+}
+
+export function Sidebar({
+  activeView,
+  setActiveView,
+  onExit,
+  activeBlogTab = 'posts',
+  setActiveBlogTab,
+  blogEnabled = true
+}: SidebarProps) {
+  const [isBlogExpanded, setIsBlogExpanded] = useState(true);
+
+  const blogSubItems = [
+    { id: 'posts', label: 'Tüm Yazılar', icon: List },
+    { id: 'editor', label: 'Yazı Editörü', icon: PlusCircle },
+    { id: 'categories', label: 'Kategoriler', icon: FolderTree },
+    { id: 'tags', label: 'Etiketler', icon: Tag },
+    { id: 'database', label: 'SQLite & Yedekleme', icon: Server, badge: 'SQLite' },
+    { id: 'appearance', label: 'Görünüm', icon: Palette, badge: 'WP' },
+    { id: 'plugins', label: 'Eklentiler', icon: Puzzle, badge: 'WP' },
+    { id: 'settings', label: 'Ayarlar', icon: Settings }
+  ];
+
+  const menuItems = [
+    { id: 'dashboard', label: 'Panel Kontrolü', icon: LayoutDashboard },
+    { id: 'performance', label: 'Performans & Core Web Vitals', icon: Gauge },
+    { id: 'header-footer', label: 'Üst & Alt Bilgi (Header/Footer)', icon: LayoutGrid },
+    { id: 'icon_library', label: 'İkon & Emoji Kütüphanesi', icon: Smile, badge: 'Yeni' },
+    { id: 'blog', label: 'Blog Yönetimi (CMS)', icon: BookOpen, badge: blogEnabled ? 'Aktif' : 'Pasif' },
+    { id: 'media', label: 'Medya Kütüphanesi', icon: Image },
+    { id: 'forms', label: 'Formlar', icon: ClipboardList, badge: 'Yeni' },
+    { id: 'seo', label: 'SEO Yönetimi', icon: Search, badge: 'SEO' },
+    { id: 'database', label: 'Veritabanı Yönetimi', icon: Database, badge: 'SQLite' },
+    { id: 'api_zero_trust', label: 'API & Sıfır Güvenlik Duvarı', icon: ShieldCheck, badge: 'Zero-Trust' },
+    { id: 'analytics', label: 'Analitik & Raporlama', icon: BarChart3, badge: 'Canlı' },
+    { id: 'security', label: 'Güvenlik & Günlükler', icon: ShieldCheck, badge: '96/100' },
+    { id: 'scripts', label: 'Özel Kodlar & CSS', icon: Code },
+    { id: 'system_pdf', label: 'Sistem & Mimari Raporu', icon: FileCheck, badge: 'PDF' }
+  ];
+
+  const handleParentBlogClick = () => {
+    if (activeView !== 'blog') {
+      setActiveView('blog');
+      setIsBlogExpanded(true);
+    } else {
+      setIsBlogExpanded((prev) => !prev);
+    }
+  };
+
+  const handleSubBlogClick = (subId: string) => {
+    setActiveView('blog');
+    if (setActiveBlogTab) {
+      setActiveBlogTab(subId);
+    }
+  };
+
+  return (
+    <aside className="w-64 flex flex-col h-screen border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex-shrink-0 transition-all duration-300">
+      {/* Brand & Emblem */}
+      <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <Logo theme="dark" className="scale-95 origin-left" />
+      </div>
+
+      {/* Navigation List */}
+      <nav className="flex-1 overflow-y-auto p-4 space-y-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-800">
+        <div className="px-3 mb-2 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+          DENEYİM MODÜLLERİ
+        </div>
+        {menuItems.map((item) => {
+          const IconComponent = item.icon;
+          const isMainActive = activeView === item.id;
+
+          if (item.id === 'blog') {
+            return (
+              <div key={item.id} className="space-y-1">
+                {/* Parent Menu Item */}
+                <button
+                  onClick={handleParentBlogClick}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    isMainActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <IconComponent
+                      size={18}
+                      className={cn(
+                        "transition-transform duration-200 group-hover:scale-110",
+                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                          isMainActive
+                            ? "bg-white/20 text-white"
+                            : item.id === 'blog'
+                              ? blogEnabled
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                                : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+                              : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {isBlogExpanded ? (
+                      <ChevronDown
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Sub Menu Items (Accordion) */}
+                {isBlogExpanded && (
+                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                    {blogSubItems.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = isMainActive && activeBlogTab === sub.id;
+
+                      return (
+                        <button
+                          key={sub.id}
+                          onClick={() => handleSubBlogClick(sub.id)}
+                          className={cn(
+                            "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                            isSubActive
+                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                          )}
+                        >
+                          <div className="flex items-center gap-2.5">
+                            <SubIcon
+                              size={14}
+                              className={cn(
+                                isSubActive
+                                  ? "text-blue-600 dark:text-blue-400"
+                                  : "text-slate-400 dark:text-slate-500"
+                              )}
+                            />
+                            <span>{sub.label}</span>
+                          </div>
+                          {sub.badge && (
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300">
+                              {sub.badge}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <button
+              key={item.id}
+              onClick={() => setActiveView(item.id)}
+              className={cn(
+                "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                isMainActive
+                  ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+              )}
+            >
+              <div className="flex items-center gap-3">
+                <IconComponent
+                  size={18}
+                  className={cn(
+                    "transition-transform duration-200 group-hover:scale-110",
+                    isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                  )}
+                />
+                <span>{item.label}</span>
+              </div>
+              {item.badge && (
+                <span
+                  className={cn(
+                    "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                    isMainActive
+                      ? "bg-white/20 text-white"
+                      : item.badge === 'Aktif'
+                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                      : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                  )}
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Back to Site Footer */}
+      <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <button
+          onClick={onExit}
+          className="w-full flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors cursor-pointer"
+        >
+          <ArrowLeft size={14} />
+          Canlı Siteye Dön
+        </button>
+        <div className="text-center text-[10px] text-slate-400 dark:text-slate-500 font-medium font-mono leading-none">
+          WXM PANELİ v1.0 • GÜVENLİ
+        </div>
+      </div>
+    </aside>
+  );
+}

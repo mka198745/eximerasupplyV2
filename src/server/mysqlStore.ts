@@ -1,0 +1,524 @@
+/**
+ * EXIMERA — MySQL Store (SQLiteStore API surface ile uyumlu)
+ *
+ * Tüm metotlar SQLiteStore ile aynı isim ve imzalarda;
+ * SQL dialect farkı (ON CONFLICT → ON DUPLICATE KEY, PRAGMA → SHOW COLUMNS,
+ * json_extract, datetime('now') → NOW(), vb.) burada çözümlenir.
+ */
+
+import { createPool, type Pool, type PoolConnection, type RowDataPacket, type ResultSetHeader } from 'mysql2/promise';
+import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { mkdirSync, existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { DEFAULT_HEADER, DEFAULT_FOOTER, DEFAULT_THEMES, DEFAULT_FORMS, DEFAULT_ANALYTICS } from '../wxm/data/defaultConfig';
+import { ALL_SYSTEM_PAGES } from '../wxm/data/allSystemPages';
+import { DEFAULT_BLOG_POSTS, DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOG_TAGS } from '../wxm/data/defaultBlog';
+import { DEFAULT_ICON_LIBRARY } from '../wxm/data/defaultIconLibrary';
+
+export interface StateRow { key: string; value: string; revision: number }
+export class ConflictError extends Error {}
+
+/** scrypt ile parola hash — portal kullanıcı oluşturma için ortak yardımcı. */
+export function hashPassword(password: string): string {
+  const salt = randomBytes(16).toString('hex');
+  const hash = scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${hash}`;
+}
+
+export function tokenHash(token: string) { return createHash('sha256').update(token).digest('hex'); }
+
+/**
+ * SQLite DatabaseSync API'sine uyumlu async wrapper.
+ * router'ların db.db.prepare(sql).get()/all()/run() çağrılarını
+ * MySQL için async olarak çalıştırır.
+ */
+export class MySQLDbWrapper {
+  constructor(private store: MySQLStore) {}
+
+  prepare(sql: string) {
+    const store = this.store;
+    return {
+      async get(...params: any[]): Promise<any> {
+        const [rows] = await store.pool.query(sql, params);
+        return (rows as RowDataPacket[])[0] ?? undefined;
+      },
+      async all(...params: any[]): Promise<any[]> {
+        const [rows] = await store.pool.query(sql, params);
+        return rows as RowDataPacket[];
+      },
+      async run(...params: any[]): Promise<{ changes: number }> {
+        const [result] = await store.pool.query(sql, params);
+        return { changes: (result as ResultSetHeader).affectedRows ?? 0 };
+      },
+    };
+  }
+
+  async exec(sql: string) {
+    await this.store.pool.query(sql);
+  }
+}
+
+export class MySQLStore {
+  pool: Pool;
+  private acquiredConn: PoolConnection | null = null;
+  /** SQLite DatabaseSync uyumlu async wrapper — router'lar db.db.prepare() kullanabilir */
+  db: MySQLDbWrapper;
+
+  constructor(public config: { host: string; port: number; user: string; password: string; database: string }) {
+    this.pool = createPool({
+      host: config.host,
+      port: config.port,
+      user: config.user,
+      password: config.password,
+      database: config.database,
+      waitForConnections: true,
+      connectionLimit: 10,
+      queueLimit: 0,
+      multipleStatements: false,
+      dateStrings: true,
+      namedPlaceholders: false,
+    });
+    this.db = new MySQLDbWrapper(this);
+  }
+
+  // ── Tablo oluşturma (MySQL DDL) ────────────────────────────────────
+  async init() {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INT PRIMARY KEY,
+        applied_at VARCHAR(30) NOT NULL
+      )
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS app_state (
+        scope VARCHAR(50) NOT NULL,
+        key VARCHAR(200) NOT NULL,
+        value LONGTEXT,
+        revision INT NOT NULL DEFAULT 1,
+        updated_at VARCHAR(30) NOT NULL,
+        PRIMARY KEY (scope, key)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id VARCHAR(64) PRIMARY KEY,
+        username VARCHAR(100) UNIQUE NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        role VARCHAR(50) NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        company_id VARCHAR(64) NULL,
+        active TINYINT(1) NOT NULL DEFAULT 1
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci,
+      INDEX idx_users_company (company_id),
+      CONSTRAINT fk_users_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        expires_at BIGINT NOT NULL,
+        INDEX idx_sessions_user (user_id),
+        CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS records (
+        id VARCHAR(64) PRIMARY KEY,
+        collection VARCHAR(100) NOT NULL,
+        owner VARCHAR(100) NOT NULL,
+        payload LONGTEXT NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_records_collection (collection, owner, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (1, NOW())`);
+
+    // FAZ 1: Buyer Portal
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS companies (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(200) NOT NULL,
+        tax_id VARCHAR(50),
+        country VARCHAR(100),
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        deleted_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    // FAZ 2
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS quotation_requests (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        product_name VARCHAR(300) NOT NULL,
+        category VARCHAR(200),
+        specifications LONGTEXT,
+        quantity DOUBLE NOT NULL,
+        unit VARCHAR(50) NOT NULL,
+        target_price DOUBLE,
+        origin_preference VARCHAR(200),
+        delivery_country VARCHAR(100),
+        delivery_point VARCHAR(200),
+        incoterms VARCHAR(50),
+        delivery_time VARCHAR(200),
+        packaging VARCHAR(200),
+        quality_requirements LONGTEXT,
+        notes LONGTEXT,
+        status VARCHAR(50) NOT NULL DEFAULT 'new',
+        created_by VARCHAR(64) NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_req_company (company_id, created_at),
+        CONSTRAINT fk_req_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS quotations (
+        id VARCHAR(64) PRIMARY KEY,
+        request_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        quote_number VARCHAR(50) NOT NULL,
+        quote_date VARCHAR(30) NOT NULL,
+        valid_until VARCHAR(30),
+        product_name VARCHAR(300) NOT NULL,
+        quantity DOUBLE NOT NULL,
+        unit_price DOUBLE NOT NULL,
+        total_price DOUBLE NOT NULL,
+        currency VARCHAR(10) NOT NULL,
+        incoterms VARCHAR(50),
+        payment_terms VARCHAR(200),
+        delivery_time VARCHAR(200),
+        technical_terms LONGTEXT,
+        notes LONGTEXT,
+        status VARCHAR(50) NOT NULL DEFAULT 'sent',
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_quot_company (company_id, created_at),
+        INDEX idx_quot_request (request_id),
+        CONSTRAINT fk_quot_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE,
+        CONSTRAINT fk_quot_request FOREIGN KEY (request_id) REFERENCES quotation_requests(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS orders (
+        id VARCHAR(64) PRIMARY KEY,
+        quotation_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        order_number VARCHAR(50) NOT NULL UNIQUE,
+        order_date VARCHAR(30) NOT NULL,
+        product_name VARCHAR(300) NOT NULL,
+        quantity DOUBLE NOT NULL,
+        unit_price DOUBLE NOT NULL,
+        total_price DOUBLE NOT NULL,
+        currency VARCHAR(10) NOT NULL,
+        incoterms VARCHAR(50),
+        delivery_address VARCHAR(500),
+        origin_country VARCHAR(100),
+        estimated_delivery VARCHAR(30),
+        status VARCHAR(50) NOT NULL DEFAULT 'confirmed',
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_ord_company (company_id, created_at),
+        CONSTRAINT fk_ord_quotation FOREIGN KEY (quotation_id) REFERENCES quotations(id) ON DELETE CASCADE,
+        CONSTRAINT fk_ord_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS order_status_history (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        status VARCHAR(50) NOT NULL,
+        note LONGTEXT,
+        created_by VARCHAR(64),
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_hist_order (order_id, created_at),
+        CONSTRAINT fk_hist_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (2, NOW())`);
+
+    // FAZ 3
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS order_operations (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        stage VARCHAR(50) NOT NULL,
+        status VARCHAR(50) NOT NULL DEFAULT 'pending',
+        planned_date VARCHAR(30),
+        actual_date VARCHAR(30),
+        carrier VARCHAR(200),
+        tracking_number VARCHAR(200),
+        location VARCHAR(200),
+        note LONGTEXT,
+        created_by VARCHAR(64),
+        updated_by VARCHAR(64),
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_op_order (order_id, created_at),
+        INDEX idx_op_company (company_id, created_at),
+        CONSTRAINT fk_op_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+        CONSTRAINT fk_op_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS order_documents (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        document_type VARCHAR(50) NOT NULL,
+        title VARCHAR(300) NOT NULL,
+        content LONGTEXT,
+        file_name VARCHAR(300),
+        mime_type VARCHAR(100),
+        created_by VARCHAR(64),
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_doc_order (order_id, created_at),
+        INDEX idx_doc_company (company_id, created_at),
+        CONSTRAINT fk_doc_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+        CONSTRAINT fk_doc_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS portal_notifications (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        order_id VARCHAR(64),
+        title VARCHAR(300) NOT NULL,
+        message LONGTEXT NOT NULL,
+        level VARCHAR(20) NOT NULL DEFAULT 'info',
+        is_read TINYINT(1) NOT NULL DEFAULT 0,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_notif_company (company_id, created_at),
+        CONSTRAINT fk_notif_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (3, NOW())`);
+
+    // users tablosuna company_id ve active kolonları (MySQL'de ALTER TABLE)
+    await this.ensureColumn('users', 'company_id', 'company_id VARCHAR(64) NULL');
+    await this.ensureColumn('users', 'active', 'active TINYINT(1) NOT NULL DEFAULT 1');
+  }
+
+  private async ensureColumn(table: string, column: string, ddl: string) {
+    const [rows] = await this.pool.query<RowDataPacket[]>(`SHOW COLUMNS FROM ${table}`);
+    if (!rows.some((c: any) => c.Field === column)) {
+      await this.pool.query(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+    }
+  }
+
+  // ── Transaction ────────────────────────────────────────────────────
+  async transaction<T>(fn: () => Promise<T> | T): Promise<T> {
+    const conn = await this.pool.getConnection();
+    await conn.beginTransaction();
+    try {
+      const result = await fn();
+      await conn.commit();
+      return result;
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
+  }
+
+  // ── app_state CRUD ─────────────────────────────────────────────────
+  async get(key: string, scope = 'global'): Promise<StateRow | undefined> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT key, value, revision FROM app_state WHERE scope=? AND key=?', [scope, key]
+    );
+    return rows[0] as StateRow | undefined;
+  }
+
+  async json<T>(key: string, fallback: T, scope = 'global'): Promise<T> {
+    const row = await this.get(key, scope);
+    return row ? JSON.parse(row.value) : fallback;
+  }
+
+  async rows(scope = 'global'): Promise<StateRow[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      'SELECT key, value, revision FROM app_state WHERE scope=?', [scope]
+    );
+    return rows as unknown as StateRow[];
+  }
+
+  async put(key: string, value: string, scope = 'global'): Promise<StateRow> {
+    await this.pool.query(
+      `INSERT INTO app_state(scope,key,value,revision,updated_at) VALUES(?,?,?,1,NOW())
+       ON DUPLICATE KEY UPDATE value=VALUES(value), revision=app_state.revision+1, updated_at=NOW()`,
+      [scope, key, value]
+    );
+    const row = await this.get(key, scope);
+    if (!row) throw new Error(`Row not found after put: ${key}`);
+    return row;
+  }
+
+  async batch(changes: { key: string; value: string | null; revision: number; scope: string }[]) {
+    return this.transaction(async () => {
+      const result: StateRow[] = [];
+      for (const c of changes) {
+        const previous = await this.get(c.key, c.scope);
+        if ((previous?.revision ?? 0) !== c.revision) throw new ConflictError(`Başka bir oturum bu veriyi değiştirdi: ${c.key}`);
+        result.push(await this.put(c.key, c.value ?? 'null', c.scope));
+      }
+      return result;
+    });
+  }
+
+  // ── Seed ──────────────────────────────────────────────────────────
+  async seed() {
+    const defaults: Record<string, unknown> = {
+      wxm_header: DEFAULT_HEADER, wxm_footer: DEFAULT_FOOTER, wxm_themes: DEFAULT_THEMES,
+      wxm_active_theme_id: 'eximera-corporate', wxm_pages: ALL_SYSTEM_PAGES,
+      wxm_forms: [...DEFAULT_FORMS.map(f => ({ ...f, submissionsCount: 0 })), { id: 'form-partner', name: 'Sales partner application', type: 'lead', fields: [], submissionsCount: 0 }], wxm_submissions: [], wxm_logs: [],
+      wxm_analytics: DEFAULT_ANALYTICS, wxm_media: [], wxm_icon_library: DEFAULT_ICON_LIBRARY,
+      wxm_blog_posts: DEFAULT_BLOG_POSTS, wxm_blog_categories: DEFAULT_BLOG_CATEGORIES,
+      wxm_blog_tags: DEFAULT_BLOG_TAGS, wxm_blog_comments: [], wxm_blog_enabled: true, wxm_performance_history_v1: []
+    };
+    const legacyPath = path.join(process.cwd(), 'data/blog_store.json');
+    if (!(await this.get('wxm_blog_posts')) && existsSync(legacyPath)) {
+      const legacy = JSON.parse(readFileSync(legacyPath, 'utf8'));
+      for (const key of ['posts', 'categories', 'tags', 'comments']) if (Array.isArray(legacy[key])) defaults[`wxm_blog_${key}`] = legacy[key];
+    }
+    await this.transaction(async () => {
+      for (const [key, value] of Object.entries(defaults)) {
+        if (!(await this.get(key))) await this.put(key, key === 'wxm_active_theme_id' ? String(value) : JSON.stringify(value));
+      }
+      const coffeePath = path.join(process.cwd(), 'data/coffee_store.json');
+      if (!(await this.get('coffee_imported')) && existsSync(coffeePath)) {
+        const coffee = JSON.parse(readFileSync(coffeePath, 'utf8'));
+        for (const [collection, rows] of Object.entries(coffee)) if (Array.isArray(rows)) for (const row of rows) await this.addRecord(`coffee:${collection}`, row);
+        await this.put('coffee_imported', 'true');
+      }
+    });
+  }
+
+  // ── records ───────────────────────────────────────────────────────
+  async addRecord(collection: string, payload: unknown, owner = 'global') {
+    const id = randomUUID();
+    const value = payload && typeof payload === 'object' && !Array.isArray(payload) ? { id, ...payload } : payload;
+    await this.pool.query('INSERT INTO records VALUES(?,?,?,?,NOW())', [id, collection, owner, JSON.stringify(value)]);
+    return id;
+  }
+
+  async records<T = any>(collection: string, owner?: string): Promise<T[]> {
+    const [rows] = owner === undefined
+      ? await this.pool.query<RowDataPacket[]>('SELECT payload FROM records WHERE collection=? ORDER BY created_at DESC', [collection])
+      : await this.pool.query<RowDataPacket[]>('SELECT payload FROM records WHERE collection=? AND owner=? ORDER BY created_at DESC', [collection, owner]);
+    return rows.map((r: any) => JSON.parse(r.payload));
+  }
+
+  // ── Auth ───────────────────────────────────────────────────────────
+  async createAdmin(username: string, password: string) {
+    if (!/^[a-zA-Z0-9_@.\-]{3,100}$/.test(username) || password.length < 12) throw new Error('Kullanıcı adı en az 3, parola en az 12 karakter olmalı.');
+    const salt = randomBytes(16).toString('hex');
+    const hash = scryptSync(password, salt, 64).toString('hex');
+    await this.pool.query('INSERT INTO users(id,username,password_hash,role,created_at,company_id,active) VALUES(?,?,?,?,NOW(),NULL,1)', [
+      randomUUID(), username, `${salt}:${hash}`, 'admin'
+    ]);
+  }
+
+  async getProfile(id: string) {
+    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT id,username,role,created_at FROM users WHERE id=?', [id]);
+    const user = rows[0] as { id: string; username: string; role: string; created_at: string } | undefined;
+    if (!user) return null;
+    const expiry = await this.accountExpiry(user.username);
+    return { id: user.id, username: user.username, role: user.role, createdAt: user.created_at, temporaryUntil: Number.isFinite(expiry) ? expiry : null };
+  }
+
+  async changePassword(id: string, currentPassword: string, newPassword: string, keepTokenHash?: string) {
+    if (currentPassword.length < 8 || currentPassword.length > 1024 || newPassword.length < 12 || newPassword.length > 1024) throw new Error('Geçersiz parola uzunluğu.');
+    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT * FROM users WHERE id=?', [id]);
+    const user = rows[0] as { id: string; username: string; password_hash: string } | undefined;
+    if (!user) throw new Error('Hesap bulunamadı.');
+    const [salt, hash] = user.password_hash.split(':');
+    const derived = scryptSync(currentPassword, salt, 64);
+    if (!timingSafeEqual(derived, Buffer.from(hash, 'hex'))) throw new Error('Mevcut parola hatalı.');
+    const newSalt = randomBytes(16).toString('hex');
+    const newHash = scryptSync(newPassword, newSalt, 64).toString('hex');
+    return this.transaction(async () => {
+      await this.pool.query('UPDATE users SET password_hash=? WHERE id=?', [`${newSalt}:${newHash}`, id]);
+      await this.pool.query('DELETE FROM sessions WHERE user_id=? AND token_hash!=?', [id, keepTokenHash || '']);
+      await this.addRecord('audit', { action: 'password.changed', userId: id, username: user.username });
+    });
+  }
+
+  async accountExpiry(username: string): Promise<number> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT payload FROM records WHERE collection='auth:temporary' AND JSON_EXTRACT(payload,'$.username')=? ORDER BY created_at DESC LIMIT 1`,
+      [username]
+    );
+    return rows[0] ? Number(JSON.parse(rows[0].payload as string).expiresAt) : Infinity;
+  }
+
+  async login(username: string, password: string): Promise<string | null> {
+    const [rows] = await this.pool.query<RowDataPacket[]>('SELECT * FROM users WHERE username=?', [username]);
+    const user = rows[0] as { id: string; password_hash: string } | undefined;
+    const [salt, hash] = String(user?.password_hash ?? '00000000000000000000000000000000:' + '0'.repeat(128)).split(':');
+    const derived = scryptSync(password, salt, 64);
+    if (!user || !timingSafeEqual(derived, Buffer.from(hash, 'hex')) || !(await this.accountExpiry(username) > Date.now())) return null;
+    const token = randomBytes(32).toString('hex');
+    await this.pool.query('DELETE FROM sessions WHERE expires_at<?', [Date.now()]);
+    await this.pool.query('INSERT INTO sessions VALUES(?,?,?)', [tokenHash(token), user.id, Math.min(Date.now() + 86400000, await this.accountExpiry(username))]);
+    return token;
+  }
+
+  async session(token: string) {
+    const [rows] = await this.pool.query<RowDataPacket[]>(
+      `SELECT u.id, u.username, u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?`,
+      [tokenHash(token), Date.now()]
+    );
+    const user = rows[0] as { id: string; username: string; role: string } | undefined;
+    return user && await this.accountExpiry(user.username) > Date.now() ? user : undefined;
+  }
+
+  async createSession(userId: string, ttlMs: number): Promise<string> {
+    const token = randomBytes(32).toString('hex');
+    await this.pool.query('DELETE FROM sessions WHERE expires_at<?', [Date.now()]);
+    await this.pool.query('INSERT INTO sessions VALUES(?,?,?)', [tokenHash(token), userId, Date.now() + ttlMs]);
+    return token;
+  }
+
+  async logout(token: string) {
+    await this.pool.query('DELETE FROM sessions WHERE token_hash=?', [tokenHash(token)]);
+  }
+
+  // ── Health ────────────────────────────────────────────────────────
+  async health() {
+    const [versionRows] = await this.pool.query<RowDataPacket[]>('SELECT VERSION() as version');
+    const version = versionRows[0]?.version as string;
+    const [tables] = await this.pool.query<RowDataPacket[]>("SELECT table_name as name FROM information_schema.tables WHERE table_schema=DATABASE() ORDER BY table_name");
+    const [stateCount] = await this.pool.query<RowDataPacket[]>('SELECT COUNT(*) as count FROM app_state');
+    const [recordCounts] = await this.pool.query<RowDataPacket[]>('SELECT collection, COUNT(*) as count FROM records GROUP BY collection');
+    return {
+      engine: 'MySQL',
+      version,
+      journalMode: 'InnoDB',
+      tables: tables.map((t: any) => t.name),
+      stateEntries: Number(stateCount[0]?.count ?? 0),
+      records: recordCounts.map((r: any) => ({ collection: r.collection, count: Number(r.count) }))
+    };
+  }
+
+  // ── Generic query (SQLiteStore.db.prepare() uyumlu) ───────────────
+  // storageRouter ve portalRouter'daki db.db.prepare() erişimleri için
+  async query<T = any>(sql: string, params: any[] = []): Promise<T[]> {
+    const [rows] = await this.pool.query<RowDataPacket[]>(sql, params);
+    return rows as unknown as T[];
+  }
+
+  async execute(sql: string, params: any[] = []): Promise<ResultSetHeader> {
+    const [result] = await this.pool.query<ResultSetHeader>(sql, params);
+    return result;
+  }
+
+  async close() {
+    await this.pool.end();
+  }
+}

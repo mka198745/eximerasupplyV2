@@ -423,8 +423,8 @@ portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requi
   const db = getStore();
   const isAdmin = session.role === 'admin';
   const row = (isAdmin
-    ? await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at,company_id FROM orders WHERE id=? AND deleted_at IS NULL`).get(String(req.params.id))
-    : await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL`).get(String(req.params.id), session.companyId)
+    ? await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,lot_number,specification,quality_status,quality_note,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at,company_id FROM orders WHERE id=? AND deleted_at IS NULL`).get(String(req.params.id))
+    : await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,lot_number,specification,quality_status,quality_note,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL`).get(String(req.params.id), session.companyId)
   ) as Record<string, unknown> | undefined;
   if (!row) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
   const history = await db.db.prepare('SELECT id,status,note,created_by,created_at FROM order_status_history WHERE order_id=? ORDER BY created_at').all(String(row.id)) as { id: string; status: string; note: string | null; created_by: string | null; created_at: string }[];
@@ -432,6 +432,8 @@ portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requi
     order: {
       id: row.id, orderNumber: row.order_number, orderDate: row.order_date, productName: row.product_name,
       productCategory: row.product_category,
+      lotNumber: row.lot_number, specification: row.specification,
+      qualityStatus: row.quality_status || 'pending', qualityNote: row.quality_note,
       quantity: row.quantity, unitPrice: row.unit_price, totalPrice: row.total_price, currency: row.currency,
       incoterms: row.incoterms, deliveryAddress: row.delivery_address, originCountry: row.origin_country,
       estimatedDelivery: row.estimated_delivery, status: row.status, createdAt: row.created_at,
@@ -446,6 +448,40 @@ portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requi
     },
     timeline: history.map(h => ({ id: h.id, status: h.status, note: h.note, createdBy: h.created_by, createdAt: h.created_at })),
   });
+});
+
+// ── M5: Ürün & kalite bilgileri güncelleme (EXIMERA iç birimi) ────────────
+const QUALITY_STATUSES = new Set(['pending', 'passed', 'failed']);
+const QUALITY_STATUS_LABELS: Record<string, string> = { pending: 'Beklemede', passed: 'Onaylandı', failed: 'Uyumsuz' };
+
+portalRouter.patch('/orders/:id/product-quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await db.db.prepare('SELECT id,company_id,order_number,lot_number,specification,quality_status,quality_note FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; order_number: string; lot_number: string | null; specification: string | null; quality_status: string | null; quality_note: string | null } | undefined;
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Ürün & kalite bilgisi güncelleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const lotNumber = b.lotNumber === undefined ? order.lot_number : str(b.lotNumber, 100);
+    const specification = b.specification === undefined ? order.specification : str(b.specification, 2000);
+    const qualityNote = b.qualityNote === undefined ? order.quality_note : str(b.qualityNote, 500);
+    let qualityStatus = order.quality_status || 'pending';
+    if (b.qualityStatus !== undefined) {
+      qualityStatus = String(b.qualityStatus);
+      if (!QUALITY_STATUSES.has(qualityStatus)) { res.status(400).json({ error: 'Geçersiz kalite durumu.' }); return; }
+    }
+    await db.db.prepare('UPDATE orders SET lot_number=?,specification=?,quality_status=?,quality_note=?,updated_at=? WHERE id=?').run(
+      lotNumber, specification, qualityStatus, qualityNote, new Date().toISOString(), order.id);
+    if (b.qualityStatus !== undefined && b.qualityStatus !== (order.quality_status || 'pending')) {
+      if (qualityStatus === 'passed') {
+        await notify(order.company_id, order.id, 'Kalite Onaylandı', `${order.order_number} numaralı siparişin kalite kontrolü onaylandı${qualityNote ? ` — ${qualityNote}` : ''}.`, new Date().toISOString(), 'success');
+      } else if (qualityStatus === 'failed') {
+        await notify(order.company_id, order.id, 'Kalite Uyumsuzluğu', `${order.order_number} numaralı siparişte kalite uyumsuzluğu tespit edildi${qualityNote ? ` — ${qualityNote}` : ''}. İç birimimiz sizinle iletişime geçecektir.`, new Date().toISOString(), 'alert');
+      }
+    }
+    audit('order.product_quality_updated', { by: session.username, orderId: order.id, qualityStatus }, order.company_id);
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Ürün & kalite bilgisi güncellenemedi.' }); return; }
 });
 
 // ── M1: Sevkiyat bilgileri güncelleme (EXIMERA iç birimi) ──────────────────
@@ -1228,6 +1264,97 @@ portalRouter.patch('/invoices/:id', ((req: any, res: any, next: any) => { void r
     audit('invoice.updated', { by: session.username, invoiceId: inv.id, invoiceNumber: inv.invoice_number }, inv.company_id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura güncellenemedi.' }); return; }
+});
+
+// ── M5: Dashboard v2 — 10 KPI + aylık hacim + durum dağılımı + listeler ───
+const MONTH_LABELS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+
+function parseOrderDate(raw: unknown): Date | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const v = raw.trim();
+  let m = /^\d{4}-\d{2}-\d{2}/.exec(v);
+  if (m) { const d = new Date(v.slice(0, 10) + 'T00:00:00Z'); return isNaN(d.getTime()) ? null : d; }
+  m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(v);
+  if (m) { const d = new Date(`${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}T00:00:00Z`); return isNaN(d.getTime()) ? null : d; }
+  const d2 = new Date(v);
+  return isNaN(d2.getTime()) ? null : d2;
+}
+
+portalRouter.get('/dashboard-v2', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const companyWhere = isAdmin ? '' : 'AND company_id=?';
+  const companyParams: any[] = isAdmin ? [] : [session.companyId];
+
+  const statusRows = await db.db.prepare(`SELECT status, COUNT(*) c FROM orders WHERE deleted_at IS NULL ${companyWhere} GROUP BY status`).all(...companyParams) as { status: string; c: number }[];
+  const byStatus = new Map(statusRows.map(r => [r.status, Number(r.c)]));
+  const st = (k: string) => byStatus.get(k) || 0;
+
+  const volumeRow = await db.db.prepare(`SELECT COALESCE(SUM(total_price),0) v, COUNT(*) c FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere}`).get(...companyParams) as { v: number; c: number };
+  const totalVolume = Number(volumeRow.v) || 0;
+
+  const paidRow = await db.db.prepare(`SELECT COALESCE(SUM(p.amount),0) v FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.status='completed' AND o.deleted_at IS NULL ${isAdmin ? '' : 'AND p.company_id=?'}`).get(...(isAdmin ? [] : [session.companyId])) as { v: number };
+  const paidAmount = Number(paidRow.v) || 0;
+
+  const pendingDeclRow = await db.db.prepare(`SELECT COUNT(*) c FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.status IN ('declared','in_verification') AND o.deleted_at IS NULL ${isAdmin ? '' : 'AND p.company_id=?'}`).get(...(isAdmin ? [] : [session.companyId])) as { c: number };
+  const openTicketsRow = await db.db.prepare(`SELECT COUNT(*) c FROM support_tickets WHERE status NOT IN ('closed','cancelled') ${companyWhere}`).get(...companyParams) as { c: number };
+
+  // Yaklaşan teslimatlar: aktif siparişlerde tahmini teslim tarihi bugün..+30 gün
+  const activeStatuses = ['confirmed', 'prepayment_pending', 'in_production', 'quality_check', 'ready_to_ship', 'in_transit'];
+  const candidateOrders = await db.db.prepare(`SELECT id,order_number,product_name,estimated_delivery,status,destination_country,company_id FROM orders WHERE deleted_at IS NULL AND status IN (${activeStatuses.map(() => '?').join(',')}) ${companyWhere} ORDER BY created_at DESC LIMIT 200`).all(...activeStatuses, ...companyParams) as any[];
+  const now = Date.now();
+  const in30 = now + 30 * 24 * 60 * 60 * 1000;
+  const upcoming = candidateOrders
+    .map(o => ({ ...o, parsed: parseOrderDate(o.estimated_delivery) }))
+    .filter(o => o.parsed && o.parsed.getTime() >= now - 24 * 60 * 60 * 1000 && o.parsed.getTime() <= in30)
+    .sort((a, b) => a.parsed.getTime() - b.parsed.getTime())
+    .slice(0, 5);
+
+  // Aylık hacim: son 6 ay (created_at ISO ISO başından yıl-ay)
+  const monthlyRows = await db.db.prepare(`SELECT substr(created_at,1,7) ym, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY ym ORDER BY ym DESC LIMIT 6`).all(...companyParams) as { ym: string; c: number; v: number }[];
+  const monthlyVolume = monthlyRows.reverse().map(r => {
+    const [y, mo] = r.ym.split('-');
+    return { month: `${MONTH_LABELS_TR[Number(mo) - 1] || mo} ${y.slice(2)}`, count: Number(r.c), volume: Number(r.v) };
+  });
+
+  // Son belgeler
+  const recentDocs = await db.db.prepare(`SELECT d.id,d.category,d.title,d.is_draft,d.current_version,d.created_at,o.order_number ${isAdmin ? ',d.company_id' : ''} FROM documents d JOIN orders o ON o.id=d.order_id WHERE d.deleted_at IS NULL ${isAdmin ? '' : 'AND d.company_id=?'} ORDER BY d.created_at DESC LIMIT 5`).all(...companyParams) as any[];
+  let docCompanies: Map<string, string> | null = null;
+  if (isAdmin && recentDocs.length) {
+    const ids = [...new Set(recentDocs.map(d => String(d.company_id)))];
+    const rowsC = await db.db.prepare(`SELECT id,name FROM companies WHERE id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { id: string; name: string }[];
+    docCompanies = new Map(rowsC.map(c => [c.id, c.name]));
+  }
+
+  const totalOrders = statusRows.reduce((a, r) => a + Number(r.c), 0);
+  res.json({
+    kpis: {
+      totalOrders,
+      activeOrders: activeStatuses.reduce((a, k) => a + st(k), 0),
+      deliveredOrders: st('delivered') + st('closed'),
+      inTransitOrders: st('in_transit'),
+      totalVolume,
+      paidAmount,
+      outstandingAmount: Math.max(0, totalVolume - paidAmount),
+      pendingPaymentDeclarations: Number(pendingDeclRow.c) || 0,
+      openTickets: Number(openTicketsRow.c) || 0,
+      upcomingDeliveries: upcoming.length,
+    },
+    currency: isAdmin ? 'USD' : (await db.db.prepare('SELECT currency FROM companies WHERE id=?').get(session.companyId) as { currency: string } | undefined)?.currency || 'USD',
+    monthlyVolume,
+    statusDistribution: statusRows.map(r => ({ status: r.status, count: Number(r.c) })),
+    upcomingDeliveries: upcoming.map(o => ({
+      id: o.id, orderNumber: o.order_number, productName: o.product_name,
+      estimatedDelivery: o.estimated_delivery, status: o.status,
+      companyName: docCompanies?.get(String(o.company_id)),
+    })),
+    recentDocuments: recentDocs.map(d => ({
+      id: d.id, type: d.category, typeLabel: DOCUMENT_LABELS[d.category] || d.category, title: d.title,
+      isDraft: !!d.is_draft, currentVersion: d.current_version, orderNumber: d.order_number, createdAt: d.created_at,
+      companyName: docCompanies?.get(String(d.company_id)),
+    })),
+  });
 });
 
 // ── M4: Ticket sistemi ────────────────────────────────────────────────────

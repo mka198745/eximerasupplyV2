@@ -219,6 +219,10 @@ export class MySQLStore {
         origin_country VARCHAR(100),
         estimated_delivery VARCHAR(30),
         status VARCHAR(50) NOT NULL DEFAULT 'confirmed',
+        lot_number VARCHAR(100) NULL,
+        specification LONGTEXT NULL,
+        quality_status VARCHAR(30) NOT NULL DEFAULT 'pending',
+        quality_note VARCHAR(500) NULL,
         created_at VARCHAR(30) NOT NULL,
         updated_at VARCHAR(30) NOT NULL,
         deleted_at VARCHAR(30) NULL,
@@ -322,6 +326,11 @@ export class MySQLStore {
     await this.ensureColumn('orders', 'eta', 'eta VARCHAR(50) NULL');
     await this.ensureColumn('orders', 'actual_departure', 'actual_departure VARCHAR(50) NULL');
     await this.ensureColumn('orders', 'actual_arrival', 'actual_arrival VARCHAR(50) NULL');
+    // M5: Ürün/lot/kalite alanları (master prompt 5.3C)
+    await this.ensureColumn('orders', 'lot_number', 'lot_number VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'specification', 'specification LONGTEXT NULL');
+    await this.ensureColumn("orders", "quality_status", "quality_status VARCHAR(30) NOT NULL DEFAULT 'pending'");
+    await this.ensureColumn('orders', 'quality_note', 'quality_note VARCHAR(500) NULL');
     // M2: Belge Merkezi v2 — documents + document_versions (master prompt 5.3E)
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS documents (

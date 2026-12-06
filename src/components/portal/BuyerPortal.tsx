@@ -4,6 +4,7 @@ import {
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
   RotateCcw, UserCog, Bell, KeyRound, LifeBuoy,
 } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
 import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
@@ -24,7 +25,22 @@ interface RequestDetail {
   notes: string | null; status: string; createdAt: string; companyName?: string;
 }
 interface Quotation { id: string; quoteNumber: string; quoteDate: string; validUntil: string | null; productName: string; quantity: number; unitPrice: number; totalPrice: number; currency: string; incoterms: string | null; paymentTerms: string | null; deliveryTime: string | null; technicalTerms: string | null; notes: string | null; status: string; createdAt: string; }
-interface Order { id: string; orderNumber: string; orderDate: string; productName: string; productCategory?: string | null; quantity: number; unitPrice?: number; totalPrice: number; currency: string; incoterms: string | null; deliveryAddress?: string | null; originCountry?: string | null; estimatedDelivery?: string | null; status: string; createdAt: string; companyName?: string; }
+interface Order { id: string; orderNumber: string; orderDate: string; productName: string; productCategory?: string | null; lotNumber?: string | null; specification?: string | null; qualityStatus?: string; qualityNote?: string | null; quantity: number; unitPrice?: number; totalPrice: number; currency: string; incoterms: string | null; deliveryAddress?: string | null; originCountry?: string | null; estimatedDelivery?: string | null; status: string; createdAt: string; companyName?: string; }
+// M5: Dashboard v2
+interface DashboardV2 {
+  kpis: { totalOrders: number; activeOrders: number; deliveredOrders: number; inTransitOrders: number; totalVolume: number; paidAmount: number; outstandingAmount: number; pendingPaymentDeclarations: number; openTickets: number; upcomingDeliveries: number };
+  currency: string;
+  monthlyVolume: Array<{ month: string; count: number; volume: number }>;
+  statusDistribution: Array<{ status: string; count: number }>;
+  upcomingDeliveries: Array<{ id: string; orderNumber: string; productName: string; estimatedDelivery: string | null; status: string; companyName?: string }>;
+  recentDocuments: Array<{ id: string; type: string; typeLabel: string; title: string; isDraft: boolean; currentVersion: number; orderNumber: string; createdAt: string; companyName?: string }>;
+}
+function useDashboardV2() {
+  const [v2, setV2] = useState<DashboardV2 | null>(null);
+  useEffect(() => { apiRequest('/api/portal/dashboard-v2').then(d => setV2(d)).catch(() => setV2(null)); }, []);
+  return v2;
+}
+
 interface ShippingInfo { transportMode: string | null; carrier: string | null; forwarder: string | null; containerNumber: string | null; sealNumber: string | null; vesselName: string | null; bookingNumber: string | null; blNumber: string | null; loadingCountry: string | null; destinationCountry: string | null; loadingPort: string | null; destinationPort: string | null; etd: string | null; eta: string | null; actualDeparture: string | null; actualArrival: string | null; }
 
 // M3: Ödemeler & Finans
@@ -513,12 +529,7 @@ function Dashboard({ me, orders, requests, notifications }: { me: PortalMe; orde
     } finally { setSaving(false); }
   };
 
-  const kpis = [
-    { icon: Package, label: 'Toplam Sipariş', value: String(me.stats.ordersTotal), tone: 'blue' },
-    { icon: Clock, label: 'Aktif Sipariş', value: String(me.stats.ordersActive), tone: 'emerald' },
-    { icon: FileText, label: 'Teklif Bekleyende', value: String(me.stats.requestsPending), tone: 'orange' },
-    { icon: Users, label: 'Firma Kullanıcısı', value: String(me.stats.companyUsers), tone: 'slate' },
-  ];
+  const v2 = useDashboardV2();
   const toneMap: Record<string,string> = { blue: 'bg-blue-50 text-blue-600', emerald: 'bg-emerald-50 text-emerald-600', orange: 'bg-orange-50 text-orange-600', slate: 'bg-slate-100 text-slate-600' };
 
   return (
@@ -528,20 +539,7 @@ function Dashboard({ me, orders, requests, notifications }: { me: PortalMe; orde
         <p className="mt-1 text-sm text-slate-500">Alıcı portalı yönetim merkezi — ticari operasyonlarınızın tek kaynaklı (Single Source of Truth) görünümü.</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpis.map(kpi => {
-          const Icon = kpi.icon;
-          return (
-            <div key={kpi.label} className="rounded-xl border border-slate-200 bg-white p-4">
-              <div className={cn('w-9 h-9 rounded-lg flex items-center justify-center', toneMap[kpi.tone])}>
-                <Icon size={18} />
-              </div>
-              <div className="mt-3 text-2xl font-extrabold text-slate-900">{kpi.value}</div>
-              <div className="text-xs text-slate-500 mt-0.5">{kpi.label}</div>
-            </div>
-          );
-        })}
-      </div>
+      {v2 && <DashboardV2Section v2={v2} />}
 
       {notifications.length > 0 && (
         <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
@@ -992,7 +990,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
   const [paymentsSummary, setPaymentsSummary] = useState<PaymentsSummary | null>(null);
   const [invoices, setInvoices] = useState<InvoiceEntry[]>([]);
   const [busy, setBusy] = useState(false);
-  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents' | 'finance'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents' | 'finance' | 'quality'>('overview');
 
   /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
   const [list, setList] = useState<Order[] | null>(null);
@@ -1181,6 +1179,22 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
   const [payPlanForm, setPayPlanForm] = useState({ kind: 'advance', amount: '', dueDate: '', note: '' });
   const [invoiceForm, setInvoiceForm] = useState({ invoiceNumber: '', amount: '', kind: 'final', dueDate: '', note: '' });
   const [finBusy, setFinBusy] = useState(false);
+  // M5: Ürün & kalite state
+  const [qualityForm, setQualityForm] = useState<{ lotNumber: string; specification: string; qualityStatus: string; qualityNote: string } | null>(null);
+  const [qualityBusy, setQualityBusy] = useState(false);
+
+  const saveQuality = async () => {
+    if (!detail || !qualityForm) return;
+    setQualityBusy(true);
+    try {
+      await apiRequest(`/api/portal/orders/${detail.order.id}/product-quality`, { method: 'PATCH', body: JSON.stringify(qualityForm) });
+      flash('Ürün & kalite bilgileri güncellendi.');
+      setQualityForm(null);
+      await openDetail(detail.order.id);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Güncellenemedi.');
+    } finally { setQualityBusy(false); }
+  };
 
   const refreshFinance = async () => {
     if (!detail) return;
@@ -1276,7 +1290,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
         {detail && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
-              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler'],['finance','Ödemeler']] as const).map(([k, label]) => (
+              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler'],['finance','Ödemeler'],['quality','Ürün & Kalite']] as const).map(([k, label]) => (
                 <button key={k} onClick={() => setDetailTab(k)} className={cn('px-4 py-2 rounded-lg text-sm font-bold transition-colors', detailTab === k ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
                   {label}
                 </button>
@@ -1698,6 +1712,56 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
             )}
             </>
             )}
+            {detailTab === 'quality' && detail && (
+            <>
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+                <div className="flex items-center gap-3 mb-4">
+                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Ürün &amp; Kalite Bilgileri</h2>
+                  {isAdmin && !qualityForm && (
+                    <button onClick={() => setQualityForm({ lotNumber: detail.order.lotNumber || '', specification: detail.order.specification || '', qualityStatus: detail.order.qualityStatus || 'pending', qualityNote: detail.order.qualityNote || '' })} className="ml-auto text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 bg-white hover:bg-blue-50">Düzenle (EXIMERA)</button>
+                  )}
+                  <span className={cn('ml-auto text-[11px] font-bold px-2.5 py-1 rounded-full border', (detail.order.qualityStatus === 'passed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : detail.order.qualityStatus === 'failed' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-slate-100 text-slate-600 border-slate-300'), qualityForm && isAdmin && 'hidden')}>
+                    Kalite: {detail.order.qualityStatus === 'passed' ? 'Onaylandı' : detail.order.qualityStatus === 'failed' ? 'Uyumsuz' : 'Beklemede'}
+                  </span>
+                </div>
+                {qualityForm && isAdmin ? (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <label className="block"><span className="block text-xs text-slate-500 mb-1">Lot / Parti No</span>
+                        <input value={qualityForm.lotNumber} onChange={e => setQualityForm({ ...qualityForm, lotNumber: e.target.value })} placeholder="Örn: LOT-2026-1123" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      </label>
+                      <label className="block"><span className="block text-xs text-slate-500 mb-1">Kalite Durumu</span>
+                        <select value={qualityForm.qualityStatus} onChange={e => setQualityForm({ ...qualityForm, qualityStatus: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                          <option value="pending">Beklemede</option>
+                          <option value="passed">Onaylandı</option>
+                          <option value="failed">Uyumsuz</option>
+                        </select>
+                      </label>
+                      <label className="block sm:col-span-2"><span className="block text-xs text-slate-500 mb-1">Spesifikasyon</span>
+                        <textarea value={qualityForm.specification} onChange={e => setQualityForm({ ...qualityForm, specification: e.target.value })} rows={2} placeholder="Örn: Cr 18%, Ni 8%, sıcak haddelenmiş…" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      </label>
+                      <label className="block sm:col-span-2"><span className="block text-xs text-slate-500 mb-1">Kalite Notu</span>
+                        <textarea value={qualityForm.qualityNote} onChange={e => setQualityForm({ ...qualityForm, qualityNote: e.target.value })} rows={2} placeholder="Örn: TSE ve EN 10088 kontrolleri olumlu." className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      </label>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setQualityForm(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-sm font-bold">İptal</button>
+                      <button onClick={saveQuality} disabled={qualityBusy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">Kaydet</button>
+                    </div>
+                  </div>
+                ) : (
+                  <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+                    <div><dt className="text-slate-500">Ürün</dt><dd className="font-semibold text-slate-900">{detail.order.productName}</dd></div>
+                    <div><dt className="text-slate-500">Kategori</dt><dd className="font-semibold text-slate-900">{detail.order.productCategory || '—'}</dd></div>
+                    <div><dt className="text-slate-500">Lot / Parti No</dt><dd className="font-semibold text-slate-900">{detail.order.lotNumber || '—'}</dd></div>
+                    <div><dt className="text-slate-500">Kalite Durumu</dt><dd className={cn('font-semibold', detail.order.qualityStatus === 'passed' ? 'text-emerald-700' : detail.order.qualityStatus === 'failed' ? 'text-red-700' : 'text-slate-900')}>{detail.order.qualityStatus === 'passed' ? 'Onaylandı' : detail.order.qualityStatus === 'failed' ? 'Uyumsuz' : 'Beklemede'}</dd></div>
+                    <div className="sm:col-span-2"><dt className="text-slate-500">Spesifikasyon</dt><dd className="font-semibold text-slate-900 whitespace-pre-wrap">{detail.order.specification || '—'}</dd></div>
+                    <div className="sm:col-span-2"><dt className="text-slate-500">Kalite Notu</dt><dd className="font-semibold text-slate-900 whitespace-pre-wrap">{detail.order.qualityNote || '—'}</dd></div>
+                  </dl>
+                )}
+              </div>
+            </>
+            )}
           </div>
         )}
       </div>
@@ -2000,13 +2064,7 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
 
 /* ───────────────────────────── İç Birim Paneli (EXIMERA admin) ───────────────────────────── */
 function InternalDashboard({ me }: { me: PortalMe }) {
-  const kpis = [
-    { icon: Building2, label: 'Alıcı Firma', value: String(me.stats.companiesTotal ?? 0), tone: 'blue' },
-    { icon: Clock, label: 'Bekleyen Talep', value: String(me.stats.requestsPending ?? 0), tone: 'orange' },
-    { icon: Package, label: 'Aktif Sipariş', value: String(me.stats.ordersActive ?? 0), tone: 'emerald' },
-    { icon: FileText, label: 'Toplam Sipariş', value: String(me.stats.ordersTotal ?? 0), tone: 'slate' },
-    { icon: Users, label: 'Portal Kullanıcısı', value: String(me.stats.portalUsers ?? 0), tone: 'blue' },
-  ];
+  const v2 = useDashboardV2();
   return (
     <div className="space-y-6">
       <div>
@@ -2014,17 +2072,7 @@ function InternalDashboard({ me }: { me: PortalMe }) {
         <p className="mt-1 text-sm text-slate-500">Gelen teklif talepleri, sipariş yönetimi ve alıcı firma açma işlemleri sol menüden.</p>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-        {kpis.map(k => (
-          <div key={k.label} className="rounded-xl border border-slate-200 bg-white p-4">
-            <div className="flex items-center gap-2">
-              <k.icon size={16} className="text-blue-600" />
-              <span className="text-lg font-extrabold text-slate-900">{k.value}</span>
-            </div>
-            <div className="text-xs text-slate-500 mt-0.5">{k.label}</div>
-          </div>
-        ))}
-      </div>
+      {v2 && <DashboardV2Section v2={v2} isAdmin />}
 
       <div className="rounded-2xl border border-blue-100 bg-blue-50/60 p-5 flex items-start gap-3">
         <ShieldCheck size={20} className="text-blue-600 flex-shrink-0 mt-0.5" />
@@ -2647,5 +2695,124 @@ function TicketScreen({ fetchPage, orders, onChanged, flash, isAdmin }: { fetchP
         </div>
       )}
     </div>
+  );
+}
+
+// ── M5: Dashboard v2 — 10 KPI + grafikler + listeler ──────────────────────
+const DASH_STATUS_COLORS: Record<string, string> = {
+  confirmed: '#2563eb', prepayment_pending: '#f59e0b', in_production: '#7c3aed', quality_check: '#0ea5e9',
+  ready_to_ship: '#10b981', in_transit: '#f97316', delivered: '#22c55e', closed: '#64748b', cancelled: '#ef4444',
+};
+
+function DashboardV2Section({ v2, isAdmin }: { v2: DashboardV2; isAdmin?: boolean }) {
+  const k = v2.kpis;
+  const fmtMoney = (n: number) => `${Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ${v2.currency}`;
+  const kpiCards: Array<{ label: string; value: string; accent: string }> = [
+    { label: 'Toplam Sipariş', value: String(k.totalOrders), accent: 'text-blue-600' },
+    { label: 'Aktif Sipariş', value: String(k.activeOrders), accent: 'text-indigo-600' },
+    { label: 'Transitte', value: String(k.inTransitOrders), accent: 'text-orange-600' },
+    { label: 'Teslim Edilen', value: String(k.deliveredOrders), accent: 'text-emerald-600' },
+    { label: 'Yaklaşan Teslimat (30 gün)', value: String(k.upcomingDeliveries), accent: 'text-amber-600' },
+    { label: 'Toplam Hacim', value: fmtMoney(k.totalVolume), accent: 'text-slate-900' },
+    { label: 'Ödenen', value: fmtMoney(k.paidAmount), accent: 'text-green-700' },
+    { label: 'Kalan Bakiye', value: fmtMoney(k.outstandingAmount), accent: k.outstandingAmount > 0 ? 'text-amber-700' : 'text-green-700' },
+    { label: 'Doğrulama Bekleyen Ödeme', value: String(k.pendingPaymentDeclarations), accent: 'text-purple-600' },
+    { label: 'Açık Destek Talebi', value: String(k.openTickets), accent: 'text-red-600' },
+  ];
+  const distData = v2.statusDistribution.map(d => ({ name: STATUS_LABELS[d.status] || d.status, value: d.count, status: d.status }));
+  return (
+    <>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {kpiCards.map(c => (
+          <div key={c.label} className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className={cn('text-xl font-extrabold', c.accent)}>{c.value}</div>
+            <div className="text-[11px] text-slate-500 mt-1 font-semibold">{c.label}</div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:col-span-2">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Aylık Hacim (son 6 ay)</h2>
+          {v2.monthlyVolume.length === 0 ? (
+            <p className="text-sm text-slate-400">Henüz sipariş verisi yok.</p>
+          ) : (
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={v2.monthlyVolume}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+                  <ReTooltip formatter={(value) => fmtMoney(Number(value)) as never} />
+                  <Bar dataKey="volume" fill="#2563eb" radius={[6, 6, 0, 0]} name="Hacim" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Durum Dağılımı</h2>
+          {distData.length === 0 ? (
+            <p className="text-sm text-slate-400">Henüz sipariş verisi yok.</p>
+          ) : (
+            <div className="h-56">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={distData} dataKey="value" nameKey="name" innerRadius={40} outerRadius={70} paddingAngle={2}>
+                    {distData.map(d => <Cell key={d.status} fill={DASH_STATUS_COLORS[d.status] || '#94a3b8'} />)}
+                  </Pie>
+                  <ReTooltip />
+                  <ReLegend wrapperStyle={{ fontSize: 11 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Yaklaşan Teslimatlar</h2>
+          {v2.upcomingDeliveries.length === 0 ? (
+            <p className="text-sm text-slate-400">Önümüzdeki 30 günde teslimat yok.</p>
+          ) : (
+            <ul className="space-y-2">
+              {v2.upcomingDeliveries.map(o => (
+                <li key={o.id} className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-slate-500">{o.orderNumber}</span>
+                      <span className="text-sm font-semibold text-slate-900 truncate">{o.productName}</span>
+                    </div>
+                    {isAdmin && o.companyName && <p className="text-xs text-slate-500">{o.companyName}</p>}
+                  </div>
+                  <span className="text-xs font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-1 rounded-lg">{o.estimatedDelivery}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Son Belgeler</h2>
+          {v2.recentDocuments.length === 0 ? (
+            <p className="text-sm text-slate-400">Henüz belge yüklenmedi.</p>
+          ) : (
+            <ul className="space-y-2">
+              {v2.recentDocuments.map(d => (
+                <li key={d.id} className="flex items-center gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                  <span className="text-lg">{DOCUMENT_ICONS[d.type] || '📎'}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-slate-900 truncate">{d.title}</span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">v{d.currentVersion}</span>
+                      {d.isDraft && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">Taslak</span>}
+                    </div>
+                    <p className="text-xs text-slate-500">{d.orderNumber}{isAdmin && d.companyName ? ` · ${d.companyName}` : ''} · {formatDate(d.createdAt)}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

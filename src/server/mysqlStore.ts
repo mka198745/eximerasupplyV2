@@ -414,6 +414,38 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (6, NOW())`);
+    // M4: Ticket sistemi — support_tickets + ticket_messages
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS support_tickets (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        order_id VARCHAR(64) NULL,
+        ticket_number VARCHAR(50) NOT NULL UNIQUE,
+        subject VARCHAR(300) NOT NULL,
+        category VARCHAR(50) NOT NULL DEFAULT 'other',
+        priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+        status VARCHAR(30) NOT NULL DEFAULT 'open',
+        created_by VARCHAR(64) NULL,
+        closed_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_tickets_company (company_id, created_at),
+        CONSTRAINT fk_tickets_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ticket_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        ticket_id VARCHAR(64) NOT NULL,
+        author VARCHAR(64) NULL,
+        author_role VARCHAR(20) NOT NULL,
+        message LONGTEXT NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_tmsg_ticket (ticket_id, created_at),
+        CONSTRAINT fk_tmsg_ticket FOREIGN KEY (ticket_id) REFERENCES support_tickets(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (7, NOW())`);
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

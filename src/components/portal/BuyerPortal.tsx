@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Building2, LogOut, Menu, X, ShieldCheck, Users, Wallet, Globe,
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
-  RotateCcw, UserCog, Bell, KeyRound,
+  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy,
 } from 'lucide-react';
 import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -319,10 +319,12 @@ export function BuyerPortal() {
     { id: 'requests', label: 'Gelen Talepler', icon: FileText },
     { id: 'orders', label: 'Sipariş Yönetimi', icon: Package },
     { id: 'companies', label: 'Alıcı Firmalar', icon: Building2 },
+    { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
   ] : [
     { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList },
     { id: 'requests', label: 'Teklif Talepleri', icon: FileText },
     { id: 'orders', label: 'Siparişlerim', icon: Package },
+    { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
     ...(isOwner ? [{ id: 'users', label: 'Kullanıcı Yönetimi', icon: UserCog }] : []),
   ];
 
@@ -450,6 +452,15 @@ export function BuyerPortal() {
             <OrdersScreen
               fetchPage={(sp) => apiRequest('/api/portal/orders?' + sp.toString())}
               onChanged={() => { void loadOrders(); void loadNotifications(1); }}
+              flash={flash}
+              isAdmin={isAdmin}
+            />
+          )}
+          {activeNav === 'support' && (
+            <TicketScreen
+              fetchPage={(sp) => apiRequest('/api/portal/tickets?' + sp.toString())}
+              orders={(orders ?? []) as Array<{ id: string; orderNumber: string }>}
+              onChanged={() => { void loadNotifications(1); }}
               flash={flash}
               isAdmin={isAdmin}
             />
@@ -2364,6 +2375,275 @@ function ShippingSection({ order, shipping, isAdmin, onChanged, flash }: { order
             <button onClick={() => { setEditing(false); setForm({ ...shipping }); }} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
             <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{saving ? 'Kaydediliyor…' : 'Kaydet'}</button>
           </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── M4: Destek Talepleri (ticket sistemi) ─────────────────────────────────
+interface TicketSummary { id: string; ticketNumber: string; subject: string; category: string; categoryLabel: string; priority: string; priorityLabel: string; status: string; statusLabel: string; orderId: string | null; createdBy: string | null; messageCount: number; createdAt: string; updatedAt: string; companyName?: string; }
+interface TicketMessage { id: string; author: string | null; role: string; message: string; createdAt: string; }
+interface TicketDetail extends TicketSummary { companyName?: string; closedAt: string | null; }
+
+const TICKET_STATUS_TONES: Record<string, string> = {
+  open: 'bg-blue-50 text-blue-700 border-blue-200', in_progress: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  waiting_buyer: 'bg-amber-50 text-amber-800 border-amber-300', waiting_third_party: 'bg-purple-50 text-purple-700 border-purple-200',
+  resolved: 'bg-emerald-50 text-emerald-700 border-emerald-200', closed: 'bg-slate-200 text-slate-600 border-slate-300',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+};
+const TICKET_PRIORITY_TONES: Record<string, string> = {
+  low: 'bg-slate-100 text-slate-600 border-slate-300', normal: 'bg-slate-100 text-slate-700 border-slate-300',
+  high: 'bg-amber-50 text-amber-800 border-amber-300', urgent: 'bg-red-50 text-red-700 border-red-300',
+};
+const TICKET_CATEGORY_OPTIONS: [string, string][] = [['order', 'Sipariş & Takip'], ['shipment', 'Sevkiyat & Lojistik'], ['payment', 'Ödeme & Finans'], ['document', 'Belge Talebi'], ['quality', 'Kalite & Uyumsuzluk'], ['other', 'Diğer']];
+const TICKET_PRIORITY_OPTIONS: [string, string][] = [['low', 'Düşük'], ['normal', 'Normal'], ['high', 'Yüksek'], ['urgent', 'Acil']];
+
+function TicketScreen({ fetchPage, orders, onChanged, flash, isAdmin }: { fetchPage: (sp: URLSearchParams) => Promise<any>; orders: Array<{ id: string; orderNumber: string }>; onChanged: () => void; flash: (m: string) => void; isAdmin: boolean }) {
+  const [tickets, setTickets] = useState<TicketSummary[] | null>(null);
+  const [listMeta, setListMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [listQ, setListQ] = useState('');
+  const [listStatus, setListStatus] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ ticket: TicketDetail; messages: TicketMessage[] } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [newForm, setNewForm] = useState({ subject: '', category: 'other', priority: 'normal', orderId: '', message: '' });
+  const [reply, setReply] = useState('');
+
+  const load = async () => {
+    try {
+      const sp = new URLSearchParams({ page: String(listPage), pageSize: '10' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      if (listStatus) sp.set('status', listStatus);
+      const data = await fetchPage(sp);
+      setTickets(data.tickets || []);
+      setListMeta({ page: data.page, totalPages: data.totalPages, total: data.total });
+    } catch { setTickets([]); }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => { void load(); }, listQ || listStatus ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [listQ, listStatus, listPage]);
+
+  const openTicket = async (id: string) => {
+    setSelectedId(id);
+    setBusy(true);
+    try {
+      const r = await apiRequest(`/api/portal/tickets/${id}`);
+      setDetail(r);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Talep açılamadı.');
+    } finally { setBusy(false); }
+  };
+
+  const refreshDetail = async () => {
+    if (!selectedId) return;
+    const r = await apiRequest(`/api/portal/tickets/${selectedId}`);
+    setDetail(r);
+  };
+
+  const createTicket = async () => {
+    if (!newForm.subject.trim()) { flash('Konu girin.'); return; }
+    if (!newForm.message.trim()) { flash('Talep açıklaması girin.'); return; }
+    setBusy(true);
+    try {
+      const r = await apiRequest('/api/portal/tickets', { method: 'POST', body: JSON.stringify(newForm) });
+      flash(`Talep oluşturuldu: ${r.ticketNumber}`);
+      setShowNew(false);
+      setNewForm({ subject: '', category: 'other', priority: 'normal', orderId: '', message: '' });
+      await load();
+      onChanged();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Talep oluşturulamadı.');
+    } finally { setBusy(false); }
+  };
+
+  const sendReply = async () => {
+    if (!selectedId) return;
+    if (!reply.trim()) { flash('Mesaj girin.'); return; }
+    setBusy(true);
+    try {
+      await apiRequest(`/api/portal/tickets/${selectedId}/messages`, { method: 'POST', body: JSON.stringify({ message: reply }) });
+      flash('Mesaj gönderildi.');
+      setReply('');
+      await refreshDetail();
+      await load();
+      onChanged();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Mesaj gönderilemedi.');
+    } finally { setBusy(false); }
+  };
+
+  const ticketAction = async (action: string, extra?: Record<string, unknown>) => {
+    if (!selectedId) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/portal/tickets/${selectedId}`, { method: 'PATCH', body: JSON.stringify({ action, ...extra }) });
+      flash('Talep güncellendi.');
+      await refreshDetail();
+      await load();
+      onChanged();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Talep güncellenemedi.');
+    } finally { setBusy(false); }
+  };
+
+  if (selectedId && detail) {
+    const t = detail.ticket;
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <button onClick={() => { setSelectedId(null); setDetail(null); }} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">← Geri</button>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{t.ticketNumber}</h1>
+          <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', TICKET_STATUS_TONES[t.status] || 'bg-slate-100 text-slate-700 border-slate-300')}>{t.statusLabel}</span>
+          <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', TICKET_PRIORITY_TONES[t.priority] || 'bg-slate-100 border-slate-300')}>{t.priorityLabel}</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">{t.subject}</h2>
+          <p className="text-xs text-slate-500 mt-1">
+            {t.categoryLabel}
+            {isAdmin && t.companyName ? ` · ${t.companyName}` : ''}
+            {t.createdBy ? ` · Açan: ${t.createdBy}` : ''}
+            {' · '}{formatDate(t.createdAt)}
+          </p>
+          {isAdmin && (
+            <div className="mt-3 flex items-center gap-2 flex-wrap">
+              <select value={t.priority} onChange={e => { void ticketAction('set_priority', { priority: e.target.value }); }} disabled={busy} className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-bold">
+                {TICKET_PRIORITY_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+              {t.status === 'open' && <button onClick={() => { void ticketAction('take'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-50">İşleme Al</button>}
+              {['open', 'in_progress'].includes(t.status) && <button onClick={() => { void ticketAction('wait_third'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-purple-300 text-purple-700 bg-white hover:bg-purple-50 disabled:opacity-50">3. Taraf Bekleniyor</button>}
+              {['open', 'in_progress', 'waiting_buyer', 'waiting_third_party'].includes(t.status) && <button onClick={() => { void ticketAction('resolve'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50">Çözüldü İşaretle</button>}
+              {['resolved'].includes(t.status) && <button onClick={() => { void ticketAction('close'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-white disabled:opacity-50">Kapat</button>}
+              {t.status === 'closed' && <button onClick={() => { void ticketAction('reopen'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50">Yeniden Aç</button>}
+              {['open', 'in_progress', 'waiting_buyer', 'waiting_third_party'].includes(t.status) && <button onClick={() => { void ticketAction('cancel'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-50 disabled:opacity-50">İptal Et</button>}
+            </div>
+          )}
+          {!isAdmin && (
+            <div className="mt-3 flex items-center gap-2 flex-wrap">
+              {t.status === 'resolved' && (
+                <>
+                  <button onClick={() => { void ticketAction('close'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50">Çözümü Onayla &amp; Kapat</button>
+                  <button onClick={() => { void ticketAction('reopen'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-amber-300 text-amber-800 bg-white hover:bg-amber-50 disabled:opacity-50">Memnun Değilim — Yeniden Aç</button>
+                </>
+              )}
+              {t.status === 'closed' && <button onClick={() => { void ticketAction('reopen'); }} disabled={busy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50">Yeniden Aç</button>}
+            </div>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Mesajlar ({detail.messages.length})</h2>
+          <ul className="space-y-3">
+            {detail.messages.map(m => (
+              <li key={m.id} className={cn('p-3 rounded-xl border', m.role === 'admin' ? 'border-blue-200 bg-blue-50/50' : 'border-slate-200 bg-slate-50')}>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-900">{m.role === 'admin' ? 'EXIMERA' : (m.author || 'Alıcı')}</span>
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600">{m.role === 'admin' ? 'İç Birim' : 'Alıcı'}</span>
+                  <span className="text-xs text-slate-400 ml-auto">{formatDateTime(m.createdAt)}</span>
+                </div>
+                <p className="text-sm text-slate-700 mt-1 whitespace-pre-wrap">{m.message}</p>
+              </li>
+            ))}
+          </ul>
+          {t.status !== 'cancelled' && (
+            <div className="mt-4">
+              <textarea value={reply} onChange={e => setReply(e.target.value)} rows={3} placeholder={isAdmin ? 'Alıcıya yanıt yazın — bildirim + e-posta gönderilir.' : 'Yanıtınızı yazın…'} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+              <div className="mt-2 flex justify-end">
+                <button onClick={sendReply} disabled={busy || !reply.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">Gönder</button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Destek Talepleri</h1>
+        <button onClick={() => setShowNew(!showNew)} className="ml-auto flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">
+          <Plus size={15} /> Yeni Talep
+        </button>
+      </div>
+      {showNew && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Yeni Destek Talebi</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <label className="block sm:col-span-2"><span className="block text-xs text-slate-500 mb-1">Konu</span>
+              <input value={newForm.subject} onChange={e => setNewForm({ ...newForm, subject: e.target.value })} placeholder="Örn: Konteyner belgesi eksik" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+            </label>
+            <label className="block"><span className="block text-xs text-slate-500 mb-1">Kategori</span>
+              <select value={newForm.category} onChange={e => setNewForm({ ...newForm, category: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                {TICKET_CATEGORY_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block"><span className="block text-xs text-slate-500 mb-1">Öncelik</span>
+              <select value={newForm.priority} onChange={e => setNewForm({ ...newForm, priority: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                {TICKET_PRIORITY_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+              </select>
+            </label>
+            <label className="block sm:col-span-2 lg:col-span-3"><span className="block text-xs text-slate-500 mb-1">İlgili Sipariş (isteğe bağlı)</span>
+              <select value={newForm.orderId} onChange={e => setNewForm({ ...newForm, orderId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                <option value="">— Genel talep (siparişe bağlı değil) —</option>
+                {orders.map(o => <option key={o.id} value={o.id}>{o.orderNumber}</option>)}
+              </select>
+            </label>
+          </div>
+          <label className="block mt-3"><span className="block text-xs text-slate-500 mb-1">Açıklama</span>
+            <textarea value={newForm.message} onChange={e => setNewForm({ ...newForm, message: e.target.value })} rows={3} placeholder="Sorununuzu detaylı açıklayın…" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+          </label>
+          <div className="mt-3 flex justify-end gap-2">
+            <button onClick={() => setShowNew(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 text-sm font-bold">İptal</button>
+            <button onClick={createTicket} disabled={busy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">Talebi Gönder</button>
+          </div>
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <input value={listQ} onChange={e => { setListQ(e.target.value); setListPage(1); }} placeholder="Konu / talep no ile ara…" className="px-3 py-2 rounded-lg border border-slate-300 text-sm w-full sm:w-64 focus:outline-none focus:ring-1 focus:ring-blue-500" />
+        <select value={listStatus} onChange={e => { setListStatus(e.target.value); setListPage(1); }} className="px-3 py-2 rounded-lg border border-slate-300 text-sm font-semibold text-slate-700">
+          <option value="">Tüm durumlar</option>
+          {(['open', 'in_progress', 'waiting_buyer', 'waiting_third_party', 'resolved', 'closed', 'cancelled'] as const).map(st => <option key={st} value={st}>{(['Yeni', 'İşlemde', 'Alıcı Yanıtı Bekleniyor', 'Üçüncü Taraf Bekleniyor', 'Çözüldü', 'Kapandı', 'İptal'] as const)[(['open', 'in_progress', 'waiting_buyer', 'waiting_third_party', 'resolved', 'closed', 'cancelled'] as const).indexOf(st)]}</option>)}
+        </select>
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {tickets === null ? (
+          <p className="text-sm text-slate-400 p-5">Yükleniyor…</p>
+        ) : tickets.length === 0 ? (
+          <p className="text-sm text-slate-400 p-5">Destek talebi bulunamadı.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100">
+            {tickets.map(t => (
+              <li key={t.id}>
+                <button onClick={() => { void openTicket(t.id); }} className="w-full text-left p-4 lg:p-5 hover:bg-slate-50 transition-colors flex items-start gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-mono text-xs font-bold text-slate-500">{t.ticketNumber}</span>
+                      <span className="text-sm font-bold text-slate-900 truncate">{t.subject}</span>
+                      <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', TICKET_STATUS_TONES[t.status] || 'bg-slate-100 border-slate-300')}>{t.statusLabel}</span>
+                      <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', TICKET_PRIORITY_TONES[t.priority] || 'bg-slate-100 border-slate-300')}>{t.priorityLabel}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      {t.categoryLabel}
+                      {isAdmin && t.companyName ? ` · ${t.companyName}` : ''}
+                      {' · '}{t.messageCount} mesaj · Son güncelleme: {formatDate(t.updatedAt)}
+                    </p>
+                  </div>
+                  <ChevronRight size={16} className="text-slate-400 mt-1" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {listMeta.totalPages > 1 && (
+        <div className="flex items-center gap-2">
+          <button onClick={() => setListPage(Math.max(1, listPage - 1))} disabled={listPage <= 1} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold disabled:opacity-40">← Önceki</button>
+          <span className="text-xs text-slate-500">Sayfa {listPage} / {listMeta.totalPages} — {listMeta.total} talep</span>
+          <button onClick={() => setListPage(Math.min(listMeta.totalPages, listPage + 1))} disabled={listPage >= listMeta.totalPages} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold disabled:opacity-40">Sonraki →</button>
         </div>
       )}
     </div>

@@ -116,6 +116,14 @@ export class SQLiteStore {
       CREATE INDEX IF NOT EXISTS pay_order ON payments(order_id,created_at);
       INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(6,datetime('now'));
     `);
+    // M4: Ticket sistemi — support_tickets + ticket_messages
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS support_tickets(id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), order_id TEXT, ticket_number TEXT NOT NULL, subject TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'other', priority TEXT NOT NULL DEFAULT 'normal', status TEXT NOT NULL DEFAULT 'open', created_by TEXT, closed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS tickets_company ON support_tickets(company_id,created_at);
+      CREATE TABLE IF NOT EXISTS ticket_messages(id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL REFERENCES support_tickets(id), author TEXT, author_role TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS tmsg_ticket ON ticket_messages(ticket_id,created_at);
+      INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(7,datetime('now'));
+    `);
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

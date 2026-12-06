@@ -1230,6 +1230,203 @@ portalRouter.patch('/invoices/:id', ((req: any, res: any, next: any) => { void r
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura güncellenemedi.' }); return; }
 });
 
+// ── M4: Ticket sistemi ────────────────────────────────────────────────────
+// 7 durumlu akış: open → in_progress → waiting_buyer / waiting_third_party →
+// resolved → closed; alternatifler: cancelled, reopen (closed→open).
+const TICKET_STATUSES = new Set(['open', 'in_progress', 'waiting_buyer', 'waiting_third_party', 'resolved', 'closed', 'cancelled']);
+const TICKET_STATUS_LABELS: Record<string, string> = {
+  open: 'Yeni', in_progress: 'İşlemde', waiting_buyer: 'Alıcı Yanıtı Bekleniyor', waiting_third_party: 'Üçüncü Taraf Bekleniyor',
+  resolved: 'Çözüldü', closed: 'Kapandı', cancelled: 'İptal',
+};
+const TICKET_CATEGORIES = new Set(['order', 'shipment', 'payment', 'document', 'quality', 'other']);
+const TICKET_CATEGORY_LABELS: Record<string, string> = {
+  order: 'Sipariş & Takip', shipment: 'Sevkiyat & Lojistik', payment: 'Ödeme & Finans',
+  document: 'Belge Talebi', quality: 'Kalite & Uyumsuzluk', other: 'Diğer',
+};
+const TICKET_PRIORITIES = new Set(['low', 'normal', 'high', 'urgent']);
+const TICKET_PRIORITY_LABELS: Record<string, string> = { low: 'Düşük', normal: 'Normal', high: 'Yüksek', urgent: 'Acil' };
+
+// Aksiyon matrisi: durum bazlı izinler (admin / alıcı)
+const TICKET_ACTIONS: Record<string, { admin: string[]; buyer: string[] }> = {
+  open: { admin: ['take', 'reply_ok', 'resolve', 'cancel'], buyer: ['comment', 'cancel'] },
+  in_progress: { admin: ['wait_third', 'resolve', 'cancel'], buyer: ['comment'] },
+  waiting_buyer: { admin: ['resolve', 'cancel'], buyer: ['comment'] },
+  waiting_third_party: { admin: ['resolve', 'cancel'], buyer: ['comment'] },
+  resolved: { admin: ['close'], buyer: ['close', 'reopen'] },
+  closed: { admin: ['reopen'], buyer: ['reopen'] },
+  cancelled: { admin: [], buyer: [] },
+};
+
+portalRouter.get('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const { page, pageSize, offset, q, status } = pageParams(req, 10);
+  const likeQ = q ? like(q) : null;
+  const isAdmin = !session.companyId;
+  if (status && !TICKET_STATUSES.has(status)) { res.status(400).json({ error: 'Geçersiz durum filtresi.' }); return; }
+  let countSql: string; let selectSql: string; const countParams: any[] = []; const selectParams: any[] = [];
+  if (isAdmin) {
+    countSql = `SELECT COUNT(*) c FROM support_tickets t LEFT JOIN companies co ON co.id=t.company_id WHERE 1=1${status ? ' AND t.status=?' : ''}${likeQ ? " AND (t.subject LIKE ? ESCAPE '\\' OR t.ticket_number LIKE ? ESCAPE '\\' OR co.name LIKE ? ESCAPE '\\')" : ''}`;
+    selectSql = `SELECT t.*,co.name AS company_name FROM support_tickets t LEFT JOIN companies co ON co.id=t.company_id WHERE 1=1${status ? ' AND t.status=?' : ''}${likeQ ? " AND (t.subject LIKE ? ESCAPE '\\' OR t.ticket_number LIKE ? ESCAPE '\\' OR co.name LIKE ? ESCAPE '\\')" : ''} ORDER BY t.updated_at DESC LIMIT ? OFFSET ?`;
+    if (status) { countParams.push(status); selectParams.push(status); }
+    if (likeQ) { countParams.push(likeQ, likeQ, likeQ); selectParams.push(likeQ, likeQ, likeQ); }
+  } else {
+    countSql = `SELECT COUNT(*) c FROM support_tickets t WHERE t.company_id=?${status ? ' AND t.status=?' : ''}${likeQ ? " AND (t.subject LIKE ? ESCAPE '\\' OR t.ticket_number LIKE ? ESCAPE '\\')" : ''}`;
+    selectSql = `SELECT t.* FROM support_tickets t WHERE t.company_id=?${status ? ' AND t.status=?' : ''}${likeQ ? " AND (t.subject LIKE ? ESCAPE '\\' OR t.ticket_number LIKE ? ESCAPE '\\')" : ''} ORDER BY t.updated_at DESC LIMIT ? OFFSET ?`;
+    selectParams.push(session.companyId); countParams.push(session.companyId);
+    if (status) { countParams.push(status); selectParams.push(status); }
+    if (likeQ) { countParams.push(likeQ, likeQ); selectParams.push(likeQ, likeQ); }
+  }
+  selectParams.push(pageSize, offset);
+  const total = Number((await db.db.prepare(countSql).get(...countParams) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(selectSql).all(...selectParams) as any[];
+  const ticketIds = rows.map(r => String(r.id));
+  const counts = ticketIds.length
+    ? await db.db.prepare(`SELECT ticket_id, COUNT(*) c FROM ticket_messages WHERE ticket_id IN (${ticketIds.map(() => '?').join(',')}) GROUP BY ticket_id`).all(...ticketIds) as { ticket_id: string; c: number }[]
+    : [];
+  const countMap = new Map(counts.map(c => [c.ticket_id, Number(c.c)]));
+  res.json({
+    tickets: rows.map(r => ({
+      id: r.id, ticketNumber: r.ticket_number, subject: r.subject, category: r.category, categoryLabel: TICKET_CATEGORY_LABELS[r.category] || r.category,
+      priority: r.priority, priorityLabel: TICKET_PRIORITY_LABELS[r.priority] || r.priority, status: r.status, statusLabel: TICKET_STATUS_LABELS[r.status] || r.status,
+      orderId: r.order_id, createdBy: r.created_by, messageCount: countMap.get(String(r.id)) || 0,
+      createdAt: r.created_at, updatedAt: r.updated_at,
+      companyName: (r.company_name as string) || undefined,
+    })),
+    total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  });
+});
+
+// Yeni destek talebi — alıcı (sipariş bazlı veya genel)
+portalRouter.post('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  if (!session.companyId) { res.status(403).json({ error: 'Destek talebi alıcı firmalar içindir.' }); return; }
+  const companyId = session.companyId;
+  try {
+    const b = req.body || {};
+    const subject = str(b.subject, 200, true)!;
+    const category = TICKET_CATEGORIES.has(String(b.category)) ? String(b.category) : 'other';
+    const priority = TICKET_PRIORITIES.has(String(b.priority)) ? String(b.priority) : 'normal';
+    const message = str(b.message, 5000, true)!;
+    const orderId: string | null = str(b.orderId, 64);
+    if (orderId) {
+      const order = await db.db.prepare('SELECT id FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL').get(orderId, companyId) as { id: string } | undefined;
+      if (!order) { res.status(400).json({ error: 'Geçersiz sipariş.' }); return; }
+    }
+    const count = await db.db.prepare('SELECT COUNT(*) c FROM support_tickets').get() as { c: number };
+    const ticketNumber = `TKT-${new Date().getFullYear()}-${String(Number(count.c) + 1).padStart(4, '0')}`;
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    await db.transaction(async () => {
+      await db.db.prepare(`INSERT INTO support_tickets(id,company_id,order_id,ticket_number,subject,category,priority,status,created_by,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,'open',?,?,?)`).run(id, companyId, orderId, ticketNumber, subject, category, priority, session.username, now, now);
+      await db.db.prepare('INSERT INTO ticket_messages(id,ticket_id,author,author_role,message,created_at) VALUES(?,?,?,?,?,?)').run(
+        randomUUID(), id, session.username, session.role === 'admin' ? 'admin' : 'buyer', message, now);
+      await notify(companyId, orderId, 'Destek Talebiniz Alındı',
+        `${ticketNumber} numaralı destek talebiniz kaydedildi — iç birimimiz en kısa sürede yanıtlayacak.`, now, 'info');
+      audit('ticket.created', { by: session.username, ticketNumber, category, priority, orderId }, companyId);
+    });
+    res.status(201).json({ ok: true, id, ticketNumber });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Talep oluşturulamadı.' }); return; }
+});
+
+// Ticket detayı + mesajlar
+portalRouter.get('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const ticket = (isAdmin
+    ? await db.db.prepare('SELECT t.*,co.name AS company_name FROM support_tickets t LEFT JOIN companies co ON co.id=t.company_id WHERE t.id=?').get(String(req.params.id))
+    : await db.db.prepare('SELECT t.*,co.name AS company_name FROM support_tickets t LEFT JOIN companies co ON co.id=t.company_id WHERE t.id=? AND t.company_id=?').get(String(req.params.id), session.companyId)
+  ) as Record<string, any> | undefined;
+  if (!ticket) { res.status(404).json({ error: 'Destek talebi bulunamadı.' }); return; }
+  const messages = await db.db.prepare('SELECT id,author,author_role,message,created_at FROM ticket_messages WHERE ticket_id=? ORDER BY created_at').all(String(ticket.id)) as {
+    id: string; author: string | null; author_role: string; message: string; created_at: string;
+  }[];
+  res.json({
+    ticket: {
+      id: ticket.id, ticketNumber: ticket.ticket_number, subject: ticket.subject, category: ticket.category,
+      categoryLabel: TICKET_CATEGORY_LABELS[ticket.category] || ticket.category, priority: ticket.priority,
+      priorityLabel: TICKET_PRIORITY_LABELS[ticket.priority] || ticket.priority, status: ticket.status,
+      statusLabel: TICKET_STATUS_LABELS[ticket.status] || ticket.status, orderId: ticket.order_id,
+      companyName: ticket.company_name || undefined, createdBy: ticket.created_by, closedAt: ticket.closed_at,
+      createdAt: ticket.created_at, updatedAt: ticket.updated_at,
+    },
+    messages: messages.map(m => ({ id: m.id, author: m.author, role: m.author_role, message: m.message, createdAt: m.created_at })),
+  });
+});
+
+// Mesaj ekleme — alıcı yanıtı durumu in_progress'e döndürür; admin yanıtı waiting_buyer'a alır + bildirim.
+portalRouter.post('/tickets/:id/messages', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const ticket = (isAdmin
+    ? await db.db.prepare('SELECT * FROM support_tickets WHERE id=?').get(String(req.params.id))
+    : await db.db.prepare('SELECT * FROM support_tickets WHERE id=? AND company_id=?').get(String(req.params.id), session.companyId)
+  ) as Record<string, any> | undefined;
+  if (!ticket) { res.status(404).json({ error: 'Destek talebi bulunamadı.' }); return; }
+  try {
+    const message = str((req.body || {}).message, 5000, true)!;
+    const now = new Date().toISOString();
+    let newStatus = ticket.status as string;
+    await db.transaction(async () => {
+      await db.db.prepare('INSERT INTO ticket_messages(id,ticket_id,author,author_role,message,created_at) VALUES(?,?,?,?,?,?)').run(
+        randomUUID(), ticket.id, session.username, isAdmin ? 'admin' : 'buyer', message, now);
+      if (!isAdmin && ['open', 'waiting_buyer'].includes(ticket.status)) {
+        newStatus = 'in_progress';
+      } else if (isAdmin && ['open', 'in_progress'].includes(ticket.status)) {
+        newStatus = 'waiting_buyer';
+        await notify(ticket.company_id, ticket.order_id, 'Talebiniz Yanıtlandı',
+          `${ticket.ticket_number} numaralı destek talebiniz yanıtlandı — Destek Talepleri ekranından inceleyin.`, now, 'info');
+      }
+      await db.db.prepare('UPDATE support_tickets SET status=?, updated_at=? WHERE id=?').run(newStatus, now, ticket.id);
+      audit('ticket.message_added', { by: session.username, ticketId: ticket.id, ticketNumber: ticket.ticket_number, role: isAdmin ? 'admin' : 'buyer' }, ticket.company_id);
+    });
+    res.status(201).json({ ok: true, status: newStatus });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Mesaj eklenemedi.' }); return; }
+});
+
+// Ticket durum aksiyonları
+portalRouter.patch('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const ticket = (isAdmin
+    ? await db.db.prepare('SELECT * FROM support_tickets WHERE id=?').get(String(req.params.id))
+    : await db.db.prepare('SELECT * FROM support_tickets WHERE id=? AND company_id=?').get(String(req.params.id), session.companyId)
+  ) as Record<string, any> | undefined;
+  if (!ticket) { res.status(404).json({ error: 'Destek talebi bulunamadı.' }); return; }
+  const b = req.body || {};
+  const action = String(b.action || '');
+  // Durum değiştirmeyen aksiyonlar
+  if (action === 'set_priority') {
+    if (!isAdmin) { res.status(403).json({ error: 'Bu aksiyon yalnızca EXIMERA iç birimi içindir.' }); return; }
+    const priority = String(b.priority || '');
+    if (!TICKET_PRIORITIES.has(priority)) { res.status(400).json({ error: 'Geçersiz öncelik.' }); return; }
+    await db.db.prepare('UPDATE support_tickets SET priority=?, updated_at=? WHERE id=?').run(priority, new Date().toISOString(), ticket.id);
+    audit('ticket.priority_changed', { by: session.username, ticketId: ticket.id, priority }, ticket.company_id);
+    res.json({ ok: true });
+    return;
+  }
+  const allowed = isAdmin ? TICKET_ACTIONS[ticket.status]?.admin || [] : TICKET_ACTIONS[ticket.status]?.buyer || [];
+  if (!allowed.includes(action)) { res.status(400).json({ error: `Bu durumda (${TICKET_STATUS_LABELS[ticket.status] || ticket.status}) '${action}' aksiyonu yapılamaz.` }); return; }
+  const statusMap: Record<string, string> = { take: 'in_progress', wait_third: 'waiting_third_party', resolve: 'resolved', close: 'closed', cancel: 'cancelled', reopen: 'open' };
+  const newStatus = statusMap[action];
+  if (!newStatus) { res.status(400).json({ error: 'Bilinmeyen aksiyon.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE support_tickets SET status=?, closed_at=?, updated_at=? WHERE id=?').run(
+    newStatus, newStatus === 'closed' || newStatus === 'cancelled' ? now : null, now, ticket.id);
+  if (newStatus === 'resolved' || newStatus === 'closed') {
+    await notify(ticket.company_id, ticket.order_id,
+      newStatus === 'resolved' ? 'Talebiniz Çözüldü' : 'Talep Kapatıldı',
+      `${ticket.ticket_number} numaralı destek talebiniz ${newStatus === 'resolved' ? 'çözüldü olarak işaretlendi — onaylarsanız kapanır, memnun kalmadıysanız yeniden açabilirsiniz.' : 'kapatıldı. Yeni bir sorunda yeni talep açabilirsiniz.'}`, now, newStatus === 'resolved' ? 'success' : 'info');
+  }
+  audit(`ticket.${action}`, { by: session.username, ticketId: ticket.id, ticketNumber: ticket.ticket_number }, ticket.company_id);
+  res.json({ ok: true, status: newStatus });
+});
+
 // Bildirimler (alıcı: kendi şirketi; iç birim: şirketsiz → boş liste)
 portalRouter.get('/notifications', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;

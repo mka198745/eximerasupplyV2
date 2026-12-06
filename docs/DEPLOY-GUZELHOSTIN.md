@@ -234,6 +234,55 @@ restart → doğrula) aynen uygulanır: git yalnız kaynak kodu/parçaları geti
 **Rollback:** `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` +
 zip'in eski parçaları git geçmişinde (`git checkout <eski-commit> -- hosting/parts`).
 
+### 5c. Tam temiz kurulum — klasörü boşaltarak güncelleme (önerilen güncelleme biçimi)
+
+Eski dosyalarla yeni paket karışmasın: `data/` klasörü (canlı veritabanı +
+yüklenen belgeler) VE varsa `.env` yerinde kalır, **geri kalan her şey silinir**,
+taze zip açılır. Kullanıcı kararı (2026-12-06): güncellemeler bu yöntemle yapılır.
+
+```bash
+source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
+cd /home/eximeras/public_html/eximerasupply
+
+# 1) CANLI VERİTABANI YEDEĞİ (her zaman)
+cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite
+
+# 2) Parçaları GitHub'dan HOME'a indir (app klasörü temizlenecek — oraya indirme!)
+BR=arena/34638b0c-eximerasupplyv2
+BASE=https://raw.githubusercontent.com/mka198745/eximerasupplyV2/$BR/hosting/parts
+mkdir -p ~/eximera-parts
+for p in 00 01 02; do wget -q -O ~/eximera-parts/eximera.part-$p $BASE/eximera.part-$p; done
+cat ~/eximera-parts/eximera.part-00 ~/eximera-parts/eximera.part-01 ~/eximera-parts/eximera.part-02 > ~/eximera-prebuilt.zip
+sha256sum ~/eximera-prebuilt.zip
+#   v5 beklenen: ba41c69ce46cd818a74b3123e69d11281166b73f1a55d6042a34d44f65563400
+#   EŞLEŞMİYORSA DEVAM ETME — parçalar eksik/bozuk demektir.
+
+# 3) Uygulama klasörünü boşalt — SADECE data/ ve .env korunur
+find . -mindepth 1 -maxdepth 1 ! -name 'data' ! -name '.env' -exec rm -rf {} +
+rm -f data/eximera.sqlite-wal data/eximera.sqlite-shm
+ls -la    # → yalnız data/ (+ .env varsa) kalmalı
+
+# 4) Taze paketi aç (data/* hariç — zip'teki paket DB canlı veriye ASLA dokunmaz)
+unzip -q ~/eximera-prebuilt.zip -x "data/*"
+
+# 5) Restart + doğrula
+mkdir -p tmp && touch tmp/restart.txt
+curl -s https://ALANADINIZ/api/health
+#   → {"ok":true,...,"smtp":{...}}
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
+#   → {"v":9} (ilk açılışta v5–v9 göçleri otomatik; order_documents → documents taşınır)
+```
+
+Notlar:
+- Adım 3 Passenger'ın çalışan sürecini etkileyebilir (dosyalar silinirken) —
+  tüm işlem kesintisiz tek oturumda yapılır, sonunda restart ile taze kod açılır.
+- Admin hesabı, kullanıcılar, firmalar, siparişler canlı DB'de kalır — yeniden
+  kurulum GEREKMEZ. Demo hesabı (`demo`) ilk açılışta otomatik oluşur.
+- `.env` dosyası panel env'lerinden farklı olarak klasörde tutuluyorsa korunur;
+  panel env'leri (Node.js App ayarları) zaten dışarıdadır ve dokunulmaz.
+- Rollback: `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` + eski
+  parçalarla zip (`~/eximera-parts` önceki sürümü saklıyorsan) + restart.
+
 ## 6. İlk başlatma & DB kurulumu
 
 Panel → **Stop** → 5-10 sn → **Start**.

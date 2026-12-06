@@ -78,6 +78,7 @@ export class SQLiteStore {
       INSERT OR IGNORE INTO schema_migrations VALUES(3,datetime('now'));`);
     this.ensureColumn('users','company_id','company_id TEXT REFERENCES companies(id)');
     this.ensureColumn('users','active','active INTEGER NOT NULL DEFAULT 1');
+    this.ensureColumn('users','email','email TEXT');
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

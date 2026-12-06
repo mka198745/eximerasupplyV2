@@ -8,13 +8,13 @@ import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
 interface PortalMe {
-  user: { id: string; username: string; role: string; roleLabel: string };
+  user: { id: string; username: string; role: string; roleLabel: string; email?: string | null };
   company: { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string } | null;
   internal?: boolean;
   stats: { companyUsers?: number; ordersTotal: number; ordersActive: number; requestsTotal: number; requestsPending: number; companiesTotal?: number; portalUsers?: number };
 }
 interface PortalCompany { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string; users: number; requests: number; orders: number; }
-interface CompanyUser { id: string; username: string; role: string; roleLabel: string; active: boolean; createdAt: string; }
+interface CompanyUser { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
 interface QuotationRequest { id: string; productName: string; category: string | null; quantity: number; unit: string; status: string; createdAt: string; updatedAt: string; companyName?: string; }
 interface RequestDetail {
   id: string; productName: string; category: string | null; specifications: string | null;
@@ -155,15 +155,20 @@ export function BuyerPortal() {
   const loadOrders = async () => {
     try { const r = await apiRequest('/api/portal/orders'); setOrders(r.orders); } catch { setOrders([]); }
   };
-  const loadNotifications = async () => {
-    try { const r = await apiRequest('/api/portal/notifications'); setNotifications(r.notifications); } catch { setNotifications([]); }
+  const [notifMeta, setNotifMeta] = useState({ page: 1, totalPages: 1, total: 0 });
+  const loadNotifications = async (page = 1, append = false) => {
+    try {
+      const r = await apiRequest(`/api/portal/notifications?page=${page}&pageSize=20`);
+      setNotifications(prev => (append ? [...(prev || []), ...r.notifications] : r.notifications));
+      setNotifMeta({ page: r.page, totalPages: r.totalPages, total: r.total });
+    } catch { setNotifications([]); }
   };
   const markAllNotificationsRead = async () => {
     if (!notifications) return;
     await Promise.all(notifications.filter(n => !n.read).map(n =>
       apiRequest(`/api/portal/notifications/${n.id}/read`, { method: 'PATCH', body: '{}' }).catch(() => {})
     ));
-    loadNotifications();
+    await loadNotifications(1);
   };
 
   useEffect(() => {
@@ -375,8 +380,9 @@ export function BuyerPortal() {
                   {notifications.length === 0 ? (
                     <p className="px-4 py-8 text-center text-sm text-slate-400">Henüz bildirim yok.</p>
                   ) : (
+                    <>
                     <ul className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
-                      {notifications.slice(0, 20).map(n => (
+                      {notifications.map(n => (
                         <li key={n.id} className={cn('px-4 py-3', !n.read && 'bg-blue-50/40')}>
                           <div className="flex items-center gap-2">
                             {!n.read && <span className="w-2 h-2 rounded-full bg-blue-600 flex-shrink-0" />}
@@ -387,6 +393,12 @@ export function BuyerPortal() {
                         </li>
                       ))}
                     </ul>
+                    {notifMeta.page < notifMeta.totalPages && (
+                      <button onClick={() => void loadNotifications(notifMeta.page + 1, true)} className="w-full py-2.5 text-xs font-bold text-blue-600 hover:bg-blue-50 border-t border-slate-100">
+                        Daha fazla göster ({notifMeta.total - notifications.length} / {notifMeta.total})
+                      </button>
+                    )}
+                    </>
                   )}
                 </div>
               )}
@@ -407,14 +419,19 @@ export function BuyerPortal() {
           )}
           {activeNav === 'requests' && (
             <RequestsScreen
-              requests={requests ?? []}
-              onChanged={() => { void loadRequests(); void loadOrders(); }}
+              fetchPage={(sp) => apiRequest('/api/portal/quotation-requests?' + sp.toString())}
+              onChanged={() => { void loadRequests(); void loadOrders(); void loadNotifications(1); }}
               flash={flash}
               isAdmin={isAdmin}
             />
           )}
           {activeNav === 'orders' && (
-            <OrdersScreen orders={orders ?? []} onChanged={loadOrders} flash={flash} isAdmin={isAdmin} />
+            <OrdersScreen
+              fetchPage={(sp) => apiRequest('/api/portal/orders?' + sp.toString())}
+              onChanged={() => { void loadOrders(); void loadNotifications(1); }}
+              flash={flash}
+              isAdmin={isAdmin}
+            />
           )}
           {activeNav === 'companies' && isAdmin && (
             <CompaniesScreen flash={flash} />
@@ -439,7 +456,8 @@ export function BuyerPortal() {
       <PasswordModal
         open={pwOpen}
         onClose={() => setPwOpen(false)}
-        onDone={() => { setPwOpen(false); flash('Parolanız güncellendi — diğer oturumlarınız kapatıldı.'); }}
+        onDone={async () => { setPwOpen(false); flash('Hesap ayarlarınız güncellendi.'); try { const d = await apiRequest('/api/portal/me'); setMe(d); } catch { /* ignore */ } }}
+        email={me?.user?.email ?? null}
       />
     </div>
   );
@@ -597,10 +615,36 @@ function Dashboard({ me, orders, requests, notifications }: { me: PortalMe; orde
 }
 
 /* ───────────────────────────── FAZ 2: Teklif Talepleri ───────────────────────────── */
-function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: QuotationRequest[]; onChanged: () => void; flash: (m: string) => void; isAdmin?: boolean }) {
+function RequestsScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp: URLSearchParams) => Promise<any>; onChanged: () => void; flash: (m: string) => void; isAdmin?: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ request: RequestDetail; quotations: Quotation[] } | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
+
+  /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
+  const [list, setList] = useState<QuotationRequest[] | null>(null);
+  const [listQ, setListQ] = useState('');
+  const [listStatus, setListStatus] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const [listMeta, setListMeta] = useState({ total: 0, totalPages: 1 });
+  const [listLoading, setListLoading] = useState(true);
+
+  const load = async () => {
+    setListLoading(true);
+    try {
+      const sp = new URLSearchParams({ page: String(listPage), pageSize: '10' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      if (listStatus) sp.set('status', listStatus);
+      const r = await fetchPage(sp);
+      setList(r.requests || []);
+      setListMeta({ total: r.total || 0, totalPages: r.totalPages || 1 });
+    } catch { setList([]); }
+    finally { setListLoading(false); }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => { void load(); }, listQ ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [listQ, listStatus, listPage]);
 
   /* EXIMERA iç birimi: talebe teklif oluşturma */
   const [quoteForm, setQuoteForm] = useState({ quantity: '', unitPrice: '', currency: 'USD', validUntil: '', incoterms: 'FOB', paymentTerms: '', deliveryTime: '', technicalTerms: '', notes: '' });
@@ -658,6 +702,7 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
       flash('Teklif talebiniz gönderildi — EXIMERA satış ekibi değerlendiriyor.');
       setForm({ productName: '', category: '', specifications: '', quantity: '', unit: 'MT', targetPrice: '', originPreference: '', deliveryCountry: '', deliveryPoint: '', incoterms: 'FOB', deliveryTime: '', packaging: '', qualityRequirements: '', notes: '' });
       await onChanged();
+      void load();
       if (r.id) { setSelectedId(r.id); }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Talep gönderilemedi.');
@@ -682,6 +727,7 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
       flash('Teklif onaylandı — sipariş oluşturuldu.');
       await openDetail(selectedId!);
       await onChanged();
+      void load();
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Onay başarısız.');
     } finally { setDetailBusy(false); }
@@ -852,10 +898,18 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
       )}
 
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200">
-          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Tarihlerinizdeki Talepler</h2>
+        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center gap-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">{isAdmin ? 'Tüm Talepler' : 'Talepleriniz'}</h2>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <input value={listQ} onChange={e => { setListQ(e.target.value); setListPage(1); }} placeholder="Ürün/firma ara…" className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+            <select value={listStatus} onChange={e => { setListStatus(e.target.value); setListPage(1); }} className="px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+              <option value="">Tüm durumlar</option>
+              {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+          </div>
         </div>
-        {requests.length === 0 ? <p className="px-5 py-8 text-center text-sm text-slate-400">Henüz talep bulunmuyor.</p> : (
+        {listLoading ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : (list || []).length === 0 ? <p className="px-5 py-8 text-center text-sm text-slate-400">{listQ || listStatus ? 'Filtreye uyan talep bulunamadı.' : 'Henüz talep bulunmuyor.'}</p> : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -869,7 +923,7 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {requests.map(r => (
+                {(list || []).map(r => (
                   <tr key={r.id} className="bg-white hover:bg-slate-50 cursor-pointer" onClick={() => openDetail(r.id)}>
                     <td className="px-5 py-3 font-semibold text-slate-900">{r.productName}</td>
                     {isAdmin && <td className="px-5 py-3 text-slate-600">{r.companyName || '—'}</td>}
@@ -882,6 +936,14 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
               </tbody>
             </table>
           </div>
+          <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>{listMeta.total} kayıt · sayfa {listPage}/{listMeta.totalPages}</span>
+            <div className="flex gap-2">
+              <button onClick={() => setListPage(p => Math.max(1, p - 1))} disabled={listPage <= 1} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">← Önceki</button>
+              <button onClick={() => setListPage(p => Math.min(listMeta.totalPages, p + 1))} disabled={listPage >= listMeta.totalPages} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Sonraki →</button>
+            </div>
+          </div>
+          </>
         )}
       </div>
     </div>
@@ -889,13 +951,38 @@ function RequestsScreen({ requests, onChanged, flash, isAdmin }: { requests: Quo
 }
 
 /* ───────────────────────────── FAZ 2: Siparişlerim ───────────────────────────── */
-function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; onChanged: () => void; flash: (m: string) => void; isAdmin: boolean }) {
+function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp: URLSearchParams) => Promise<any>; onChanged: () => void; flash: (m: string) => void; isAdmin: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<{ order: Order; timeline: TimelineEvent[] } | null>(null);
   const [operations, setOperations] = useState<OperationEntry[] | null>(null);
   const [documents, setDocuments] = useState<DocumentEntry[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [statusFilter, setStatusFilter] = useState('');
+
+  /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
+  const [list, setList] = useState<Order[] | null>(null);
+  const [listQ, setListQ] = useState('');
+  const [listStatus, setListStatus] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const [listMeta, setListMeta] = useState({ total: 0, totalPages: 1 });
+  const [listLoading, setListLoading] = useState(true);
+
+  const load = async () => {
+    setListLoading(true);
+    try {
+      const sp = new URLSearchParams({ page: String(listPage), pageSize: '10' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      if (listStatus) sp.set('status', listStatus);
+      const r = await fetchPage(sp);
+      setList(r.orders || []);
+      setListMeta({ total: r.total || 0, totalPages: r.totalPages || 1 });
+    } catch { setList([]); }
+    finally { setListLoading(false); }
+  };
+
+  useEffect(() => {
+    const t = setTimeout(() => { void load(); }, listQ ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [listQ, listStatus, listPage]);
 
   const openDetail = async (id: string) => {
     setSelectedId(id);
@@ -924,6 +1011,7 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
       flash(`Durum güncellendi: ${STATUS_LABELS[status] || status}`);
       await openDetail(detail.order.id);
       await onChanged();
+      void load();
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Güncelleme başarısız.');
     } finally { setBusy(false); }
@@ -937,6 +1025,7 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
       flash('Teslimat onaylandı — kargo teslim alındı.');
       await openDetail(detail.order.id);
       await onChanged();
+      void load();
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Teslimat onayı başarısız.');
     } finally { setBusy(false); }
@@ -974,8 +1063,6 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
       flash(err instanceof Error ? err.message : 'Belge eklenemedi.');
     } finally { setDocSaving(false); }
   };
-
-  const filtered = statusFilter ? orders.filter(o => o.status === statusFilter) : orders;
 
   if (selectedId) {
     return (
@@ -1180,14 +1267,18 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
           <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{isAdmin ? 'Sipariş Yönetimi' : 'Siparişlerim'}</h1>
           <p className="mt-1 text-sm text-slate-500">{isAdmin ? 'Tüm firmaların siparişleri — durum, operasyon ve belge yönetimi.' : 'Tüm siparişlerinizi ve operasyon takvimlerinizi takip edin.'}</p>
         </div>
-        <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="ml-auto px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
-          <option value="">Tümü</option>
-          {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-        </select>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <input value={listQ} onChange={e => { setListQ(e.target.value); setListPage(1); }} placeholder="Sipariş no / ürün ara…" className="px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+          <select value={listStatus} onChange={e => { setListStatus(e.target.value); setListPage(1); }} className="px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+            <option value="">Tüm durumlar</option>
+            {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
       </div>
 
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        {filtered.length === 0 ? <p className="px-5 py-8 text-center text-sm text-slate-400">Henüz sipariş bulunmuyor. Teklif onaylayarak sipariş oluşturun.</p> : (
+        {listLoading ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : (list || []).length === 0 ? <p className="px-5 py-8 text-center text-sm text-slate-400">{listQ || listStatus ? 'Filtreye uyan sipariş bulunamadı.' : 'Henüz sipariş bulunmuyor. Teklif onaylayarak sipariş oluşturun.'}</p> : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -1202,7 +1293,7 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map(o => (
+                {(list || []).map(o => (
                   <tr key={o.id} className="bg-white hover:bg-slate-50 cursor-pointer" onClick={() => openDetail(o.id)}>
                     <td className="px-5 py-3 font-mono font-bold text-slate-900">{o.orderNumber}</td>
                     {isAdmin && <td className="px-5 py-3 text-slate-600">{o.companyName || '—'}</td>}
@@ -1216,6 +1307,14 @@ function OrdersScreen({ orders, onChanged, flash, isAdmin }: { orders: Order[]; 
               </tbody>
             </table>
           </div>
+          <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>{listMeta.total} kayıt · sayfa {listPage}/{listMeta.totalPages}</span>
+            <div className="flex gap-2">
+              <button onClick={() => setListPage(p => Math.max(1, p - 1))} disabled={listPage <= 1} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">← Önceki</button>
+              <button onClick={() => setListPage(p => Math.min(listMeta.totalPages, p + 1))} disabled={listPage >= listMeta.totalPages} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Sonraki →</button>
+            </div>
+          </div>
+          </>
         )}
       </div>
     </div>
@@ -1270,6 +1369,22 @@ function StatusUpdater({ order, busy, onChange, onConfirmDelivery }: { order: Or
 function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[]; onChanged: () => void; company: PortalMe['company']; flash: (m: string) => void }) {
   const [showForm, setShowForm] = useState(false);
   const [resetFor, setResetFor] = useState<CompanyUser | null>(null);
+  const [emailFor, setEmailFor] = useState<CompanyUser | null>(null);
+  const [emailValue, setEmailValue] = useState('');
+  const [emailBusy, setEmailBusy] = useState(false);
+
+  const submitEmail = async () => {
+    if (!emailFor) return;
+    setEmailBusy(true);
+    try {
+      await apiRequest(`/api/portal/company-users/${emailFor.id}`, { method: 'PATCH', body: JSON.stringify({ email: emailValue.trim() || undefined }) });
+      flash(`"${emailFor.username}" e-postası güncellendi.`);
+      setEmailFor(null);
+      await onChanged();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'E-posta güncellenemedi.');
+    } finally { setEmailBusy(false); }
+  };
   const [resetPassword, setResetPassword] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
 
@@ -1285,7 +1400,7 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
       flash(err instanceof Error ? err.message : 'Parola sıfırlanamadı.');
     } finally { setResetBusy(false); }
   };
-  const [form, setForm] = useState({ username: '', password: '', role: 'purchasing_manager' });
+  const [form, setForm] = useState({ username: '', password: '', role: 'purchasing_manager', email: '' });
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -1295,9 +1410,9 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
     if (!form.username.trim() || !form.password) { setFormError('Kullanıcı adı ve parola zorunlu.'); return; }
     setSubmitting(true);
     try {
-      await apiRequest('/api/portal/company-users', { method: 'POST', body: JSON.stringify(form) });
+      await apiRequest('/api/portal/company-users', { method: 'POST', body: JSON.stringify({ username: form.username, password: form.password, role: form.role, email: form.email || undefined }) });
       flash(`Kullanıcı "${form.username}" oluşturuldu.`);
-      setForm({ username: '', password: '', role: 'purchasing_manager' });
+      setForm({ username: '', password: '', role: 'purchasing_manager', email: '' });
       setShowForm(false);
       await onChanged();
     } catch (err) {
@@ -1336,6 +1451,8 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
               <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
             <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Parola * (en az 12 karakter)</span>
               <input type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">E-posta <span className="font-normal text-slate-400">(bildirimler için)</span></span>
+              <input type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
             <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Rol *</span>
               <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
                 {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
@@ -1354,6 +1471,7 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
             <thead>
               <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
                 <th className="px-5 py-3">Kullanıcı</th>
+                <th className="px-5 py-3">E-posta</th>
                 <th className="px-5 py-3">Rol</th>
                 <th className="px-5 py-3">Durum</th>
                 <th className="px-5 py-3">Oluşturulma</th>
@@ -1363,7 +1481,15 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
             <tbody className="divide-y divide-slate-100">
               {users.map(u => (
                 <tr key={u.id} className="bg-white">
-                  <td className="px-5 py-3 font-semibold text-slate-900">{u.username}</td>
+                  <td className="px-5 py-3">
+                    <div className="font-semibold text-slate-900">{u.username}</div>
+                  </td>
+                  <td className="px-5 py-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-600">{u.email || '—'}</span>
+                      <button onClick={() => { setEmailFor(u); setEmailValue(u.email || ''); }} className="text-[11px] font-bold text-blue-600 hover:text-blue-700">Düzenle</button>
+                    </div>
+                  </td>
                   <td className="px-5 py-3">
                     <select value={u.role} onChange={e => updateUser(u.id, { role: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-1 focus:ring-blue-500">
                       {ROLE_OPTIONS.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
@@ -1388,7 +1514,7 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
                   </td>
                 </tr>
               ))}
-              {users.length === 0 && <tr><td colSpan={5} className="px-5 py-6 text-center text-slate-400">Kullanıcı yok.</td></tr>}
+              {users.length === 0 && <tr><td colSpan={6} className="px-5 py-6 text-center text-slate-400">Kullanıcı yok.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -1405,6 +1531,21 @@ function UsersScreen({ users, onChanged, company, flash }: { users: CompanyUser[
             <div className="flex gap-2 justify-end">
               <button onClick={() => setResetFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
               <button onClick={submitReset} disabled={resetBusy || resetPassword.length < 12} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{resetBusy ? 'Sıfırlanıyor…' : 'Sıfırla'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {emailFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setEmailFor(null)}>
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4" onClick={e => e.stopPropagation()}>
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">E-posta — {emailFor.username}</h2>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Bildirim E-postası <span className="font-normal text-slate-400">(boş = e-posta yok)</span></span>
+              <input type="email" value={emailValue} onChange={e => setEmailValue(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" autoFocus /></label>
+            <p className="text-xs text-slate-500">SMTP yapılandırıldıysa teklif/sipariş bildirimleri bu adrese gönderilir.</p>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setEmailFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+              <button onClick={submitEmail} disabled={emailBusy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{emailBusy ? 'Kaydediliyor…' : 'Kaydet'}</button>
             </div>
           </div>
         </div>
@@ -1453,7 +1594,8 @@ function InternalDashboard({ me }: { me: PortalMe }) {
 }
 
 /* ───────────────────────────── Parola Değiştir (tüm kullanıcılar) ───────────────────────────── */
-function PasswordModal({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
+function PasswordModal({ open, onClose, onDone, email: initialEmail }: { open: boolean; onClose: () => void; onDone: () => void; email?: string | null }) {
+  const [email, setEmail] = useState('');
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -1461,40 +1603,50 @@ function PasswordModal({ open, onClose, onDone }: { open: boolean; onClose: () =
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (open) { setCurrent(''); setNext(''); setConfirm(''); setError(''); }
-  }, [open]);
+    if (open) { setEmail(initialEmail || ''); setCurrent(''); setNext(''); setConfirm(''); setError(''); }
+  }, [open, initialEmail]);
 
   if (!open) return null;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (next.length < 12) { setError('Yeni parola en az 12 karakter olmalı.'); return; }
-    if (next !== confirm) { setError('Yeni parolalar eşleşmiyor.'); return; }
+    const emailChanged = email.trim().toLowerCase() !== (initialEmail || '').trim().toLowerCase();
+    const pwChange = current !== '' || next !== '' || confirm !== '';
+    if (!emailChanged && !pwChange) { setError('Değişiklik yok.'); return; }
+    if (pwChange) {
+      if (next.length < 12) { setError('Yeni parola en az 12 karakter olmalı.'); return; }
+      if (next !== confirm) { setError('Yeni parolalar eşleşmiyor.'); return; }
+    }
     setBusy(true);
     try {
-      await apiRequest('/api/portal/me/password', { method: 'POST', body: JSON.stringify({ currentPassword: current, newPassword: next }) });
+      if (emailChanged) await apiRequest('/api/portal/me/email', { method: 'POST', body: JSON.stringify({ email: email.trim() }) });
+      if (pwChange) await apiRequest('/api/portal/me/password', { method: 'POST', body: JSON.stringify({ currentPassword: current, newPassword: next }) });
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Parola değiştirilemedi.');
+      setError(err instanceof Error ? err.message : 'Kaydedilemedi.');
     } finally { setBusy(false); }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={onClose}>
       <form onSubmit={submit} className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 space-y-4" onClick={e => e.stopPropagation()}>
-        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Parola Değiştir</h2>
+        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Hesap Ayarları</h2>
         {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
-        <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Mevcut Parola</span>
-          <input type="password" value={current} onChange={e => setCurrent(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" autoFocus /></label>
-        <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Yeni Parola (en az 12 karakter)</span>
-          <input type="password" value={next} onChange={e => setNext(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
-        <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Yeni Parola (tekrar)</span>
-          <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
-        <p className="text-xs text-slate-500">Parola değişince diğer cihazlardaki oturumlarınız kapatılır; bu oturum açık kalır.</p>
+        <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Bildirim E-postası <span className="font-normal text-slate-400">(boş bırakılırsa e-posta gönderilmez)</span></span>
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="ornek@firma.com" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" autoFocus /></label>
+        <div className="pt-2 border-t border-slate-100 space-y-3">
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Mevcut Parola <span className="font-normal text-slate-400">(parola değiştirmek için doldurun)</span></span>
+            <input type="password" value={current} onChange={e => setCurrent(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Yeni Parola (en az 12 karakter)</span>
+            <input type="password" value={next} onChange={e => setNext(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Yeni Parola (tekrar)</span>
+            <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+          <p className="text-xs text-slate-500">Parola değişince diğer cihazlardaki oturumlarınız kapatılır; bu oturum açık kalır.</p>
+        </div>
         <div className="flex gap-2 justify-end">
           <button type="button" onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
-          <button type="submit" disabled={busy || next.length < 12} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{busy ? 'Kaydediliyor…' : 'Değiştir'}</button>
+          <button type="submit" disabled={busy || (next.length > 0 && next.length < 12)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
         </div>
       </form>
     </div>
@@ -1505,15 +1657,31 @@ function PasswordModal({ open, onClose, onDone }: { open: boolean; onClose: () =
 function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
   const [companies, setCompanies] = useState<PortalCompany[] | null>(null);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ name: '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '' });
+  const [form, setForm] = useState({ name: '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '', ownerEmail: '' });
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
   const [created, setCreated] = useState<{ username: string; password: string } | null>(null);
 
+  const [listQ, setListQ] = useState('');
+  const [listPage, setListPage] = useState(1);
+  const [listMeta, setListMeta] = useState({ total: 0, totalPages: 1 });
+  const [listLoading, setListLoading] = useState(true);
+
   const load = async () => {
-    try { const r = await apiRequest('/api/portal/companies'); setCompanies(r.companies); } catch { setCompanies([]); }
+    setListLoading(true);
+    try {
+      const sp = new URLSearchParams({ page: String(listPage), pageSize: '10' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      const r = await apiRequest('/api/portal/companies?' + sp.toString());
+      setCompanies(r.companies);
+      setListMeta({ total: r.total || 0, totalPages: r.totalPages || 1 });
+    } catch { setCompanies([]); }
+    finally { setListLoading(false); }
   };
-  useEffect(() => { void load(); }, []);
+  useEffect(() => {
+    const t = setTimeout(() => { void load(); }, listQ ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [listQ, listPage]);
 
   const generatePassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
@@ -1532,7 +1700,7 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
     try {
       const r = await apiRequest('/api/portal/companies', { method: 'POST', body: JSON.stringify({ ...form, ownerPassword: form.ownerPassword || undefined }) });
       setShowForm(false);
-      setForm({ name: '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '' });
+      setForm({ name: '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '', ownerEmail: '' });
       if (r.generated && r.ownerPassword) {
         setCreated({ username: r.ownerUsername, password: r.ownerPassword });
       } else {
@@ -1593,6 +1761,8 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
               </select></label>
             <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Owner Kullanıcı Adı *</span>
               <input value={form.ownerUsername} onChange={e => setForm({ ...form, ownerUsername: e.target.value })} placeholder="Örn: acme_owner" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Owner E-postası <span className="font-normal text-slate-400">(bildirimler için)</span></span>
+              <input type="email" value={form.ownerEmail} onChange={e => setForm({ ...form, ownerEmail: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
             <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Owner Parolası (boş bırakılırsa üretilir)</span>
               <div className="flex gap-2">
                 <input value={form.ownerPassword} onChange={e => setForm({ ...form, ownerPassword: e.target.value })} className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm font-mono focus:outline-none focus:ring-1 focus:ring-blue-500" />
@@ -1607,11 +1777,15 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
       )}
 
       <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-        {companies === null ? (
+        <div className="px-5 py-3 border-b border-slate-100 flex items-center gap-2">
+          <input value={listQ} onChange={e => { setListQ(e.target.value); setListPage(1); }} placeholder="Firma / vergi no ara…" className="ml-auto px-3 py-1.5 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+        </div>
+        {listLoading ? (
           <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p>
-        ) : companies.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-slate-400">Henüz alıcı firma yok — "Firma Ekle" ile ilk firmayı açın.</p>
+        ) : (companies || []).length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">{listQ ? 'Filtreye uyan firma bulunamadı.' : 'Henüz alıcı firma yok — "Firma Ekle" ile ilk firmayı açın.'}</p>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -1626,7 +1800,7 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {companies.map(c => (
+                {(companies || []).map(c => (
                   <tr key={c.id} className="bg-white">
                     <td className="px-5 py-3">
                       <div className="font-semibold text-slate-900">{c.name}</div>
@@ -1645,6 +1819,14 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
               </tbody>
             </table>
           </div>
+          <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+            <span>{listMeta.total} firma · sayfa {listPage}/{listMeta.totalPages}</span>
+            <div className="flex gap-2">
+              <button onClick={() => setListPage(p => Math.max(1, p - 1))} disabled={listPage <= 1} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">← Önceki</button>
+              <button onClick={() => setListPage(p => Math.min(listMeta.totalPages, p + 1))} disabled={listPage >= listMeta.totalPages} className="px-3 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Sonraki →</button>
+            </div>
+          </div>
+          </>
         )}
       </div>
       <p className="text-xs text-slate-500">Pasifleştirilen firmaların kullanıcılarının oturumları kapatılır; firma kaydı arşivde kalır (silinmez).</p>

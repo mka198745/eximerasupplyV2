@@ -24,6 +24,7 @@ import {
   seedKnowledgeBase,
 } from "./ruleEngine";
 import { nextQuestion } from "../kahve/lib/assistant-flow";
+import { smtpStatus } from "./mailer";
 import {
   EMAIL_RE,
   buildReference,
@@ -314,7 +315,7 @@ export function createApiApp(): Express {
   }
 
   app.get("/api/health", (_req: Request, res: Response) => {
-    res.json({ ok: true, service: "EXIMERA Supply Chain", database: "SQLite", timestamp: new Date().toISOString() });
+    res.json({ ok: true, service: "EXIMERA Supply Chain", database: process.env.DB_ENGINE === "mysql" ? "MySQL" : "SQLite", smtp: smtpStatus(), timestamp: new Date().toISOString() });
   });
 
   app.post("/api/rfq", async (req: Request, res: Response) => {

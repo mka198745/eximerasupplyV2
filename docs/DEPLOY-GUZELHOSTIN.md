@@ -98,6 +98,24 @@ NEXT_PUBLIC_SITE_URL=https://alanadınız
 > **PORT EKLEMEYİN** — Passenger kendi verir. **"Run NPM Install"a BASMAYIN** —
 > node_modules paket içinde; bellek de yetmez.
 
+**Opsiyonel — SMTP e-posta bildirimleri (R5):** cPanel → Email Accounts ile
+`portal@alanadiniz.com` hesabı açın ve panele şu satırları ekleyin:
+
+```
+SMTP_HOST=mail.alanadiniz.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=portal@alanadiniz.com
+SMTP_PASS=••••••
+SMTP_FROM="EXIMERA Portal <portal@alanadiniz.com>"
+```
+
+Tanımlı değilse sistem in-app bildirimle çalışmaya devam eder (`/api/health`
+yanıtında `smtp.enabled:false` görünür). Kullanıcılar portalda üst barın
+anahtar simgesinden kendi bildirim e-postalarını girer; e-postası kayıtlı
+aktif kullanıcılara teklif/sipariş/durum/operasyon/belge/teslimat olayları
+e-posta olarak gider (fire-and-forget — SMTP hatası API'yi etkilemez).
+
 ## 6. İlk başlatma & DB kurulumu
 
 Panel → **Stop** → 5-10 sn → **Start**.
@@ -151,4 +169,5 @@ curl -sS $BASE/api/no-such-endpoint              # 404 JSON (askıda kalmamalı)
 | Boot'ta `node:sqlite` yok hatası | Node selector < 22.13 — Node 24.x seçin |
 | `SQLITE_PATH` ile boot patlaması | `sqlite:` öneki koymuşsunuz — düz mutlak yol yazın |
 | Login 503 "Yönetici henüz oluşturulmamış" | Normal (boş users) — adım 7'yi çalıştırın |
+| Arama Türkçe büyük/küçük harf duyarlı görünüyor | SQLite LIKE yalnızca ASCII'de case-insensitive'tir ("ürün" ≠ "Ürün"); MySQL'e geçişte (DB_ENGINE=mysql) otomatik çözülür |
 | `/api/no-such` istekleri askıda kalıyor | Eski `server.ts` fallthrough bug'ı — güncel pakette 404 döner |

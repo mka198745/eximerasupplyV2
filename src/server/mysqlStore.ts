@@ -303,6 +303,7 @@ export class MySQLStore {
     // users tablosuna company_id ve active kolonları (MySQL'de ALTER TABLE)
     await this.ensureColumn('users', 'company_id', 'company_id VARCHAR(64) NULL');
     await this.ensureColumn('users', 'active', 'active TINYINT(1) NOT NULL DEFAULT 1');
+    await this.ensureColumn('users', 'email', 'email VARCHAR(200) NULL');
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

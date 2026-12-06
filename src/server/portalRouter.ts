@@ -50,6 +50,10 @@ const ROLE_LABELS: Record<string, string> = {
 };
 const PORTAL_ROLES = new Set(Object.keys(ROLE_LABELS));
 
+function isAdminCheck(session: PortalSession): boolean {
+  return !session.companyId;
+}
+
 function audit(action: string, payload: Record<string, unknown>, companyId: string) {
   getStore().addRecord('portal_audit', { action, ...payload }, companyId);
 }
@@ -1265,6 +1269,124 @@ portalRouter.patch('/invoices/:id', ((req: any, res: any, next: any) => { void r
     audit('invoice.updated', { by: session.username, invoiceId: inv.id, invoiceNumber: inv.invoice_number }, inv.company_id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura güncellenemedi.' }); return; }
+});
+
+// ── M7: Raporlar + dışa aktarma (Excel/CSV/PDF-print) ─────────────────────
+// İzolasyon: alıcı kendi şirketi, admin tüm firmalar. Tüm rakamlar gerçek kayıtlardan.
+
+portalRouter.get('/reports', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const companyWhere = isAdmin ? '' : 'AND company_id=?';
+  const companyParams: any[] = isAdmin ? [] : [session.companyId];
+
+  // Aylık özet (son 12 ay)
+  const monthlyRows = await db.db.prepare(`SELECT substr(created_at,1,7) ym, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY ym ORDER BY ym DESC LIMIT 12`).all(...companyParams) as { ym: string; c: number; v: number }[];
+  const monthly = monthlyRows.reverse().map(r => {
+    const [y, mo] = r.ym.split('-');
+    return { month: `${MONTH_LABELS_TR[Number(mo) - 1] || mo} ${y.slice(2)}`, ym: r.ym, orderCount: Number(r.c), volume: Number(r.v) };
+  });
+
+  // Yıllık özet
+  const yearlyRows = await db.db.prepare(`SELECT substr(created_at,1,4) y, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY y ORDER BY y DESC LIMIT 5`).all(...companyParams) as { y: string; c: number; v: number }[];
+
+  // Ürün bazlı hacim
+  const byProduct = await db.db.prepare(`SELECT product_name, COUNT(*) c, COALESCE(SUM(total_price),0) v, COALESCE(SUM(quantity),0) q FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY product_name ORDER BY v DESC LIMIT 15`).all(...companyParams) as any[];
+
+  // Ülke bazlı hacim (varış ülkesi, yoksa menşe)
+  const byCountry = await db.db.prepare(`SELECT COALESCE(NULLIF(destination_country,''), NULLIF(origin_country,''), 'Belirtilmedi') country, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY country ORDER BY v DESC LIMIT 15`).all(...companyParams) as any[];
+
+  // Teslimat performansı: ETA vs fiili varış (metin tarihler parse edilir)
+  const perfRows = await db.db.prepare(`SELECT order_number, eta, actual_arrival FROM orders WHERE deleted_at IS NULL AND eta IS NOT NULL AND actual_arrival IS NOT NULL ${companyWhere}`).all(...companyParams) as { order_number: string; eta: string; actual_arrival: string }[];
+  let onTime = 0; let late = 0; const lateOrders: Array<{ orderNumber: string; eta: string; actualArrival: string; diffDays: number }> = [];
+  for (const row of perfRows) {
+    const eta = parseOrderDate(row.eta);
+    const actual = parseOrderDate(row.actual_arrival);
+    if (!eta || !actual) continue;
+    const diffDays = Math.round((actual.getTime() - eta.getTime()) / 86400000);
+    if (diffDays <= 0) onTime += 1;
+    else { late += 1; lateOrders.push({ orderNumber: row.order_number, eta: row.eta, actualArrival: row.actual_arrival, diffDays }); }
+  }
+  const evaluated = onTime + late;
+
+  const statusRows = await db.db.prepare(`SELECT status, COUNT(*) c FROM orders WHERE deleted_at IS NULL ${companyWhere} GROUP BY status`).all(...companyParams) as { status: string; c: number }[];
+
+  res.json({
+    scope: isAdmin ? 'all' : 'company',
+    currency: isAdmin ? 'USD' : ((await db.db.prepare('SELECT currency FROM companies WHERE id=?').get(session.companyId) as { currency: string } | undefined)?.currency || 'USD'),
+    summary: {
+      totalOrders: statusRows.reduce((a, r) => a + Number(r.c), 0),
+      totalVolume: monthlyRows.reduce((a, r) => a + Number(r.v), 0),
+      deliveryEvaluated: evaluated,
+      onTime, late,
+      punctualityRate: evaluated ? Math.round((onTime / evaluated) * 100) : null,
+    },
+    monthly, yearly: yearlyRows.map(r => ({ year: r.y, orderCount: Number(r.c), volume: Number(r.v) })),
+    byProduct: byProduct.map(p => ({ productName: p.product_name, orderCount: Number(p.c), quantity: Number(p.q), volume: Number(p.v) })),
+    byCountry: byCountry.map(c => ({ country: c.country, orderCount: Number(c.c), volume: Number(c.v) })),
+    lateDeliveries: lateOrders.sort((a, b) => b.diffDays - a.diffDays).slice(0, 10),
+  });
+});
+
+// Excel dışa aktarma (.xlsx — exceljs, Türkçe güvenli)
+portalRouter.get('/reports/export.xlsx', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = !session.companyId;
+  const companyWhere = isAdmin ? '' : 'AND company_id=?';
+  const companyParams: any[] = isAdmin ? [] : [session.companyId];
+  try {
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook();
+    wb.creator = 'EXIMERA Supply Chain';
+    wb.created = new Date();
+
+    const monthlyRows = await db.db.prepare(`SELECT substr(created_at,1,7) ym, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY ym ORDER BY ym DESC LIMIT 12`).all(...companyParams) as any[];
+    const ws1 = wb.addWorksheet('Aylık Özet');
+    ws1.columns = [{ header: 'Ay', key: 'ym', width: 14 }, { header: 'Sipariş Sayısı', key: 'c', width: 16 }, { header: 'Hacim', key: 'v', width: 16 }];
+    monthlyRows.reverse().forEach(r => ws1.addRow({ ym: r.ym, c: Number(r.c), v: Number(r.v) }));
+
+    const byProduct = await db.db.prepare(`SELECT product_name, COUNT(*) c, COALESCE(SUM(quantity),0) q, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY product_name ORDER BY v DESC LIMIT 50`).all(...companyParams) as any[];
+    const ws2 = wb.addWorksheet('Ürün Bazlı');
+    ws2.columns = [{ header: 'Ürün', key: 'p', width: 36 }, { header: 'Sipariş', key: 'c', width: 10 }, { header: 'Miktar', key: 'q', width: 12 }, { header: 'Hacim', key: 'v', width: 16 }];
+    byProduct.forEach(r => ws2.addRow({ p: r.product_name, c: Number(r.c), q: Number(r.q), v: Number(r.v) }));
+
+    const byCountry = await db.db.prepare(`SELECT COALESCE(NULLIF(destination_country,''), NULLIF(origin_country,''), 'Belirtilmedi') country, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY country ORDER BY v DESC LIMIT 50`).all(...companyParams) as any[];
+    const ws3 = wb.addWorksheet('Ülke Bazlı');
+    ws3.columns = [{ header: 'Ülke', key: 'c2', width: 24 }, { header: 'Sipariş', key: 'c', width: 10 }, { header: 'Hacim', key: 'v', width: 16 }];
+    byCountry.forEach(r => ws3.addRow({ c2: r.country, c: Number(r.c), v: Number(r.v) }));
+
+    const perfRows = await db.db.prepare(`SELECT order_number, eta, actual_arrival FROM orders WHERE deleted_at IS NULL AND eta IS NOT NULL AND actual_arrival IS NOT NULL ${companyWhere}`).all(...companyParams) as any[];
+    const ws4 = wb.addWorksheet('Teslimat Performansı');
+    ws4.columns = [{ header: 'Sipariş No', key: 'o', width: 18 }, { header: 'ETA', key: 'e', width: 16 }, { header: 'Fiili Varış', key: 'a', width: 16 }, { header: 'Fark (gün)', key: 'd', width: 12 }];
+    for (const row of perfRows) {
+      const eta = parseOrderDate(row.eta);
+      const actual = parseOrderDate(row.actual_arrival);
+      if (!eta || !actual) continue;
+      ws4.addRow({ o: row.order_number, e: row.eta, a: row.actual_arrival, d: Math.round((actual.getTime() - eta.getTime()) / 86400000) });
+    }
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', contentDisposition(`EXIMERA-Rapor-${new Date().toISOString().slice(0, 10)}.xlsx`));
+    const buffer = await wb.xlsx.writeBuffer();
+    res.send(Buffer.from(buffer));
+  } catch (e) { res.status(500).json({ error: e instanceof Error ? e.message : 'Excel üretilemedi.' }); return; }
+});
+
+// CSV dışa aktarma (UTF-8 BOM — Excel'de Türkçe düzgün açılır)
+portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const companyWhere = isAdminCheck(session) ? '' : 'AND company_id=?';
+  const companyParams: any[] = isAdminCheck(session) ? [] : [session.companyId];
+  const rows = await db.db.prepare(`SELECT o.order_number,o.order_date,o.product_name,o.quantity,o.total_price,o.currency,o.status,COALESCE(NULLIF(o.destination_country,''),o.origin_country) country FROM orders o WHERE o.deleted_at IS NULL ${companyWhere} ORDER BY o.created_at DESC`).all(...companyParams) as any[];
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = ['Sipariş No,Sipariş Tarihi,Ürün,Miktar,Tutar,Kur,Durum,Ülke'];
+  for (const r of rows) lines.push([esc(r.order_number), esc(r.order_date), esc(r.product_name), esc(r.quantity), esc(r.total_price), esc(r.currency), esc(r.status), esc(r.country)].join(','));
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', contentDisposition(`EXIMERA-Siparisler-${new Date().toISOString().slice(0, 10)}.csv`));
+  res.send('\ufeff' + lines.join('\n'));
 });
 
 // ── M5: Dashboard v2 — 10 KPI + aylık hacim + durum dağılımı + listeler ───

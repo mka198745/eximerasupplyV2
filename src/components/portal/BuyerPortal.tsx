@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Building2, LogOut, Menu, X, ShieldCheck, Users, Wallet, Globe,
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
-  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot,
+  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
 import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
@@ -336,11 +336,13 @@ export function BuyerPortal() {
     { id: 'orders', label: 'Sipariş Yönetimi', icon: Package },
     { id: 'companies', label: 'Alıcı Firmalar', icon: Building2 },
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
+    { id: 'reports', label: 'Raporlar', icon: BarChart3 },
   ] : [
     { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList },
     { id: 'requests', label: 'Teklif Talepleri', icon: FileText },
     { id: 'orders', label: 'Siparişlerim', icon: Package },
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
+    { id: 'reports', label: 'Raporlarım', icon: BarChart3 },
     ...(isOwner ? [{ id: 'users', label: 'Kullanıcı Yönetimi', icon: UserCog }] : []),
   ];
 
@@ -480,6 +482,9 @@ export function BuyerPortal() {
               flash={flash}
               isAdmin={isAdmin}
             />
+          )}
+          {activeNav === 'reports' && (
+            <ReportsScreen isAdmin={isAdmin} />
           )}
           {activeNav === 'companies' && isAdmin && (
             <CompaniesScreen flash={flash} />
@@ -3000,3 +3005,132 @@ function ChatPanel({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+
+// ── M7: Raporlar ekranı (JSON tablolar + Excel/CSV/PDF-print) ─────────────
+interface ReportsData {
+  scope: 'all' | 'company';
+  currency: string;
+  summary: { totalOrders: number; totalVolume: number; deliveryEvaluated: number; onTime: number; late: number; punctualityRate: number | null };
+  monthly: Array<{ month: string; ym: string; orderCount: number; volume: number }>;
+  yearly: Array<{ year: string; orderCount: number; volume: number }>;
+  byProduct: Array<{ productName: string; orderCount: number; quantity: number; volume: number }>;
+  byCountry: Array<{ country: string; orderCount: number; volume: number }>;
+  lateDeliveries: Array<{ orderNumber: string; eta: string; actualArrival: string; diffDays: number }>;
+}
+
+function ReportsScreen({ isAdmin }: { isAdmin: boolean }) {
+  const [data, setData] = useState<ReportsData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiRequest('/api/portal/reports').then(d => setData(d)).catch(e => setError(e instanceof Error ? e.message : 'Rapor yüklenemedi.'));
+  }, []);
+
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!data) return <p className="text-sm text-slate-400">Rapor hazırlanıyor…</p>;
+
+  const money = (n: number) => `${Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ${data.currency}`;
+
+  return (
+    <div className="space-y-5 print:space-y-4">
+      <div className="flex flex-wrap items-center gap-3 print:mb-2">
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{isAdmin ? 'Raporlar' : 'Raporlarım'}</h1>
+        <span className="text-xs text-slate-500">{isAdmin ? 'Kapsam: tüm firmalar' : 'Kapsam: firmanız'}</span>
+        <div className="ml-auto flex items-center gap-2 print:hidden">
+          <a href="/api/portal/reports/export.xlsx" className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"><Download size={15} /> Excel</a>
+          <a href="/api/portal/reports/export.csv" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Download size={15} /> CSV</a>
+          <button onClick={() => window.print()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Printer size={15} /> Yazdır / PDF</button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        {([
+          ['Toplam Sipariş', String(data.summary.totalOrders)],
+          ['Toplam Hacim', money(data.summary.totalVolume)],
+          ['Değerlendirilen Teslimat', String(data.summary.deliveryEvaluated)],
+          ['Zamanında', String(data.summary.onTime)],
+          ['Zamanında Oranı', data.summary.punctualityRate === null ? '—' : `${data.summary.punctualityRate}%`],
+        ] as [string, string][]).map(([label, value]) => (
+          <div key={label} className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className="text-lg font-extrabold text-slate-900">{value}</div>
+            <div className="text-[11px] text-slate-500 mt-1 font-semibold">{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Aylık Özet (son 12 ay)</h2>
+        {data.monthly.length === 0 ? <p className="text-sm text-slate-400">Veri yok.</p> : (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-2 font-bold">Ay</th><th className="py-2 font-bold">Sipariş</th><th className="py-2 font-bold text-right">Hacim</th></tr></thead>
+            <tbody>
+              {data.monthly.map(m => (
+                <tr key={m.ym} className="border-b border-slate-100">
+                  <td className="py-2 font-semibold text-slate-800">{m.month}</td>
+                  <td className="py-2">{m.orderCount}</td>
+                  <td className="py-2 text-right font-semibold">{money(m.volume)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Ürün Bazlı Hacim</h2>
+          {data.byProduct.length === 0 ? <p className="text-sm text-slate-400">Veri yok.</p> : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-2 font-bold">Ürün</th><th className="py-2 font-bold">Adet</th><th className="py-2 font-bold text-right">Hacim</th></tr></thead>
+              <tbody>
+                {data.byProduct.map(p => (
+                  <tr key={p.productName} className="border-b border-slate-100">
+                    <td className="py-2 font-semibold text-slate-800 truncate max-w-[220px]">{p.productName}</td>
+                    <td className="py-2">{p.orderCount} · {p.quantity}</td>
+                    <td className="py-2 text-right font-semibold">{money(p.volume)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Ülke Bazlı Hacim</h2>
+          {data.byCountry.length === 0 ? <p className="text-sm text-slate-400">Veri yok.</p> : (
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-2 font-bold">Ülke</th><th className="py-2 font-bold">Sipariş</th><th className="py-2 font-bold text-right">Hacim</th></tr></thead>
+              <tbody>
+                {data.byCountry.map(c => (
+                  <tr key={c.country} className="border-b border-slate-100">
+                    <td className="py-2 font-semibold text-slate-800">{c.country}</td>
+                    <td className="py-2">{c.orderCount}</td>
+                    <td className="py-2 text-right font-semibold">{money(c.volume)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Teslimat Performansı — Geciken Siparişler</h2>
+        {data.lateDeliveries.length === 0 ? <p className="text-sm text-slate-400">Gecikmiş teslimat kaydı yok {data.summary.deliveryEvaluated > 0 ? `— ${data.summary.deliveryEvaluated} teslimatın tümü zamanında.` : '(ETA + fiili varış girilmiş sipariş yok).'}</p> : (
+          <table className="w-full text-sm">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200"><th className="py-2 font-bold">Sipariş</th><th className="py-2 font-bold">ETA</th><th className="py-2 font-bold">Fiili Varış</th><th className="py-2 font-bold text-right">Gecikme</th></tr></thead>
+            <tbody>
+              {data.lateDeliveries.map(l => (
+                <tr key={l.orderNumber} className="border-b border-slate-100">
+                  <td className="py-2 font-mono font-semibold text-slate-800">{l.orderNumber}</td>
+                  <td className="py-2">{l.eta}</td>
+                  <td className="py-2">{l.actualArrival}</td>
+                  <td className="py-2 text-right font-bold text-red-600">+{l.diffDays} gün</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

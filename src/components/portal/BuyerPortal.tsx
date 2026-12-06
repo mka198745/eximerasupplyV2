@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Building2, LogOut, Menu, X, ShieldCheck, Users, Wallet, Globe,
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
-  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer,
+  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer, Ship, FolderOpen, BadgeCheck,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
 import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
@@ -335,12 +335,20 @@ export function BuyerPortal() {
     { id: 'requests', label: 'Gelen Talepler', icon: FileText },
     { id: 'orders', label: 'Sipariş Yönetimi', icon: Package },
     { id: 'companies', label: 'Alıcı Firmalar', icon: Building2 },
+    { id: 'shipments', label: 'Sevkiyat', icon: Ship },
+    { id: 'payments', label: 'Ödemeler', icon: Wallet },
+    { id: 'documents', label: 'Belgeler', icon: FolderOpen },
+    { id: 'quality', label: 'Ürün & Kalite', icon: BadgeCheck },
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
     { id: 'reports', label: 'Raporlar', icon: BarChart3 },
   ] : [
     { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList },
     { id: 'requests', label: 'Teklif Talepleri', icon: FileText },
     { id: 'orders', label: 'Siparişlerim', icon: Package },
+    { id: 'shipments', label: 'Sevkiyat', icon: Ship },
+    { id: 'payments', label: 'Ödemeler', icon: Wallet },
+    { id: 'documents', label: 'Belgeler', icon: FolderOpen },
+    { id: 'quality', label: 'Ürün & Kalite', icon: BadgeCheck },
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
     { id: 'reports', label: 'Raporlarım', icon: BarChart3 },
     ...(isOwner ? [{ id: 'users', label: 'Kullanıcı Yönetimi', icon: UserCog }] : []),
@@ -473,6 +481,18 @@ export function BuyerPortal() {
               flash={flash}
               isAdmin={isAdmin}
             />
+          )}
+          {activeNav === 'shipments' && (
+            <ShipmentsScreen isAdmin={isAdmin} />
+          )}
+          {activeNav === 'payments' && (
+            <PaymentsOverviewScreen isAdmin={isAdmin} />
+          )}
+          {activeNav === 'documents' && (
+            <DocumentsCenterScreen isAdmin={isAdmin} />
+          )}
+          {activeNav === 'quality' && (
+            <QualityScreen isAdmin={isAdmin} />
           )}
           {activeNav === 'support' && (
             <TicketScreen
@@ -3005,6 +3025,199 @@ function ChatPanel({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+
+// ── M8: Genel ekranlar — Sevkiyat / Ödemeler / Belgeler / Ürün & Kalite ────
+const M8_TRANSPORT_MODES: Record<string, string> = { sea: 'Deniz', road: 'Karayolu', air: 'Hava', rail: 'Demiryolu' };
+function fmtMoneyVal(n: number, cur: string) { return `${Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ${cur}`; }
+function fmtBytes(b?: number) { if (!b && b !== 0) return '—'; if (b < 1024) return `${b} B`; if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`; return `${(b / 1024 / 1024).toFixed(2)} MB`; }
+function StatusChip({ tone, children }: { tone: 'emerald' | 'blue' | 'amber' | 'red' | 'slate'; children: React.ReactNode }) {
+  const tones: Record<string, string> = {
+    emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200', blue: 'bg-blue-50 text-blue-700 border-blue-200',
+    amber: 'bg-amber-50 text-amber-700 border-amber-200', red: 'bg-red-50 text-red-700 border-red-200', slate: 'bg-slate-100 text-slate-600 border-slate-200',
+  };
+  return <span className={`inline-flex px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap ${tones[tone]}`}>{children}</span>;
+}
+
+interface ShipmentRow { orderId: string; orderNumber: string; productName: string; quantity: number; currency: string; status: string; transportMode: string | null; carrier: string | null; forwarder: string | null; containerNumber: string | null; vesselName: string | null; bookingNumber: string | null; blNumber: string | null; loadingPort: string | null; destinationPort: string | null; destinationCountry: string | null; etd: string | null; eta: string | null; actualDeparture: string | null; actualArrival: string | null; companyName?: string }
+
+function ShipmentsScreen({ isAdmin }: { isAdmin: boolean }) {
+  const [rows, setRows] = useState<ShipmentRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { apiRequest('/api/portal/shipments').then(d => setRows(d.shipments)).catch(e => setError(e instanceof Error ? e.message : 'Sevkiyat listesi alınamadı.')); }, []);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!rows) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const header = isAdmin ? 'Sevkiyat — Tüm Firmalar' : 'Sevkiyat — Firmanız';
+  return (
+    <div className="space-y-5">
+      <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{header}</h1>
+      {rows.length === 0 ? <p className="text-sm text-slate-400">Henüz sevkiyat kaydı yok.</p> : (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:p-5 overflow-x-auto">
+          <table className="w-full text-sm min-w-[900px]">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+              <th className="py-2 font-bold">Sipariş</th>{isAdmin && <th className="py-2 font-bold">Firma</th>}
+              <th className="py-2 font-bold">Mod / Taşıyıcı</th><th className="py-2 font-bold">Konteyner / Gemi</th>
+              <th className="py-2 font-bold">Güzergâh</th><th className="py-2 font-bold">ETD</th><th className="py-2 font-bold">ETA</th>
+              <th className="py-2 font-bold">Fiili</th><th className="py-2 font-bold text-right">Durum</th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const tone: 'emerald' | 'blue' | 'slate' = r.actualArrival ? 'emerald' : r.actualDeparture ? 'blue' : 'slate';
+                const label = r.actualArrival ? 'Teslim Edildi' : r.actualDeparture ? 'Yolda' : 'Hazırlanıyor';
+                return (
+                  <tr key={r.orderId} className="border-b border-slate-100">
+                    <td className="py-2"><span className="font-mono font-semibold text-slate-800">{r.orderNumber}</span><div className="text-xs text-slate-500">{r.productName} · {r.quantity}</div></td>
+                    {isAdmin && <td className="py-2 text-slate-600">{r.companyName || '—'}</td>}
+                    <td className="py-2">{r.transportMode ? M8_TRANSPORT_MODES[r.transportMode] || r.transportMode : '—'}{r.carrier ? <div className="text-xs text-slate-500">{r.carrier}</div> : null}</td>
+                    <td className="py-2 font-mono text-xs">{r.containerNumber || r.vesselName || '—'}{r.blNumber ? <div className="text-slate-500">B/L: {r.blNumber}</div> : null}</td>
+                    <td className="py-2 text-xs">{r.loadingPort || '—'} → {r.destinationPort || r.destinationCountry || '—'}</td>
+                    <td className="py-2">{r.etd || '—'}</td>
+                    <td className="py-2 font-semibold">{r.eta || '—'}</td>
+                    <td className="py-2 text-xs">{r.actualDeparture ? <div>Çıkış: {r.actualDeparture}</div> : null}{r.actualArrival ? <div>Varış: {r.actualArrival}</div> : '—'}</td>
+                    <td className="py-2 text-right"><StatusChip tone={tone}>{label}</StatusChip></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface PaymentOverviewRow { orderId: string; orderNumber: string; contractTotal: number; currency: string; status: string; paid: number; upcoming: number; invoiced: number; nextDue?: string; paymentCount: number; balance: number; companyName?: string }
+
+function PaymentsOverviewScreen({ isAdmin }: { isAdmin: boolean }) {
+  const [rows, setRows] = useState<PaymentOverviewRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { apiRequest('/api/portal/payments-overview').then(d => setRows(d.overview)).catch(e => setError(e instanceof Error ? e.message : 'Ödeme özeti alınamadı.')); }, []);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!rows) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const header = isAdmin ? 'Ödemeler — Tüm Firmalar' : 'Ödemeler — Firmanız';
+  const today = new Date().toISOString().slice(0, 10);
+  const parseDate = (s: string) => /^\d{2}\.\d{2}\.\d{4}$/.test(s) ? s.split('.').reverse().join('-') : s;
+  return (
+    <div className="space-y-5">
+      <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{header}</h1>
+      {rows.length === 0 ? <p className="text-sm text-slate-400">Henüz sipariş yok.</p> : (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:p-5 overflow-x-auto">
+          <table className="w-full text-sm min-w-[800px]">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+              <th className="py-2 font-bold">Sipariş</th>{isAdmin && <th className="py-2 font-bold">Firma</th>}
+              <th className="py-2 font-bold text-right">Sözleşme</th><th className="py-2 font-bold text-right">Fatura</th>
+              <th className="py-2 font-bold text-right">Ödenen</th><th className="py-2 font-bold text-right">Bakiye</th>
+              <th className="py-2 font-bold">Sonraki Vade</th><th className="py-2 font-bold text-right">Durum</th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const overdue = r.balance > 0 && r.nextDue && parseDate(r.nextDue) < today;
+                const tone = r.balance <= 0 ? 'emerald' : overdue ? 'red' : r.upcoming > 0 ? 'amber' : 'slate';
+                const label = r.balance <= 0 ? 'Tamamlandı' : overdue ? 'Vadesi Geçti' : r.upcoming > 0 ? 'Planlandı' : r.paymentCount > 0 ? 'Bekliyor' : 'Planlanmadı';
+                return (
+                  <tr key={r.orderId} className="border-b border-slate-100">
+                    <td className="py-2"><span className="font-mono font-semibold text-slate-800">{r.orderNumber}</span></td>
+                    {isAdmin && <td className="py-2 text-slate-600">{r.companyName || '—'}</td>}
+                    <td className="py-2 text-right font-semibold">{fmtMoneyVal(r.contractTotal, r.currency)}</td>
+                    <td className="py-2 text-right">{r.invoiced > 0 ? fmtMoneyVal(r.invoiced, r.currency) : '—'}</td>
+                    <td className="py-2 text-right font-semibold text-emerald-700">{fmtMoneyVal(r.paid, r.currency)}</td>
+                    <td className={`py-2 text-right font-bold ${r.balance > 0 ? 'text-slate-900' : 'text-emerald-600'}`}>{fmtMoneyVal(r.balance, r.currency)}</td>
+                    <td className="py-2">{r.nextDue || '—'}{r.paymentCount > 0 ? <div className="text-xs text-slate-500">{r.paymentCount} taksit</div> : null}</td>
+                    <td className="py-2 text-right"><StatusChip tone={tone}>{label}</StatusChip></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface DocumentCenterRow { id: string; orderId: string; category: string; title: string; isDraft: boolean; currentVersion: number; createdAt: string; orderNumber: string | null; productName: string | null; fileName?: string; sizeBytes?: number; companyName?: string }
+
+function DocumentsCenterScreen({ isAdmin }: { isAdmin: boolean }) {
+  const [rows, setRows] = useState<DocumentCenterRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { apiRequest('/api/portal/documents').then(d => setRows(d.documents)).catch(e => setError(e instanceof Error ? e.message : 'Belge listesi alınamadı.')); }, []);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!rows) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const header = isAdmin ? 'Belge Merkezi — Tüm Firmalar' : 'Belge Merkezi — Firmanız';
+  return (
+    <div className="space-y-5">
+      <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{header}</h1>
+      {rows.length === 0 ? <p className="text-sm text-slate-400">Henüz belge yüklenmemiş.</p> : (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:p-5 overflow-x-auto">
+          <table className="w-full text-sm min-w-[800px]">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+              <th className="py-2 font-bold">Sipariş</th>{isAdmin && <th className="py-2 font-bold">Firma</th>}
+              <th className="py-2 font-bold">Kategori</th><th className="py-2 font-bold">Belge</th>
+              <th className="py-2 font-bold">Dosya</th><th className="py-2 font-bold">Sürüm</th>
+              <th className="py-2 font-bold">Tarih</th><th className="py-2 font-bold text-right">İşlem</th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.id} className="border-b border-slate-100">
+                  <td className="py-2"><span className="font-mono font-semibold text-slate-800">{r.orderNumber || '—'}</span></td>
+                  {isAdmin && <td className="py-2 text-slate-600">{r.companyName || '—'}</td>}
+                  <td className="py-2">{DOCUMENT_CATEGORY_OPTIONS.find(([k]) => k === r.category)?.[1] || r.category}</td>
+                  <td className="py-2 font-semibold text-slate-800">{r.title}{r.isDraft ? <span className="ml-2"><StatusChip tone="amber">Taslak</StatusChip></span> : null}</td>
+                  <td className="py-2 text-xs">{r.fileName || '—'}{r.sizeBytes !== undefined ? <div className="text-slate-500">{fmtBytes(r.sizeBytes)}</div> : null}</td>
+                  <td className="py-2">v{r.currentVersion}</td>
+                  <td className="py-2 text-xs">{(r.createdAt || '').slice(0, 10)}</td>
+                  <td className="py-2 text-right"><a href={`/api/portal/documents/${r.id}/download`} className="text-blue-600 hover:text-blue-800 font-bold text-xs">İndir</a></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface QualityRow { orderId: string; orderNumber: string; productName: string; quantity: number; lotNumber?: string; specification?: string; qualityStatus: string; qualityNote?: string; companyName?: string }
+
+function QualityScreen({ isAdmin }: { isAdmin: boolean }) {
+  const [rows, setRows] = useState<QualityRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { apiRequest('/api/portal/quality').then(d => setRows(d.quality)).catch(e => setError(e instanceof Error ? e.message : 'Kalite listesi alınamadı.')); }, []);
+  if (error) return <p className="text-sm text-red-600">{error}</p>;
+  if (!rows) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const header = isAdmin ? 'Ürün & Kalite — Tüm Firmalar' : 'Ürün & Kalite — Firmanız';
+  return (
+    <div className="space-y-5">
+      <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">{header}</h1>
+      {rows.length === 0 ? <p className="text-sm text-slate-400">Henüz sipariş yok.</p> : (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 lg:p-5 overflow-x-auto">
+          <table className="w-full text-sm min-w-[760px]">
+            <thead><tr className="text-left text-xs text-slate-500 border-b border-slate-200">
+              <th className="py-2 font-bold">Sipariş</th>{isAdmin && <th className="py-2 font-bold">Firma</th>}
+              <th className="py-2 font-bold">Ürün</th><th className="py-2 font-bold">Lot</th>
+              <th className="py-2 font-bold">Şartname</th><th className="py-2 font-bold text-right">Kalite Durumu</th>
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                const tone = r.qualityStatus === 'passed' ? 'emerald' : r.qualityStatus === 'failed' ? 'red' : 'amber';
+                const label = r.qualityStatus === 'passed' ? 'Kalite Onaylandı' : r.qualityStatus === 'failed' ? 'Uyumsuzluk' : 'Beklemede';
+                return (
+                  <tr key={r.orderId} className="border-b border-slate-100">
+                    <td className="py-2"><span className="font-mono font-semibold text-slate-800">{r.orderNumber}</span></td>
+                    {isAdmin && <td className="py-2 text-slate-600">{r.companyName || '—'}</td>}
+                    <td className="py-2">{r.productName} · {r.quantity}</td>
+                    <td className="py-2 font-mono text-xs">{r.lotNumber || '—'}</td>
+                    <td className="py-2 text-xs max-w-[260px] truncate">{r.specification || '—'}{r.qualityNote ? <div className="text-slate-500">{r.qualityNote}</div> : null}</td>
+                    <td className="py-2 text-right"><StatusChip tone={tone}>{label}</StatusChip></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ── M7: Raporlar ekranı (JSON tablolar + Excel/CSV/PDF-print) ─────────────
 interface ReportsData {

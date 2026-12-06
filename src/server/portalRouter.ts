@@ -1389,6 +1389,73 @@ portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { vo
   res.send('\ufeff' + lines.join('\n'));
 });
 
+// ── M8: Portal genel ekranları — Sevkiyat / Ödemeler / Belgeler / Ürün & Kalite ──
+// (üst menü ekranları; sipariş detayı sekmelerinin şirket-geneli özetleri)
+portalRouter.get('/shipments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const companyWhere = session.companyId ? 'WHERE o.deleted_at IS NULL AND o.company_id=?' : 'WHERE o.deleted_at IS NULL';
+  const params: any[] = session.companyId ? [session.companyId] : [];
+  const rows = await db.db.prepare(`SELECT o.id,o.order_number,o.product_name,o.quantity,o.currency,o.status,o.transport_mode,o.carrier,o.forwarder,o.container_number,o.vessel_name,o.booking_number,o.bl_number,o.loading_port,o.destination_port,o.destination_country,o.etd,o.eta,o.actual_departure,o.actual_arrival,c.name AS company_name FROM orders o LEFT JOIN companies c ON c.id=o.company_id ${companyWhere} ORDER BY o.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ shipments: rows.map(r => ({
+    orderId: r.id, orderNumber: r.order_number, productName: r.product_name, quantity: r.quantity, currency: r.currency, status: r.status,
+    transportMode: r.transport_mode, carrier: r.carrier, forwarder: r.forwarder, containerNumber: r.container_number, vesselName: r.vessel_name,
+    bookingNumber: r.booking_number, blNumber: r.bl_number, loadingPort: r.loading_port, destinationPort: r.destination_port,
+    destinationCountry: r.destination_country, etd: r.etd, eta: r.eta, actualDeparture: r.actual_departure, actualArrival: r.actual_arrival,
+    companyName: (r.company_name as string) || undefined,
+  })) });
+});
+
+portalRouter.get('/payments-overview', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const companyWhere = session.companyId ? 'AND o.company_id=?' : '';
+  const params: any[] = session.companyId ? [session.companyId] : [];
+  const rows = await db.db.prepare(`SELECT o.id,o.order_number,o.total_price,o.currency,o.status,
+      (SELECT COALESCE(SUM(CASE WHEN p.status='completed' THEN p.amount ELSE 0 END),0) FROM payments p WHERE p.order_id=o.id) AS paid,
+      (SELECT COALESCE(SUM(CASE WHEN p.status NOT IN ('completed','cancelled','rejected') THEN p.amount ELSE 0 END),0) FROM payments p WHERE p.order_id=o.id) AS upcoming,
+      (SELECT COALESCE(SUM(CASE WHEN i.status NOT IN ('cancelled') THEN i.amount ELSE 0 END),0) FROM invoices i WHERE i.order_id=o.id) AS invoiced,
+      (SELECT MIN(p2.due_date) FROM payments p2 WHERE p2.order_id=o.id AND p2.status NOT IN ('completed','cancelled','rejected')) AS next_due,
+      (SELECT COUNT(*) FROM payments p3 WHERE p3.order_id=o.id) AS payment_count,
+      c.name AS company_name
+    FROM orders o LEFT JOIN companies c ON c.id=o.company_id WHERE o.deleted_at IS NULL ${companyWhere} ORDER BY o.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ overview: rows.map(r => ({
+    orderId: r.id, orderNumber: r.order_number, contractTotal: r.total_price, currency: r.currency, status: r.status,
+    paid: Number(r.paid) || 0, upcoming: Number(r.upcoming) || 0, invoiced: Number(r.invoiced) || 0,
+    nextDue: r.next_due || undefined, paymentCount: Number(r.payment_count) || 0,
+    balance: (Number(r.total_price) || 0) - (Number(r.paid) || 0),
+    companyName: (r.company_name as string) || undefined,
+  })) });
+});
+
+portalRouter.get('/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const companyWhere = session.companyId ? 'WHERE d.deleted_at IS NULL AND d.company_id=?' : 'WHERE d.deleted_at IS NULL';
+  const params: any[] = session.companyId ? [session.companyId] : [];
+  const rows = await db.db.prepare(`SELECT d.id,d.order_id,d.category,d.title,d.is_draft,d.current_version,d.created_at,d.updated_at,o.order_number,o.product_name,v.file_name,v.size_bytes,v.mime_type,c.name AS company_name FROM documents d LEFT JOIN orders o ON o.id=d.order_id LEFT JOIN companies c ON c.id=d.company_id LEFT JOIN document_versions v ON v.document_id=d.id AND v.version_no=d.current_version ${companyWhere} ORDER BY d.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ documents: rows.map(r => ({
+    id: r.id, orderId: r.order_id, category: r.category, title: r.title, isDraft: !!r.is_draft, currentVersion: r.current_version,
+    createdAt: r.created_at, updatedAt: r.updated_at, orderNumber: r.order_number, productName: r.product_name,
+    fileName: r.file_name || undefined, sizeBytes: r.size_bytes === null || r.size_bytes === undefined ? undefined : Number(r.size_bytes), mimeType: r.mime_type || undefined,
+    companyName: (r.company_name as string) || undefined,
+  })) });
+});
+
+portalRouter.get('/quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const companyWhere = session.companyId ? 'WHERE o.deleted_at IS NULL AND o.company_id=?' : 'WHERE o.deleted_at IS NULL';
+  const params: any[] = session.companyId ? [session.companyId] : [];
+  const rows = await db.db.prepare(`SELECT o.id,o.order_number,o.product_name,o.quantity,o.lot_number,o.specification,o.quality_status,o.quality_note,c.name AS company_name FROM orders o LEFT JOIN companies c ON c.id=o.company_id ${companyWhere} ORDER BY o.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ quality: rows.map(r => ({
+    orderId: r.id, orderNumber: r.order_number, productName: r.product_name, quantity: r.quantity,
+    lotNumber: r.lot_number || undefined, specification: r.specification || undefined,
+    qualityStatus: r.quality_status || 'pending', qualityNote: r.quality_note || undefined,
+    companyName: (r.company_name as string) || undefined,
+  })) });
+});
+
 // ── M5: Dashboard v2 — 10 KPI + aylık hacim + durum dağılımı + listeler ───
 const MONTH_LABELS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
 

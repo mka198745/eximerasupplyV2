@@ -157,6 +157,59 @@ anahtar simgesinden kendi bildirim e-postalarını girer; e-postası kayıtlı
 aktif kullanıcılara teklif/sipariş/durum/operasyon/belge/teslimat olayları
 e-posta olarak gider (fire-and-forget — SMTP hatası API'yi etkilemez).
 
+## 5b. GitHub üzerinden terminal ile güncelleme (önerilen yol — v2 dahil)
+
+Canlı klasör GitHub reposunun bir kopyasıysa, her revizyon paketi bu sırayla
+terminalden uygulanır (cPanel → Terminal, nodevenv aktive edilmiş halde):
+
+```bash
+# 0) nodevenv aktive et (node/npm komutları için zorunlu)
+source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
+cd /home/eximeras/public_html/eximerasupply
+
+# 1) CANLI VERİTABANI YEDEĞİ — en kritik adım
+cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite
+
+# 2) GitHub'dan çek (yeni hosting/parts + kaynak kod)
+git fetch origin
+git checkout <BRANCH>                 # BRANCH = güncellemin olduğu dal
+git pull origin <BRANCH>
+#   data/eximera.sqlite git'te tracked olduğu için pull "local changes"
+#   hatası verebilir; yedek zaten alındıysa güvenle:
+git checkout -- data/eximera.sqlite && git pull origin <BRANCH>
+
+# 3) Parçaları birleştir + bütünlük doğrula (80MB × parça sayısı)
+cat hosting/parts/eximera.part-* > ~/eximera-prebuilt.zip
+sha256sum ~/eximera-prebuilt.zip
+#   v2 beklenen: b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
+
+# 4) Zip'i aç — CANLI VERİYİ KORUYARAK (data/* hariç!)
+unzip -q ~/eximera-prebuilt.zip -x "data/*"
+#   → .next/, node_modules/, src/, app/, docs/ … güncellenir; data/ dokunulmaz.
+#   npm install / npm run build ÇALIŞTIRMA — her şey zip içinde hazır.
+
+# 5) Canlı DB'yi geri koy (git pull, repo'daki tracked DB'yi yazmış olabilir)
+cp ~/eximera-yedek-*.sqlite data/eximera.sqlite   # en güncel yedeği seç
+
+# 6) Uygulamayı yeniden başlat (Passenger)
+mkdir -p tmp && touch tmp/restart.txt
+#   veya cPanel → Setup Node.js App → Restart
+
+# 7) Doğrula
+curl -s https://ALANADINIZ/api/health   # → {"ok":true,...,"smtp":{...}}
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
+#   → {"v":9} beklenir (v2 göçleri: documents/invoices/payments/tickets/ai_*)
+```
+
+Notlar:
+- `data/uploads/` (canlıya yüklenen belgeler) gitignore'dadır — pull ve extract
+  dokunmaz; zip'ten de `-x "data/*"` ile korunur.
+- Admin hesabı ve kullanıcılar canlı DB'de kalır — yeniden oluşturma GEREKMEZ.
+- İlk açılışta göçler otomatik çalışır (v5–v9) + eski `order_documents` kayıtları
+  otomatik `documents`'a taşınır.
+- Rollback: `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` + zip'in eski
+  parçaları git geçmişinde (`git checkout <eski-commit> -- hosting/parts`).
+
 ## 6. İlk başlatma & DB kurulumu
 
 Panel → **Stop** → 5-10 sn → **Start**.

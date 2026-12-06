@@ -322,6 +322,47 @@ export class MySQLStore {
     await this.ensureColumn('orders', 'eta', 'eta VARCHAR(50) NULL');
     await this.ensureColumn('orders', 'actual_departure', 'actual_departure VARCHAR(50) NULL');
     await this.ensureColumn('orders', 'actual_arrival', 'actual_arrival VARCHAR(50) NULL');
+    // M2: Belge Merkezi v2 — documents + document_versions (master prompt 5.3E)
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS documents (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        category VARCHAR(60) NOT NULL,
+        title VARCHAR(300) NOT NULL,
+        is_draft TINYINT(1) NOT NULL DEFAULT 0,
+        validity_date VARCHAR(30) NULL,
+        current_version INT NOT NULL DEFAULT 1,
+        deleted_at VARCHAR(30) NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_docs_order (order_id, created_at),
+        CONSTRAINT fk_docs_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+        CONSTRAINT fk_docs_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS document_versions (
+        id VARCHAR(64) PRIMARY KEY,
+        document_id VARCHAR(64) NOT NULL,
+        version_no INT NOT NULL,
+        file_path VARCHAR(300) NULL,
+        file_name VARCHAR(300) NULL,
+        mime_type VARCHAR(120) NULL,
+        size_bytes BIGINT NULL,
+        content LONGTEXT NULL,
+        note VARCHAR(500) NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_docver (document_id, version_no),
+        CONSTRAINT fk_docver_doc FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    // Eski order_documents kayıtlarını taşı (canlı veri: metin tabanlı belgeler)
+    await this.pool.query(`INSERT IGNORE INTO documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM order_documents`);
+    await this.pool.query(`INSERT IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT LOWER(REPLACE(UUID(),'-','')),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (5, NOW())`);
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

@@ -32,3 +32,6 @@ Thumbs.db
 # Dağıtım üretimleri
 .build-staging/
 eximerasupply-prebuilt.zip
+
+# Yüklenen belge dosyaları (runtime, git dışı)
+data/uploads/

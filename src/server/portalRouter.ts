@@ -1,5 +1,8 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID, randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
 import { getStore, getStoreAsync, hashPassword, tokenHash } from './database';
 import { sendCompanyMail, normalizeEmail } from './mailer';
 
@@ -502,6 +505,119 @@ portalRouter.patch('/orders/:id/shipping', ((req: any, res: any, next: any) => {
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Sevkiyat bilgisi güncellenemedi.' }); return; }
 });
 
+// ── M2: Belge Merkezi v2 ──────────────────────────────────────────────────
+// 19 ticari belge kategorisi (master prompt 5.3E) + eski anahtarlar (uyumluluk)
+const DOCUMENT_CATEGORIES: Record<string, string> = {
+  proforma_invoice: 'Proforma Fatura',
+  commercial_invoice: 'Ticari Fatura (CI)',
+  packing_list: 'Çeki Listesi (PL)',
+  bill_of_lading: 'Konşimento (B/L)',
+  airway_bill: 'Hava Yolu Senedi (AWB)',
+  cmr: 'CMR Karayolu Senedi',
+  certificate_of_origin: 'Menşe Şahadetnamesi (CO)',
+  eur1: 'EUR.1 Dolaşım Belgesi',
+  atr: 'ATR Dolaşım Belgesi',
+  insurance_certificate: 'Sigorta Poliçesi',
+  inspection_certificate: 'Gözetim Raporu',
+  certificate_of_analysis: 'Analiz Sertifikası (CoA)',
+  phytosanitary_certificate: 'Fitosaniter Sertifika',
+  fumigation_certificate: 'Fümigasyon Sertifikası',
+  customs_declaration: 'Gümrük Beyannamesi',
+  delivery_order: 'Teslim Emri (D/O)',
+  health_certificate: 'Sağlık Sertifikası',
+  certificate_of_free_sale: 'Serbest Satış Sertifikası',
+  other: 'Diğer Belge',
+};
+const DOCUMENT_LABELS: Record<string, string> = {
+  ...DOCUMENT_CATEGORIES,
+  invoice: 'Fatura',            // eski anahtar (R öncesi veri)
+  bill_of_lading: 'Konşimento (B/L)',
+  certificate: 'Sertifika',     // eski anahtar (R öncesi veri)
+};
+const DOCUMENT_TYPES = new Set(Object.keys(DOCUMENT_LABELS));
+
+// Dosya yükleme altyapısı — güvenli: MIME beyaz listesi + magic byte kontrolü,
+// rastgele disk adı (orijinal ad DB'de), 10 MB sınırı, yetkili indirme.
+const UPLOAD_DIR = process.env.UPLOAD_DIR || path.join(process.cwd(), 'data', 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
+
+const ALLOWED_EXTENSIONS: Record<string, string> = {
+  'application/pdf': 'pdf',
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'application/zip': 'zip',
+  'application/x-zip-compressed': 'zip',
+  'text/plain': 'txt',
+  'text/csv': 'csv',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+};
+
+// İçerik doğrulaması: beyan edilen MIME ile dosyanın ilk baytları uyuşmalı.
+function magicBytesOk(mime: string, head: Buffer): boolean {
+  if (mime === 'application/pdf') return head.subarray(0, 5).toString('latin1') === '%PDF-';
+  if (mime === 'image/png') return head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG';
+  if (mime === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8;
+  if (mime === 'application/zip' || mime === 'application/x-zip-compressed') return head[0] === 0x50 && head[1] === 0x4b;
+  if (mime === 'application/msword' || mime === 'application/vnd.ms-excel' || mime === 'application/vnd.ms-powerpoint') return head[0] === 0xd0 && head[1] === 0xcf;
+  // Office OpenXML (docx/xlsx/pptx) zip tabanlıdır
+  if (mime.startsWith('application/vnd.openxmlformats-officedocument.')) return head[0] === 0x50 && head[1] === 0x4b;
+  return true; // text/plain, text/csv — serbest metin
+}
+
+const uploadStorage = multer.diskStorage({
+  destination: (_req: Express.Request, _file: Express.Multer.File, cb: (e: Error | null, d: string) => void) => cb(null, UPLOAD_DIR),
+  filename: (_req: Express.Request, file: Express.Multer.File, cb: (e: Error | null, n: string) => void) => {
+    const ext = ALLOWED_EXTENSIONS[file.mimetype] || 'bin';
+    cb(null, `${randomUUID()}.${ext}`);
+  },
+});
+const uploadSingle = multer({ storage: uploadStorage, limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 } }).single('file');
+
+function runUpload(req: Request, res: Response): Promise<{ error?: string; status?: number }> {
+  return new Promise(resolve => {
+    uploadSingle(req, res, (err: any) => {
+      if (!err) { resolve({}); return; }
+      if (err?.code === 'LIMIT_FILE_SIZE') { resolve({ error: 'Dosya boyutu en fazla 10 MB olabilir.', status: 413 }); return; }
+      resolve({ error: 'Dosya yüklenemedi — form verisi geçersiz.', status: 400 });
+    });
+  });
+}
+
+// Yüklenen dosyayı doğrula; geçersizse diske yazılanı sil.
+async function validateUploadedFile(file: Express.Multer.File | undefined): Promise<string | null> {
+  if (!file) return null;
+  const ext = ALLOWED_EXTENSIONS[file.mimetype];
+  if (!ext) { fs.promises.unlink(file.path).catch(() => {}); return 'Desteklenmeyen dosya türü — PDF, görsel, Office, ZIP veya metin dosyası yükleyin.'; }
+  try {
+    const fh = await fs.promises.open(file.path, 'r');
+    const { buffer } = await fh.read(Buffer.alloc(8), 0, 8, 0);
+    await fh.close();
+    if (!magicBytesOk(file.mimetype, buffer)) {
+      await fs.promises.unlink(file.path).catch(() => {});
+      return 'Dosya içeriği beyan edilen türle uyuşmuyor.';
+    }
+  } catch { return 'Dosya doğrulanamadı.'; }
+  return null;
+}
+
+function contentDisposition(name: string | null | undefined): string {
+  const safe = (name || 'belge').replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+  return `attachment; filename="${safe}"; filename*=UTF-8''${encodeURIComponent(name || 'belge')}`;
+}
+
+function formatBytes(n: number | null | undefined): string | null {
+  if (!n && n !== 0) return null;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 const ORDER_STATUSES = new Set(['confirmed', 'prepayment_pending', 'in_production', 'quality_check', 'ready_to_ship', 'in_transit', 'delivered', 'closed', 'cancelled']);
 
 portalRouter.patch('/orders/:id/status', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
@@ -529,9 +645,6 @@ portalRouter.patch('/orders/:id/status', ((req: any, res: any, next: any) => { v
 // ── FAZ 3: Sipariş operasyonları & takibi (üretim, sevkiyat, teslimat, belgeler, bildirimler) ──
 const OPERATION_STAGES = new Set(['production', 'quality_check', 'shipping', 'in_transit', 'delivered', 'closed']);
 const OPERATION_STAGE_LABELS: Record<string, string> = { production: 'Üretim', quality_check: 'Kalite Kontrol', shipping: 'Sevkiyat', in_transit: 'Transit', delivered: 'Teslimat', closed: 'Kapanış' };
-const DOCUMENT_TYPES = new Set(['invoice', 'packing_list', 'bill_of_lading', 'certificate', 'other']);
-const DOCUMENT_LABELS: Record<string, string> = { invoice: 'Fatura', packing_list: 'Paket Listesi', bill_of_lading: 'B/L (Tebligat Defteri)', certificate: 'Sertifika', other: 'Diğer Belge' };
-
 // Sipariş erişim kontrolü — admin tüm siparişleri, alıcı sadece kendi şirketinin siparişlerini görür.
 async function accessibleOrder(db: ReturnType<typeof getStore>, orderId: string, session: PortalSession): Promise<{ id: string; company_id: string } | undefined> {
   const id = String(orderId);
@@ -644,47 +757,184 @@ portalRouter.post('/orders/:id/confirm-delivery', ((req: any, res: any, next: an
   res.status(201).json({ ok: true });
 });
 
-// Teslimat belgeleri (alıcı: kendi şirketi siparişleri)
+// Belge listesi — belge + sürüm meta verisi (alıcı: kendi şirketi siparişleri)
 portalRouter.get('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
   if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
-  const rows = await db.db.prepare('SELECT * FROM order_documents WHERE order_id=? ORDER BY created_at').all(order.id) as {
-    id: string; document_type: string; title: string; content: string | null; file_name: string | null; mime_type: string | null; created_by: string | null; created_at: string;
+  const docs = await db.db.prepare('SELECT id,category,title,is_draft,validity_date,current_version,created_by,created_at FROM documents WHERE order_id=? AND deleted_at IS NULL ORDER BY created_at').all(order.id) as {
+    id: string; category: string; title: string; is_draft: number; validity_date: string | null; current_version: number; created_by: string | null; created_at: string;
   }[];
+  const docIds = docs.map(d => d.id);
+  const versions = docIds.length
+    ? await db.db.prepare(`SELECT id,document_id,version_no,file_name,mime_type,size_bytes,content IS NOT NULL AS has_text,note,created_by,created_at FROM document_versions WHERE document_id IN (${docIds.map(() => '?').join(',')}) ORDER BY document_id,version_no`).all(...docIds) as {
+        id: string; document_id: string; version_no: number; file_name: string | null; mime_type: string | null; size_bytes: number | null; has_text: number; note: string | null; created_by: string | null; created_at: string;
+      }[]
+    : [];
+  const byDoc = new Map<string, typeof versions>();
+  for (const v of versions) { const list = byDoc.get(v.document_id) || []; list.push(v); byDoc.set(v.document_id, list); }
   res.json({
-    documents: rows.map(r => ({
-      id: r.id, type: r.document_type, typeLabel: DOCUMENT_LABELS[r.document_type] || r.document_type,
-      title: r.title, content: r.content, fileName: r.file_name, mimeType: r.mime_type, createdBy: r.created_by, createdAt: r.created_at,
+    documents: docs.map(d => ({
+      id: d.id, type: d.category, typeLabel: DOCUMENT_LABELS[d.category] || d.category,
+      title: d.title, isDraft: !!d.is_draft, validityDate: d.validity_date,
+      currentVersion: d.current_version, createdBy: d.created_by, createdAt: d.created_at,
+      versions: (byDoc.get(d.id) || []).map(v => ({
+        id: v.id, versionNo: v.version_no, fileName: v.file_name, mimeType: v.mime_type,
+        sizeBytes: v.size_bytes, sizeLabel: formatBytes(v.size_bytes),
+        hasFile: v.file_name !== null && v.file_name !== undefined, hasText: !!v.has_text,
+        note: v.note, createdBy: v.created_by, createdAt: v.created_at,
+      })),
     })),
   });
 });
 
-// Belge oluştur/güncelle — EXIMERA iç birimi (admin)
+// Belge yükle — EXIMERA iç birimi (admin). multipart/form-data (dosya) veya JSON (metin içerik, eski akış).
 portalRouter.post('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getStore();
   const order = await db.db.prepare('SELECT id,company_id FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
   if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
   if (session.role !== 'admin') { res.status(403).json({ error: 'Belge düzenleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  const up = await runUpload(req, res);
+  if (up.error) { res.status(up.status || 400).json({ error: up.error }); return; }
   try {
-    const b = req.body || {};
+    const b = (req.body || {}) as Record<string, unknown>;
     const docType = str(b.type, 50, true)!;
-    if (!DOCUMENT_TYPES.has(docType)) { res.status(400).json({ error: 'Geçersiz belge tipi.' }); return; }
+    if (!DOCUMENT_TYPES.has(docType)) { res.status(400).json({ error: 'Geçersiz belge kategorisi.' }); return; }
     const title = str(b.title, 200, true)!;
+    const isDraft = b.isDraft === 'true' || b.isDraft === '1' || b.isDraft === true;
+    const validityDate = str(b.validityDate, 50);
+    const note = str(b.note, 500);
+    const file = (req as any).file as Express.Multer.File | undefined;
+    const fileError = await validateUploadedFile(file);
+    if (fileError) { res.status(400).json({ error: fileError }); return; }
+    if (!file && str(b.content, 20000) === null) { res.status(400).json({ error: 'Bir dosya seçin veya metin içeriği girin.' }); return; }
     const now = new Date().toISOString();
     const id = randomUUID();
     await db.transaction(async () => {
-      await db.db.prepare(`INSERT INTO order_documents(id,order_id,company_id,document_type,title,content,file_name,mime_type,created_by,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?)`).run(
-        id, order.id, order.company_id, docType, title, str(b.content, 20000), str(b.fileName, 200), str(b.mimeType, 100),
-        session.username, now, now);
-      await notify(order.company_id, order.id, `Yeni Belge: ${title}`, `${DOCUMENT_LABELS[docType] || docType} siparişinize eklendi — belgeler sekmesinden inceleyin.`, now, 'info');
-      audit('document.created', { by: session.username, orderId: order.id, type: docType, title }, order.company_id);
+      await db.db.prepare(`INSERT INTO documents(id,order_id,company_id,category,title,is_draft,validity_date,current_version,created_by,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,1,?,?,?)`).run(
+        id, order.id, order.company_id, docType, title, isDraft ? 1 : 0, validityDate, session.username, now, now);
+      await db.db.prepare(`INSERT INTO document_versions(id,document_id,version_no,file_path,file_name,mime_type,size_bytes,content,note,created_by,created_at)
+        VALUES(?,?,1,?,?,?,?,?,?,?,?)`).run(
+        randomUUID(), id,
+        file ? path.basename(file.path) : null,
+        file ? (file.originalname || null) : str(b.fileName, 200),
+        file ? file.mimetype : null,
+        file ? file.size : null,
+        file ? null : str(b.content, 20000),
+        note, session.username, now);
+      await notify(order.company_id, order.id, `Yeni Belge: ${title}`,
+        `${DOCUMENT_LABELS[docType] || docType} siparişinize eklendi${isDraft ? ' (taslak)' : ''} — belgeler sekmesinden inceleyin.`, now, 'info');
+      audit('document.created', { by: session.username, orderId: order.id, type: docType, title, draft: isDraft, hasFile: !!file }, order.company_id);
     });
     res.status(201).json({ ok: true, id });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Belge oluşturulamadı.' }); return; }
+});
+
+// Belge meta verisi güncelle — EXIMERA iç birimi (admin)
+portalRouter.patch('/documents/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const doc = await db.db.prepare('SELECT id,company_id FROM documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Belge düzenleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const updates: string[] = []; const params: any[] = [];
+    if (b.title !== undefined) { updates.push('title=?'); params.push(str(b.title, 200, true)!); }
+    if (b.type !== undefined) {
+      const t = str(b.type, 50, true)!;
+      if (!DOCUMENT_TYPES.has(t)) { res.status(400).json({ error: 'Geçersiz belge kategorisi.' }); return; }
+      updates.push('category=?'); params.push(t);
+    }
+    if (b.isDraft !== undefined) { updates.push('is_draft=?'); params.push(b.isDraft ? 1 : 0); }
+    if (b.validityDate !== undefined) { updates.push('validity_date=?'); params.push(str(b.validityDate, 50)); }
+    if (!updates.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+    updates.push('updated_at=?'); params.push(new Date().toISOString());
+    await db.db.prepare(`UPDATE documents SET ${updates.join(',')} WHERE id=?`).run(...params, doc.id);
+    audit('document.updated', { by: session.username, documentId: doc.id }, doc.company_id);
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Belge güncellenemedi.' }); return; }
+});
+
+// Yeni sürüm yükle — EXIMERA iç birimi (admin)
+portalRouter.post('/documents/:id/versions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const doc = await db.db.prepare('SELECT d.id,d.order_id,d.company_id,d.category,d.title,d.current_version FROM documents d WHERE d.id=? AND d.deleted_at IS NULL').get(String(req.params.id)) as { id: string; order_id: string; company_id: string; category: string; title: string; current_version: number } | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Belge düzenleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  const up = await runUpload(req, res);
+  if (up.error) { res.status(up.status || 400).json({ error: up.error }); return; }
+  const file = (req as any).file as Express.Multer.File | undefined;
+  const fileError = await validateUploadedFile(file);
+  if (fileError) { res.status(400).json({ error: fileError }); return; }
+  if (!file) { res.status(400).json({ error: 'Bir dosya seçin.' }); return; }
+  try {
+    const note = str((req.body || {}).note, 500);
+    const now = new Date().toISOString();
+    const nextVersion = doc.current_version + 1;
+    await db.transaction(async () => {
+      await db.db.prepare(`INSERT INTO document_versions(id,document_id,version_no,file_path,file_name,mime_type,size_bytes,note,created_by,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(
+        randomUUID(), doc.id, nextVersion, path.basename(file.path), file.originalname || null, file.mimetype, file.size, note, session.username, now);
+      await db.db.prepare('UPDATE documents SET current_version=?, updated_at=? WHERE id=?').run(nextVersion, now, doc.id);
+      await notify(doc.company_id, doc.order_id, `Belge Güncellendi: ${doc.title}`,
+        `${DOCUMENT_LABELS[doc.category] || doc.category} belgesinin yeni sürümü (v${nextVersion}) yüklendi — belgeler sekmesinden inceleyin.`, now, 'info');
+      audit('document.version_added', { by: session.username, documentId: doc.id, version: nextVersion }, doc.company_id);
+    });
+    res.status(201).json({ ok: true, versionNo: nextVersion });
+  } catch (e) {
+    if (file) fs.promises.unlink(file.path).catch(() => {});
+    res.status(400).json({ error: e instanceof Error ? e.message : 'Sürüm eklenemedi.' }); return;
+  }
+});
+
+// Belge sil (soft) — EXIMERA iç birimi (admin)
+portalRouter.delete('/documents/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const doc = await db.db.prepare('SELECT id,title,company_id FROM documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; title: string; company_id: string } | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Belge düzenleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  await db.db.prepare('UPDATE documents SET deleted_at=?, updated_at=? WHERE id=?').run(new Date().toISOString(), new Date().toISOString(), doc.id);
+  audit('document.deleted', { by: session.username, documentId: doc.id }, doc.company_id);
+  res.json({ ok: true });
+});
+
+// Belge indirme — yetkili erişim: admin tüm belgeler, alıcı kendi şirketinin belgeleri
+portalRouter.get('/documents/:id/download', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = session.role === 'admin';
+  const doc = (isAdmin
+    ? await db.db.prepare('SELECT id,category,title FROM documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id))
+    : await db.db.prepare('SELECT id,category,title FROM documents WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), session.companyId)
+  ) as { id: string; category: string; title: string } | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  const versionParam = req.query.version ? Number(req.query.version) : null;
+  const version = (versionParam
+    ? await db.db.prepare('SELECT * FROM document_versions WHERE document_id=? AND version_no=?').get(doc.id, versionParam)
+    : await db.db.prepare('SELECT * FROM document_versions WHERE document_id=? ORDER BY version_no DESC LIMIT 1').get(doc.id)
+  ) as { file_path: string | null; file_name: string | null; mime_type: string | null; content: string | null } | undefined;
+  if (!version) { res.status(404).json({ error: 'Belge sürümü bulunamadı.' }); return; }
+  if (version.file_path) {
+    const filePath = path.join(UPLOAD_DIR, path.basename(version.file_path)); // rastgele ad — yol geçişi yok
+    if (!fs.existsSync(filePath)) { res.status(404).json({ error: 'Dosya bulunamadı.' }); return; }
+    res.setHeader('Content-Type', version.mime_type || 'application/octet-stream');
+    res.setHeader('Content-Disposition', contentDisposition(version.file_name));
+    res.send(fs.readFileSync(filePath));
+    return;
+  }
+  if (version.content !== null) {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', contentDisposition(version.file_name || `${doc.title}.txt`));
+    res.send(version.content);
+    return;
+  }
+  res.status(404).json({ error: 'Belge içeriği bulunamadı.' });
 });
 
 // Bildirimler (alıcı: kendi şirketi; iç birim: şirketsiz → boş liste)

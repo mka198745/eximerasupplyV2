@@ -28,7 +28,8 @@ interface Order { id: string; orderNumber: string; orderDate: string; productNam
 interface ShippingInfo { transportMode: string | null; carrier: string | null; forwarder: string | null; containerNumber: string | null; sealNumber: string | null; vesselName: string | null; bookingNumber: string | null; blNumber: string | null; loadingCountry: string | null; destinationCountry: string | null; loadingPort: string | null; destinationPort: string | null; etd: string | null; eta: string | null; actualDeparture: string | null; actualArrival: string | null; }
 interface TimelineEvent { id: string; status: string; note: string | null; createdBy: string | null; createdAt: string; }
 interface OperationEntry { id: string; stage: string; status: string; plannedDate: string | null; actualDate: string | null; carrier: string | null; trackingNumber: string | null; location: string | null; note: string | null; createdBy: string | null; createdAt: string; }
-interface DocumentEntry { id: string; type: string; typeLabel: string; title: string; content: string | null; fileName: string | null; mimeType: string | null; createdBy: string | null; createdAt: string; }
+interface DocVersion { id: string; versionNo: number; fileName: string | null; mimeType: string | null; sizeBytes: number | null; sizeLabel: string | null; hasFile: boolean; hasText: boolean; note: string | null; createdBy: string | null; createdAt: string; }
+interface DocumentEntry { id: string; type: string; typeLabel: string; title: string; isDraft: boolean; validityDate: string | null; currentVersion: number; createdBy: string | null; createdAt: string; versions: DocVersion[]; }
 interface NotificationEntry { id: string; orderId: string | null; title: string; message: string; level: string; read: boolean; createdAt: string; }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -59,7 +60,9 @@ const OPERATION_STATUS_LABELS: Record<string, string> = {
   completed: 'Tamamlandı',
   delayed: 'Gecikti',
 };
-const DOCUMENT_ICONS: Record<string, string> = { invoice: '🧾', packing_list: '📦', bill_of_lading: '📄', certificate: '✅', other: '📎' };
+const DOCUMENT_ICONS: Record<string, string> = { invoice: '🧾', proforma_invoice: '🧾', commercial_invoice: '🧾', packing_list: '📦', bill_of_lading: '🚢', airway_bill: '✈️', cmr: '🚛', certificate_of_origin: '🌍', eur1: '🌍', atr: '🌍', insurance_certificate: '🛡️', inspection_certificate: '🔍', certificate_of_analysis: '🧪', phytosanitary_certificate: '🌿', fumigation_certificate: '🧯', customs_declaration: '🏛️', delivery_order: '📬', health_certificate: '🏥', certificate_of_free_sale: '🏷️', certificate: '✅', other: '📎' };
+// M2: 19 ticari belge kategorisi (master prompt 5.3E)
+const DOCUMENT_CATEGORY_OPTIONS: [string, string][] = [['proforma_invoice','Proforma Fatura'],['commercial_invoice','Ticari Fatura (CI)'],['packing_list','Çeki Listesi (PL)'],['bill_of_lading','Konşimento (B/L)'],['airway_bill','Hava Yolu Senedi (AWB)'],['cmr','CMR Karayolu Senedi'],['certificate_of_origin','Menşe Şahadetnamesi (CO)'],['eur1','EUR.1 Dolaşım Belgesi'],['atr','ATR Dolaşım Belgesi'],['insurance_certificate','Sigorta Poliçesi'],['inspection_certificate','Gözetim Raporu'],['certificate_of_analysis','Analiz Sertifikası (CoA)'],['phytosanitary_certificate','Fitosaniter Sertifika'],['fumigation_certificate','Fümigasyon Sertifikası'],['customs_declaration','Gümrük Beyannamesi'],['delivery_order','Teslim Emri (D/O)'],['health_certificate','Sağlık Sertifikası'],['certificate_of_free_sale','Serbest Satış Sertifikası'],['other','Diğer Belge']];
 const ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: 'company_owner', label: 'Firma Yöneticisi' },
   { value: 'company_admin', label: 'Firma Administratörü' },
@@ -1036,9 +1039,17 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
 
   // EXIMERA iç birimi: operasyon/belge yönetim state'leri
   const [opForm, setOpForm] = useState({ stage: 'production', status: 'in_progress', plannedDate: '', actualDate: '', carrier: '', trackingNumber: '', location: '', note: '' });
-  const [docForm, setDocForm] = useState({ type: 'invoice', title: '', content: '', fileName: '' });
+  const [docForm, setDocForm] = useState({ type: 'commercial_invoice', title: '', validityDate: '', note: '', isDraft: false });
+  const [docFile, setDocFile] = useState<File | null>(null);
   const [opSaving, setOpSaving] = useState(false);
   const [docSaving, setDocSaving] = useState(false);
+  // M2: sürüm yükleme + belge meta düzenleme state'leri
+  const [docBusy, setDocBusy] = useState(false);
+  const [versionDocId, setVersionDocId] = useState<string | null>(null);
+  const [versionFile, setVersionFile] = useState<File | null>(null);
+  const [versionNote, setVersionNote] = useState('');
+  const [editDocId, setEditDocId] = useState<string | null>(null);
+  const [editDocForm, setEditDocForm] = useState({ type: 'other', title: '', validityDate: '', isDraft: false });
 
   const saveOperation = async () => {
     if (!detail) return;
@@ -1056,15 +1067,76 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
   const saveDocument = async () => {
     if (!detail) return;
     if (!docForm.title.trim()) { flash('Belge başlığı girin.'); return; }
+    if (!docFile) { flash('Bir dosya seçin (en fazla 10 MB).'); return; }
     setDocSaving(true);
     try {
-      await apiRequest(`/api/portal/orders/${detail.order.id}/documents`, { method: 'POST', body: JSON.stringify(docForm) });
-      flash(`Belge eklendi: ${docForm.title}`);
+      const fd = new FormData();
+      fd.set('type', docForm.type);
+      fd.set('title', docForm.title);
+      fd.set('validityDate', docForm.validityDate);
+      fd.set('note', docForm.note);
+      fd.set('isDraft', docForm.isDraft ? 'true' : 'false');
+      fd.set('file', docFile);
+      const res = await fetch(`/api/portal/orders/${detail.order.id}/documents`, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1' }, body: fd });
+      const body = await res.json().catch(() => ({} as Record<string, string>));
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      flash(`Belge yüklendi: ${docForm.title}`);
       await openDetail(detail.order.id);
-      setDocForm({ type: 'invoice', title: '', content: '', fileName: '' });
+      setDocForm({ type: 'commercial_invoice', title: '', validityDate: '', note: '', isDraft: false });
+      setDocFile(null);
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Belge eklenemedi.');
     } finally { setDocSaving(false); }
+  };
+
+  // M2: yeni belge sürümü yükle (EXIMERA iç birimi)
+  const uploadVersion = async (docId: string) => {
+    if (!detail) return;
+    if (!versionFile) { flash('Sürüm için bir dosya seçin.'); return; }
+    setDocBusy(true);
+    try {
+      const fd = new FormData();
+      fd.set('file', versionFile);
+      fd.set('note', versionNote);
+      const res = await fetch(`/api/portal/documents/${docId}/versions`, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1' }, body: fd });
+      const body = await res.json().catch(() => ({} as Record<string, string>));
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      flash(`Yeni sürüm yüklendi (v${body.versionNo}).`);
+      setVersionDocId(null);
+      setVersionFile(null);
+      setVersionNote('');
+      await openDetail(detail.order.id);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Sürüm yüklenemedi.');
+    } finally { setDocBusy(false); }
+  };
+
+  // M2: belge meta verisi güncelle (EXIMERA iç birimi)
+  const saveDocMeta = async (docId: string) => {
+    if (!detail) return;
+    setDocBusy(true);
+    try {
+      await apiRequest(`/api/portal/documents/${docId}`, { method: 'PATCH', body: JSON.stringify({ type: editDocForm.type, title: editDocForm.title, isDraft: editDocForm.isDraft, validityDate: editDocForm.validityDate }) });
+      flash('Belge güncellendi.');
+      setEditDocId(null);
+      await openDetail(detail.order.id);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Belge güncellenemedi.');
+    } finally { setDocBusy(false); }
+  };
+
+  // M2: belge sil (EXIMERA iç birimi)
+  const deleteDoc = async (docId: string, title: string) => {
+    if (!detail) return;
+    if (!window.confirm(`"${title}" belgesini silmek istediğinize emin misiniz?`)) return;
+    setDocBusy(true);
+    try {
+      await apiRequest(`/api/portal/documents/${docId}`, { method: 'DELETE' });
+      flash('Belge silindi.');
+      await openDetail(detail.order.id);
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Belge silinemedi.');
+    } finally { setDocBusy(false); }
   };
 
   if (selectedId) {
@@ -1226,60 +1298,121 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
             <>
             {documents && (
               <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Teslimat Belgeleri</h2>
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Belge Merkezi</h2>
                 {documents.length === 0 ? (
                   <p className="text-sm text-slate-400">Henüz belge eklenmedi.</p>
                 ) : (
-                  <ul className="space-y-3">
+                  <ul className="space-y-4">
                     {documents.map(doc => (
-                      <li key={doc.id} className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
-                        <span className="text-lg leading-5">{DOCUMENT_ICONS[doc.type] || '📎'}</span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-slate-900">{doc.title}</span>
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{doc.typeLabel}</span>
+                      <li key={doc.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                        <div className="flex items-start gap-3 flex-wrap">
+                          <span className="text-xl leading-6">{DOCUMENT_ICONS[doc.type] || '📎'}</span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-slate-900">{doc.title}</span>
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{doc.typeLabel}</span>
+                              {doc.isDraft && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300">Taslak</span>}
+                              <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-800">v{doc.currentVersion}</span>
+                            </div>
+                            <p className="text-xs text-slate-500 mt-1">
+                              {doc.validityDate ? `Geçerlilik: ${formatDate(doc.validityDate)} · ` : ''}
+                              {doc.createdBy ? `${doc.createdBy} · ` : ''}
+                              {formatDate(doc.createdAt)}
+                            </p>
                           </div>
-                          {doc.content && <p className="text-xs text-slate-600 mt-1 whitespace-pre-wrap">{doc.content}</p>}
-                          <p className="text-xs text-slate-400 mt-1">
-                            {doc.fileName ? `📎 ${doc.fileName}` : ''}
-                            {doc.createdBy ? ` · ${doc.createdBy}` : ''}
-                            {' · '}{formatDate(doc.createdAt)}
-                          </p>
+                          {isAdmin && (
+                            <div className="flex items-center gap-2">
+                              <button onClick={() => { setVersionDocId(versionDocId === doc.id ? null : doc.id); setEditDocId(null); setVersionFile(null); setVersionNote(''); }} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 bg-white hover:bg-blue-50">Yeni Sürüm</button>
+                              <button onClick={() => { setEditDocId(editDocId === doc.id ? null : doc.id); setVersionDocId(null); setEditDocForm({ type: doc.type, title: doc.title, validityDate: doc.validityDate || '', isDraft: doc.isDraft }); }} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 bg-white hover:bg-slate-100">Düzenle</button>
+                              <button onClick={() => { void deleteDoc(doc.id, doc.title); }} disabled={docBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-50 disabled:opacity-50">Sil</button>
+                            </div>
+                          )}
                         </div>
+                        {doc.versions.length > 0 && (
+                          <div className="mt-3 space-y-2">
+                            {doc.versions.map(v => (
+                              <div key={v.id} className="flex items-center gap-3 flex-wrap px-3 py-2 rounded-lg border border-slate-200 bg-white">
+                                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">v{v.versionNo}</span>
+                                <span className="text-xs font-semibold text-slate-800 truncate max-w-[45%]">{v.fileName || (v.hasText ? 'Metin içerik' : 'İçerik yok')}</span>
+                                {v.sizeLabel && <span className="text-xs text-slate-400">{v.sizeLabel}</span>}
+                                {v.note && <span className="text-xs text-slate-500 italic truncate max-w-[35%]">{v.note}</span>}
+                                <span className="text-xs text-slate-400 ml-auto">{v.createdBy || ''} · {formatDate(v.createdAt)}</span>
+                                <a href={`/api/portal/documents/${doc.id}/download?version=${v.versionNo}`} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-slate-800 text-white hover:bg-slate-700">İndir</a>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {versionDocId === doc.id && isAdmin && (
+                          <div className="mt-3 p-3 rounded-lg border border-blue-200 bg-blue-50/60">
+                            <p className="text-xs font-bold text-blue-800 mb-2">Yeni sürüm yükle — v{doc.currentVersion + 1} oluşturulacak</p>
+                            <input type="file" onChange={e => setVersionFile(e.target.files?.[0] || null)} className="w-full text-xs text-slate-700 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white file:text-xs file:font-bold" />
+                            <input value={versionNote} onChange={e => setVersionNote(e.target.value)} placeholder="Sürüm notu (isteğe bağlı)" className="mt-2 w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                            <div className="mt-2 flex justify-end gap-2">
+                              <button onClick={() => setVersionDocId(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold">İptal</button>
+                              <button onClick={() => { void uploadVersion(doc.id); }} disabled={docBusy || !versionFile} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-60">Sürüm Yükle</button>
+                            </div>
+                          </div>
+                        )}
+                        {editDocId === doc.id && isAdmin && (
+                          <div className="mt-3 p-3 rounded-lg border border-slate-200 bg-white">
+                            <p className="text-xs font-bold text-slate-700 mb-2">Belge bilgilerini düzenle</p>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <label className="block"><span className="block text-xs text-slate-500 mb-1">Kategori</span>
+                                <select value={editDocForm.type} onChange={e => setEditDocForm({ ...editDocForm, type: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                                  {DOCUMENT_CATEGORY_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                                </select>
+                              </label>
+                              <label className="block"><span className="block text-xs text-slate-500 mb-1">Başlık</span>
+                                <input value={editDocForm.title} onChange={e => setEditDocForm({ ...editDocForm, title: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                              </label>
+                              <label className="block"><span className="block text-xs text-slate-500 mb-1">Geçerlilik Tarihi (isteğe bağlı)</span>
+                                <input value={editDocForm.validityDate} onChange={e => setEditDocForm({ ...editDocForm, validityDate: e.target.value })} placeholder="Örn: 31.12.2026" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                              </label>
+                              <label className="flex items-center gap-2 mt-5"><input type="checkbox" checked={editDocForm.isDraft} onChange={e => setEditDocForm({ ...editDocForm, isDraft: e.target.checked })} className="w-4 h-4" /><span className="text-xs text-slate-600">Taslak olarak işaretle</span></label>
+                            </div>
+                            <div className="mt-2 flex justify-end gap-2">
+                              <button onClick={() => setEditDocId(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold">İptal</button>
+                              <button onClick={() => { void saveDocMeta(doc.id); }} disabled={docBusy || !editDocForm.title.trim()} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-60">Kaydet</button>
+                            </div>
+                          </div>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
+                <p className="text-xs text-slate-400 mt-3">Yükleme sınırı: 10 MB · PDF, görsel, Office belgeleri, ZIP ve metin dosyaları · Sürümler saklanır.</p>
               </div>
             )}
+            {isAdmin && (
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 lg:p-6">
-                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Belge Ekle (EXIMERA)</h2>
+                  <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Belge Yükle (EXIMERA)</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="block"><span className="block text-xs text-slate-500 mb-1">Belge Tipi</span>
+                    <label className="block"><span className="block text-xs text-slate-500 mb-1">Kategori (19 ticari belge)</span>
                       <select value={docForm.type} onChange={e => setDocForm({ ...docForm, type: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
-                        <option value="invoice">Fatura</option>
-                        <option value="packing_list">Paket Listesi</option>
-                        <option value="bill_of_lading">B/L (Tebligat Defteri)</option>
-                        <option value="certificate">Sertifika</option>
-                        <option value="other">Diğer</option>
+                        {DOCUMENT_CATEGORY_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
                       </select>
                     </label>
                     <label className="block"><span className="block text-xs text-slate-500 mb-1">Başlık</span>
-                      <input value={docForm.title} onChange={e => setDocForm({ ...docForm, title: e.target.value })} placeholder="Örn: Fatura #1" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                      <input value={docForm.title} onChange={e => setDocForm({ ...docForm, title: e.target.value })} placeholder="Örn: Ticari Fatura #2026-001" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </label>
-                    <label className="block"><span className="block text-xs text-slate-500 mb-1">Dosya Adı (isteğe bağlı)</span>
-                      <input value={docForm.fileName} onChange={e => setDocForm({ ...docForm, fileName: e.target.value })} placeholder="Örn: invoice-1.pdf" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                    <label className="block sm:col-span-2"><span className="block text-xs text-slate-500 mb-1">Dosya (en fazla 10 MB)</span>
+                      <input type="file" onChange={e => setDocFile(e.target.files?.[0] || null)} className="w-full text-xs text-slate-700 file:mr-3 file:px-3 file:py-1.5 file:rounded-lg file:border-0 file:bg-blue-600 file:text-white file:text-xs file:font-bold" />
                     </label>
-                    <label className="block sm:col-span-2"><span className="block text-xs text-slate-500 mb-1">İçerik</span>
-                      <textarea value={docForm.content} onChange={e => setDocForm({ ...docForm, content: e.target.value })} rows={3} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                    <label className="block"><span className="block text-xs text-slate-500 mb-1">Geçerlilik Tarihi (isteğe bağlı)</span>
+                      <input value={docForm.validityDate} onChange={e => setDocForm({ ...docForm, validityDate: e.target.value })} placeholder="Örn: 31.12.2026" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
                     </label>
+                    <label className="block"><span className="block text-xs text-slate-500 mb-1">Sürüm Notu (isteğe bağlı)</span>
+                      <input value={docForm.note} onChange={e => setDocForm({ ...docForm, note: e.target.value })} placeholder="Örn: Gümrük onaylı nüsha" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                    </label>
+                    <label className="flex items-center gap-2"><input type="checkbox" checked={docForm.isDraft} onChange={e => setDocForm({ ...docForm, isDraft: e.target.checked })} className="w-4 h-4" /><span className="text-xs text-slate-600">Taslak olarak işaretle</span></label>
                   </div>
                   <div className="mt-3 flex justify-end">
                     <button onClick={saveDocument} disabled={docSaving} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">
-                      {docSaving ? 'Kaydediliyor…' : 'Belge Ekle'}
+                      {docSaving ? 'Yükleniyor…' : 'Belge Yükle'}
                     </button>
                   </div>
                 </div>
+            )}
             </>
             )}
           </div>

@@ -98,6 +98,16 @@ export class SQLiteStore {
     this.ensureColumn('orders','actual_departure','actual_departure TEXT');
     this.ensureColumn('orders','actual_arrival','actual_arrival TEXT');
     this.db.prepare('INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(4,datetime(\'now\'))').run();
+    // M2: Belge Merkezi v2 — documents + document_versions (master prompt 5.3E)
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS documents(id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), company_id TEXT NOT NULL REFERENCES companies(id), category TEXT NOT NULL, title TEXT NOT NULL, is_draft INTEGER NOT NULL DEFAULT 0, validity_date TEXT, current_version INTEGER NOT NULL DEFAULT 1, deleted_at TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS docs_order ON documents(order_id,created_at);
+      CREATE TABLE IF NOT EXISTS document_versions(id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES documents(id), version_no INTEGER NOT NULL, file_path TEXT, file_name TEXT, mime_type TEXT, size_bytes INTEGER, content TEXT, note TEXT, created_by TEXT, created_at TEXT NOT NULL, UNIQUE(document_id,version_no));
+      -- Eski order_documents kayıtlarını taşı (canlı veri: metin tabanlı belgeler)
+      INSERT OR IGNORE INTO documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM order_documents;
+      INSERT OR IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT lower(hex(randomblob(16))),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents;
+      INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(5,datetime('now'));
+    `);
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

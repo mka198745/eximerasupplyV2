@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Building2, LogOut, Menu, X, ShieldCheck, Users, Wallet, Globe,
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
-  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy,
+  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
 import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
@@ -494,6 +494,8 @@ export function BuyerPortal() {
           )}
         </main>
       </div>
+
+      <ChatPanel isAdmin={isAdmin} />
 
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#0B1F3A] text-white text-sm font-semibold px-4 py-3 shadow-2xl flex items-center gap-2">
@@ -2816,3 +2818,185 @@ function DashboardV2Section({ v2, isAdmin }: { v2: DashboardV2; isAdmin?: boolea
     </>
   );
 }
+
+// ── M6: Portal AI Asistanları — sohbet paneli (sağ panel / mobil tam ekran) ─
+interface AiAssistantDef { id: string; name: string; description: string; greeting: string; suggestions: string[]; }
+interface AiChatMessage { id: string; role: 'user' | 'assistant'; content: string; intent?: string | null; createdAt?: string; feedback?: 'up' | 'down' | null; }
+interface AiSessionSummary { id: string; assistant: string; title: string; messageCount: number; updatedAt: string; }
+
+function ChatPanel({ isAdmin }: { isAdmin: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [assistants, setAssistants] = useState<AiAssistantDef[]>([]);
+  const [assistant, setAssistant] = useState('general');
+  const [messages, setMessages] = useState<AiChatMessage[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [sessions, setSessions] = useState<AiSessionSummary[]>([]);
+
+  useEffect(() => {
+    if (!open || assistants.length) return;
+    apiRequest('/api/portal/ai/assistants').then(r => setAssistants(r.assistants || [])).catch(() => {});
+  }, [open, assistants.length]);
+
+  const loadSessions = async () => {
+    try {
+      const r = await apiRequest(`/api/portal/ai/sessions${assistant ? `?assistant=${assistant}` : ''}`);
+      setSessions(r.sessions || []);
+    } catch { setSessions([]); }
+  };
+
+  const switchAssistant = async (id: string) => {
+    setAssistant(id);
+    setMessages([]);
+    setSessionId(null);
+    setSuggestions([]);
+    setShowHistory(false);
+    const def = assistants.find(a => a.id === id);
+    if (def) {
+      setMessages([{ id: 'greet', role: 'assistant', content: def.greeting, feedback: null }]);
+      setSuggestions(def.suggestions);
+    }
+  };
+
+  useEffect(() => {
+    if (open && assistants.length && !sessionId && messages.length === 0) {
+      void switchAssistant(assistant);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, assistants.length]);
+
+  const send = async (text: string) => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    const userMsg: AiChatMessage = { id: `u-${Date.now()}`, role: 'user', content: text, feedback: null };
+    setMessages(prev => [...prev, userMsg]);
+    setInput('');
+    try {
+      const r = await apiRequest('/api/portal/ai/chat', { method: 'POST', body: JSON.stringify({ assistant, sessionId, message: text }) });
+      setSessionId(r.sessionId);
+      setMessages(prev => [...prev, { id: r.messageId || `a-${Date.now()}`, role: 'assistant', content: r.reply, intent: r.intent, feedback: null }]);
+      setSuggestions(r.suggestions || []);
+    } catch (err) {
+      setMessages(prev => [...prev, { id: `e-${Date.now()}`, role: 'assistant', content: err instanceof Error ? err.message : 'Yanıt alınamadı.', feedback: null }]);
+    } finally { setBusy(false); }
+  };
+
+  const openSession = async (id: string) => {
+    setShowHistory(false);
+    setBusy(true);
+    try {
+      const r = await apiRequest(`/api/portal/ai/sessions/${id}`);
+      setSessionId(r.session.id);
+      setMessages((r.messages || []).map((m: any) => ({ id: m.id, role: m.role, content: m.content, intent: m.intent, feedback: null })));
+      setSuggestions([]);
+    } catch (err) {
+      setMessages([{ id: `e-${Date.now()}`, role: 'assistant', content: err instanceof Error ? err.message : 'Konuşma açılamadı.', feedback: null }]);
+    } finally { setBusy(false); }
+  };
+
+  const sendFeedback = async (messageId: string, helpful: 'up' | 'down') => {
+    setMessages(prev => prev.map(m => (m.id === messageId ? { ...m, feedback: helpful } : m)));
+    try {
+      await apiRequest('/api/portal/ai/feedback', { method: 'POST', body: JSON.stringify({ messageId, helpful: helpful === 'up' }) });
+    } catch { /* sessiz — geri bildirim opsiyonel */ }
+  };
+
+  const current = assistants.find(a => a.id === assistant);
+
+  return (
+    <>
+      <button
+        onClick={() => setOpen(!open)}
+        className="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-blue-600 hover:bg-blue-500 text-white shadow-lg flex items-center justify-center transition-transform hover:scale-105"
+        aria-label="AI Asistan"
+      >
+        {open ? <X size={20} /> : <Bot size={22} />}
+      </button>
+      {open && (
+        <div className="fixed inset-0 lg:inset-y-0 lg:right-0 lg:left-auto lg:w-[420px] z-30 bg-slate-100 shadow-2xl border-l border-slate-200 flex flex-col">
+          <div className="bg-slate-900 text-white p-4">
+            <div className="flex items-center gap-2">
+              <Bot size={18} className="text-blue-400" />
+              <h2 className="text-sm font-bold">EXIMERA AI Asistanları</h2>
+              <button onClick={() => setShowHistory(!showHistory)} className="ml-auto text-xs text-slate-300 hover:text-white flex items-center gap-1"><Clock size={13} /> Geçmiş</button>
+              <button onClick={() => setOpen(false)} className="lg:hidden text-slate-300 hover:text-white" aria-label="Kapat"><X size={16} /></button>
+            </div>
+            <div className="mt-3 grid grid-cols-3 gap-1.5">
+              {assistants.map(a => (
+                <button key={a.id} onClick={() => { void switchAssistant(a.id); }} className={cn('text-[10px] font-bold px-2 py-1.5 rounded-lg truncate transition-colors', assistant === a.id ? 'bg-blue-600 text-white' : 'bg-white/10 text-slate-300 hover:bg-white/20')}>
+                  {a.name.replace(' Asistanı', '')}
+                </button>
+              ))}
+            </div>
+          </div>
+          {showHistory ? (
+            <div className="flex-1 overflow-y-auto p-4 space-y-2">
+              <p className="text-xs font-bold text-slate-500 uppercase tracking-wider">Konuşma Geçmişi</p>
+              {sessions.length === 0 ? (
+                <p className="text-sm text-slate-400">Kayıtlı konuşma yok.</p>
+              ) : sessions.map(s => (
+                <button key={s.id} onClick={() => { void openSession(s.id); }} className="w-full text-left p-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">{assistants.find(a => a.id === s.assistant)?.name || s.assistant}</span>
+                    <span className="text-xs text-slate-400 ml-auto">{s.messageCount} mesaj</span>
+                  </div>
+                  <p className="text-sm font-semibold text-slate-800 truncate mt-1">{s.title}</p>
+                  <p className="text-[11px] text-slate-400">{formatDate(s.updatedAt)}</p>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {current && messages.length <= 1 && (
+                  <div className="text-xs text-slate-500 bg-white border border-slate-200 rounded-xl p-3">{current.description}</div>
+                )}
+                {messages.map(m => (
+                  <div key={m.id} className={cn('flex', m.role === 'user' ? 'justify-end' : 'justify-start')}>
+                    <div className={cn('max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm whitespace-pre-wrap', m.role === 'user' ? 'bg-blue-600 text-white rounded-br-md' : 'bg-white border border-slate-200 text-slate-800 rounded-bl-md')}>
+                      {m.content}
+                      {m.role === 'assistant' && m.intent && (
+                        <div className="flex items-center gap-2 mt-2 pt-2 border-t border-slate-100">
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 font-mono">{m.intent}</span>
+                          <span className="ml-auto flex gap-1">
+                            <button onClick={() => { void sendFeedback(m.id, 'up'); }} className={cn('text-xs', m.feedback === 'up' ? 'text-emerald-600' : 'text-slate-300 hover:text-emerald-600')} aria-label="Faydalı">👍</button>
+                            <button onClick={() => { void sendFeedback(m.id, 'down'); }} className={cn('text-xs', m.feedback === 'down' ? 'text-red-600' : 'text-slate-300 hover:text-red-600')} aria-label="Faydasız">👎</button>
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {busy && <div className="text-xs text-slate-400 px-2">Yanıt hazırlanıyor…</div>}
+              </div>
+              {suggestions.length > 0 && (
+                <div className="px-4 pb-2 flex flex-wrap gap-1.5">
+                  {suggestions.slice(0, 3).map(sg => (
+                    <button key={sg} onClick={() => { void send(sg); }} disabled={busy} className="text-[11px] font-semibold px-2.5 py-1.5 rounded-full border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50">{sg}</button>
+                  ))}
+                </div>
+              )}
+              <div className="p-4 pt-0">
+                <div className="flex gap-2">
+                  <input
+                    value={input}
+                    onChange={e => setInput(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(input); } }}
+                    placeholder="Sorunuzu yazın…"
+                    className="flex-1 px-3 py-2.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+                  />
+                  <button onClick={() => { void send(input); }} disabled={busy || !input.trim()} className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold disabled:opacity-50" aria-label="Gönder"><ChevronRight size={16} /></button>
+                </div>
+                <p className="text-[10px] text-slate-400 mt-2">Kural tabanlı asistan — yanıtlar yalnızca kayıtlı verilerden üretilir, uydurma yapılmaz. {isAdmin ? 'İç birim görünümü: tüm firmalar.' : ''}</p>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+

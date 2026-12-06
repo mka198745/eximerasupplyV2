@@ -455,6 +455,43 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (7, NOW())`);
+    // M6: Portal AI Asistanları — konuşma kayıtları + geri bildirim (master prompt 8-9)
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_conversation_sessions (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NULL,
+        assistant VARCHAR(30) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_aisess_company (company_id, updated_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_conversation_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        session_id VARCHAR(64) NOT NULL,
+        role VARCHAR(20) NOT NULL,
+        content LONGTEXT NOT NULL,
+        intent VARCHAR(60) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_aimsg_session (session_id, created_at),
+        CONSTRAINT fk_aimsg_session FOREIGN KEY (session_id) REFERENCES ai_conversation_sessions(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_feedback (
+        id VARCHAR(64) PRIMARY KEY,
+        message_id VARCHAR(64) NOT NULL,
+        session_id VARCHAR(64) NULL,
+        helpful TINYINT(1) NOT NULL,
+        comment VARCHAR(500) NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (9, NOW())`);
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

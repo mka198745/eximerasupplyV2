@@ -130,6 +130,15 @@ export class SQLiteStore {
     this.ensureColumn('orders','quality_status',"quality_status TEXT DEFAULT 'pending'");
     this.ensureColumn('orders','quality_note','quality_note TEXT');
     this.db.prepare('INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(8,datetime(\'now\'))').run();
+    // M6: Portal AI Asistanları — konuşma kayıtları + geri bildirim (master prompt 8-9)
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS ai_conversation_sessions(id TEXT PRIMARY KEY, company_id TEXT, assistant TEXT NOT NULL, title TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS aisess_company ON ai_conversation_sessions(company_id,updated_at);
+      CREATE TABLE IF NOT EXISTS ai_conversation_messages(id TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES ai_conversation_sessions(id), role TEXT NOT NULL, content TEXT NOT NULL, intent TEXT, created_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS aimsg_session ON ai_conversation_messages(session_id,created_at);
+      CREATE TABLE IF NOT EXISTS ai_feedback(id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT, helpful INTEGER NOT NULL, comment TEXT, created_by TEXT, created_at TEXT NOT NULL);
+      INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(9,datetime('now'));
+    `);
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

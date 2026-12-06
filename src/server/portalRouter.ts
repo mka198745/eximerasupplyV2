@@ -5,6 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getStore, getStoreAsync, hashPassword, tokenHash } from './database';
 import { sendCompanyMail, normalizeEmail } from './mailer';
+import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
 
 /** Buyer Portal API.
  *  FAZ 1: firma/oturum/RBAC/kullanıcı yönetimi. FAZ 2: teklif & sipariş yönetimi.
@@ -1552,6 +1553,111 @@ portalRouter.patch('/tickets/:id', ((req: any, res: any, next: any) => { void re
   }
   audit(`ticket.${action}`, { by: session.username, ticketId: ticket.id, ticketNumber: ticket.ticket_number }, ticket.company_id);
   res.json({ ok: true, status: newStatus });
+});
+
+// ── M6: Portal AI Asistanları — 6 rol + ortak motor, konuşma kayıtları ────
+// "Uydurma yok": yanıtlar gerçek kayıtlardan; izolasyon engine ctx ile garanti.
+
+// Asistan kataloğu (greeting + öneriler UI'a)
+portalRouter.get('/ai/assistants', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (_req, res) => {
+  res.json({ assistants: PORTAL_ASSISTANTS });
+});
+
+// Konuşma erişimi: alıcı → kendi şirketi; admin → kendi oturumları
+async function accessibleAiSession(db: ReturnType<typeof getStore>, sessionId: string, session: PortalSession): Promise<Record<string, any> | undefined> {
+  if (session.companyId) {
+    return await db.db.prepare('SELECT * FROM ai_conversation_sessions WHERE id=? AND company_id=?').get(sessionId, session.companyId) as Record<string, any> | undefined;
+  }
+  return await db.db.prepare('SELECT * FROM ai_conversation_sessions WHERE id=? AND company_id IS NULL AND created_by=?').get(sessionId, session.username) as Record<string, any> | undefined;
+}
+
+portalRouter.post('/ai/chat', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  try {
+    const b = req.body || {};
+    const assistant = String(b.assistant || 'general');
+    const def = assistantById(assistant);
+    if (!def) { res.status(400).json({ error: 'Geçersiz asistan.' }); return; }
+    const message = str(b.message, 2000, true)!;
+    const now = new Date().toISOString();
+
+    // Oturum: verilen ya da yeni oluştur
+    let sessionId: string = str(b.sessionId, 64) || '';
+    const requestedSessionId = sessionId;
+    if (sessionId) {
+      const existing = await accessibleAiSession(db, requestedSessionId, session);
+      if (!existing) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+    } else {
+      sessionId = randomUUID();
+      const title = message.slice(0, 60);
+      await db.db.prepare('INSERT INTO ai_conversation_sessions(id,company_id,assistant,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(
+        sessionId, session.companyId, assistant, title, session.username, now, now);
+    }
+
+    // Kullanıcı mesajını kaydet
+    await db.db.prepare('INSERT INTO ai_conversation_messages(id,session_id,role,content,intent,created_at) VALUES(?,?,?,?,?,?)').run(
+      randomUUID(), sessionId, 'user', message, null, now);
+
+    // Ortak motor — şirket izolasyonlu veri sorguları
+    const ctx: PortalEngineContext = { isAdmin: !session.companyId, companyId: session.companyId, username: session.username };
+    const result = await portalAssistantReply(assistant, message, ctx);
+
+    // Asistan yanıtını kaydet
+    const replyMessageId = randomUUID();
+    await db.db.prepare('INSERT INTO ai_conversation_messages(id,session_id,role,content,intent,created_at) VALUES(?,?,?,?,?,?)').run(
+      replyMessageId, sessionId, 'assistant', result.reply, result.intent, now);
+    await db.db.prepare('UPDATE ai_conversation_sessions SET updated_at=? WHERE id=?').run(now, sessionId);
+    if (session.companyId) audit('ai.chat', { by: session.username, assistant, intent: result.intent, sessionId }, session.companyId);
+
+    res.json({
+      sessionId, messageId: replyMessageId, assistant,
+      greeting: !requestedSessionId ? def.greeting : undefined,
+      intent: result.intent, reply: result.reply, data: result.data || null, suggestions: result.suggestions || null,
+    });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Sohbet yanıtı üretilemedi.' }); return; }
+});
+
+// Konuşma listesi
+portalRouter.get('/ai/sessions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const assistant = str(req.query.assistant, 30);
+  let where: string; const params: any[] = [];
+  if (session.companyId) { where = 'WHERE company_id=?'; params.push(session.companyId); }
+  else { where = 'WHERE company_id IS NULL AND created_by=?'; params.push(session.username); }
+  if (assistant) { where += ' AND assistant=?'; params.push(assistant); }
+  const rows = await db.db.prepare(`SELECT s.id,s.assistant,s.title,s.updated_at, (SELECT COUNT(*) FROM ai_conversation_messages m WHERE m.session_id=s.id) message_count FROM ai_conversation_sessions s ${where} ORDER BY s.updated_at DESC LIMIT 30`).all(...params) as any[];
+  res.json({ sessions: rows.map(r => ({ id: r.id, assistant: r.assistant, title: r.title, messageCount: Number(r.message_count), updatedAt: r.updated_at })) });
+});
+
+// Konuşma geçmişi
+portalRouter.get('/ai/sessions/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const sess = await accessibleAiSession(db, String(req.params.id), session);
+  if (!sess) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+  const messages = await db.db.prepare('SELECT id,role,content,intent,created_at FROM ai_conversation_messages WHERE session_id=? ORDER BY created_at').all(sess.id) as any[];
+  res.json({ session: { id: sess.id, assistant: sess.assistant, title: sess.title, updatedAt: sess.updated_at }, messages: messages.map(m => ({ id: m.id, role: m.role, content: m.content, intent: m.intent, createdAt: m.created_at })) });
+});
+
+// Mesaj geri bildirimi (uydurma yok denetimi için veri toplama)
+portalRouter.post('/ai/feedback', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  try {
+    const b = req.body || {};
+    const messageId = str(b.messageId, 64, true)!;
+    const helpful = b.helpful === true || b.helpful === 1 ? 1 : b.helpful === false || b.helpful === 0 ? 0 : null;
+    if (helpful === null) { res.status(400).json({ error: 'Geçersiz geri bildirim.' }); return; }
+    // Mesaj bir izole oturuma mı ait?
+    const msg = await db.db.prepare('SELECT m.id,m.session_id FROM ai_conversation_messages m JOIN ai_conversation_sessions s ON s.id=m.session_id WHERE m.id=? AND m.role=\'assistant\'' + (session.companyId ? ' AND s.company_id=?' : ' AND s.company_id IS NULL AND s.created_by=?')).get(messageId, ...(session.companyId ? [session.companyId] : [session.username])) as { id: string; session_id: string } | undefined;
+    if (!msg) { res.status(404).json({ error: 'Mesaj bulunamadı.' }); return; }
+    await db.db.prepare('INSERT INTO ai_feedback(id,message_id,session_id,helpful,comment,created_by,created_at) VALUES(?,?,?,?,?,?,?)').run(
+      randomUUID(), msg.id, msg.session_id, helpful, str(b.comment, 500), session.username, new Date().toISOString());
+    if (session.companyId) audit('ai.feedback', { by: session.username, messageId: msg.id, helpful }, session.companyId);
+    res.status(201).json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Geri bildirim kaydedilemedi.' }); return; }
 });
 
 // Bildirimler (alıcı: kendi şirketi; iç birim: şirketsiz → boş liste)

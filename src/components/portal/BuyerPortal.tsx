@@ -946,7 +946,7 @@ function RequestsScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (
                 <tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500">
                   <th className="px-5 py-3">Ürün</th>
                   {isAdmin && <th className="px-5 py-3">Firma</th>}
-                  <th className="px-5 py-3">Mıktar</th>
+                  <th className="px-5 py-3">Miktar</th>
                   <th className="px-5 py-3">Durum</th>
                   <th className="px-5 py-3">Tarih</th>
                   <th className="px-5 py-3"></th>

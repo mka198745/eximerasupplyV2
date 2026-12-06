@@ -47,6 +47,13 @@ cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 # b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
 ```
 
+**⚠️ GÜNCELLEME UYARISI (zip v2, canlıda kurulu olan sürümün üzerine):**
+Zip içindeki `data/eximera.sqlite` paket CMS veritabanıdır — extract canlı
+veritabanının üzerine yazar. Extract'ten önce yedekleyin
+(`cp data/eximera.sqlite ~/eximera-yedek-$(date +%F).sqlite`) veya
+`unzip -q eximerasupply-prebuilt.zip -x "data/*"` ile data/ klasörünü hariç tutun.
+`.next/` ve `node_modules/` zip'ten güncellenir; panel ayarları ve env DEĞİŞMEZ.
+
 **v2'ye özel notlar:**
 - İlk açılışta veritabanı göçleri otomatik çalışır: schema v5–v9 (documents, document_versions,
   invoices, payments, support_tickets, ticket_messages, ai_* tabloları) + eski `order_documents`

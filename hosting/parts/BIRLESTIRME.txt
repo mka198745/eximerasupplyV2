@@ -18,5 +18,14 @@ Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)
   * npm install / npm run build ÇALIŞTIRMA
   * Startup file: scripts/start-standalone.mjs (değişmedi)
 
+⚠️ GÜNCELLEME UYARISI (canlıda zaten kuruluysa):
+  Zip içindeki data/eximera.sqlite paket CMS veritabanıdır — canlı
+  veritabanınızın ÜZERİNE YAZAR! Extract'ten ÖNCE yedekleyin:
+    cp data/eximera.sqlite ~/eximera-yedek-$(date +%F).sqlite
+  VEYA extract'te data/ klasörünü hariç tutun:
+    unzip -q eximerasupply-prebuilt.zip -x "data/*"
+  (zip'teki .next/node_modules vs. güncellenir, canlı veriniz korunur.)
+
 Canlıda ilk açılışta veritabanı göçleri otomatik çalışır (schema v1→v9);
+eski order_documents kayıtları documents'a taşınır;
 data/uploads/ dizini ilk belge yüklemesinde otomatik oluşur.

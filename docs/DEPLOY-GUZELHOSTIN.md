@@ -160,7 +160,12 @@ e-posta olarak gider (fire-and-forget — SMTP hatası API'yi etkilemez).
 ## 5b. GitHub üzerinden terminal ile güncelleme (önerilen yol — v2 dahil)
 
 Canlı klasör GitHub reposunun bir kopyasıysa, her revizyon paketi bu sırayla
-terminalden uygulanır (cPanel → Terminal, nodevenv aktive edilmiş halde):
+terminalden uygulanır (cPanel → Terminal, nodevenv aktive edilmiş halde).
+
+**Karar (2026-12-06):** Canlı, revizyon dalını izler —
+`arena/34638b0c-eximerasupplyv2` (PR #1 kayıt olarak açık kalır).
+İleride PR main'e birleştirilirse aşağıdaki komutlarda dal adını `main`
+yapmak yeterli; başka değişiklik gerekmez.
 
 ```bash
 # 0) nodevenv aktive et (node/npm komutları için zorunlu)
@@ -170,13 +175,13 @@ cd /home/eximeras/public_html/eximerasupply
 # 1) CANLI VERİTABANI YEDEĞİ — en kritik adım
 cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite
 
-# 2) GitHub'dan çek (yeni hosting/parts + kaynak kod)
+# 2) GitHub'dan çek (yeni hosting/parts parçaları + kaynak kod)
 git fetch origin
-git checkout <BRANCH>                 # BRANCH = güncellemin olduğu dal
-git pull origin <BRANCH>
+git checkout arena/34638b0c-eximerasupplyv2
+git pull origin arena/34638b0c-eximerasupplyv2
 #   data/eximera.sqlite git'te tracked olduğu için pull "local changes"
 #   hatası verebilir; yedek zaten alındıysa güvenle:
-git checkout -- data/eximera.sqlite && git pull origin <BRANCH>
+git checkout -- data/eximera.sqlite && git pull origin arena/34638b0c-eximerasupplyv2
 
 # 3) Parçaları birleştir + bütünlük doğrula (80MB × parça sayısı)
 cat hosting/parts/eximera.part-* > ~/eximera-prebuilt.zip

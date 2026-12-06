@@ -304,6 +304,24 @@ export class MySQLStore {
     await this.ensureColumn('users', 'company_id', 'company_id VARCHAR(64) NULL');
     await this.ensureColumn('users', 'active', 'active TINYINT(1) NOT NULL DEFAULT 1');
     await this.ensureColumn('users', 'email', 'email VARCHAR(200) NULL');
+    // M1: Sevkiyat & sipariş alanları (master prompt 5.3D)
+    await this.ensureColumn('orders', 'product_category', 'product_category VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'transport_mode', 'transport_mode VARCHAR(20) NULL');
+    await this.ensureColumn('orders', 'carrier', 'carrier VARCHAR(200) NULL');
+    await this.ensureColumn('orders', 'forwarder', 'forwarder VARCHAR(200) NULL');
+    await this.ensureColumn('orders', 'container_number', 'container_number VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'seal_number', 'seal_number VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'vessel_name', 'vessel_name VARCHAR(200) NULL');
+    await this.ensureColumn('orders', 'booking_number', 'booking_number VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'bl_number', 'bl_number VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'loading_country', 'loading_country VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'destination_country', 'destination_country VARCHAR(100) NULL');
+    await this.ensureColumn('orders', 'loading_port', 'loading_port VARCHAR(200) NULL');
+    await this.ensureColumn('orders', 'destination_port', 'destination_port VARCHAR(200) NULL');
+    await this.ensureColumn('orders', 'etd', 'etd VARCHAR(50) NULL');
+    await this.ensureColumn('orders', 'eta', 'eta VARCHAR(50) NULL');
+    await this.ensureColumn('orders', 'actual_departure', 'actual_departure VARCHAR(50) NULL');
+    await this.ensureColumn('orders', 'actual_arrival', 'actual_arrival VARCHAR(50) NULL');
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

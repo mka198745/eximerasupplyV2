@@ -356,17 +356,17 @@ portalRouter.post('/quotations', ((req: any, res: any, next: any) => { void requ
 portalRouter.post('/quotations/:id/approve', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getStore();
-  const quotation = await db.db.prepare('SELECT q.*, r.delivery_country, r.delivery_point FROM quotations q JOIN quotation_requests r ON r.id=q.request_id WHERE q.id=? AND q.company_id=?').get(String(req.params.id), session.companyId) as { id: string; request_id: string; product_name: string; quantity: number; unit_price: number; total_price: number; currency: string; incoterms: string | null; created_at: string; delivery_country: string | null; delivery_point: string | null } | undefined;
+  const quotation = await db.db.prepare('SELECT q.*, r.delivery_country, r.delivery_point, r.origin_preference, r.category FROM quotations q JOIN quotation_requests r ON r.id=q.request_id WHERE q.id=? AND q.company_id=?').get(String(req.params.id), session.companyId) as { id: string; request_id: string; product_name: string; quantity: number; unit_price: number; total_price: number; currency: string; incoterms: string | null; created_at: string; delivery_country: string | null; delivery_point: string | null; origin_preference: string | null; category: string | null } | undefined;
   if (!quotation) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
   const now = new Date().toISOString();
   let orderId: string = '';
   await db.transaction(async () => {
     const orderNumber = `ORD-${new Date().getFullYear()}-${String(Number((await db.db.prepare('SELECT COUNT(*) c FROM orders').get() as any)!.c) + 1).padStart(4, '0')}`;
     orderId = randomUUID();
-    await db.db.prepare(`INSERT INTO orders(id,quotation_id,company_id,order_number,order_date,product_name,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'confirmed',?,?)`).run(
-      orderId, quotation.id, session.companyId, orderNumber, now, quotation.product_name, quotation.quantity, quotation.unit_price, quotation.total_price,
-      quotation.currency, quotation.incoterms, quotation.delivery_point, quotation.delivery_country, str(req.body?.estimatedDelivery, 50), now, now);
+    await db.db.prepare(`INSERT INTO orders(id,quotation_id,company_id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,destination_country,origin_country,estimated_delivery,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'confirmed',?,?)`).run(
+      orderId, quotation.id, session.companyId, orderNumber, now, quotation.product_name, quotation.category, quotation.quantity, quotation.unit_price, quotation.total_price,
+      quotation.currency, quotation.incoterms, quotation.delivery_point, quotation.delivery_country, quotation.origin_preference, str(req.body?.estimatedDelivery, 50), now, now);
     await db.db.prepare("UPDATE quotations SET status='approved', updated_at=? WHERE id=?").run(now, quotation.id);
     await db.db.prepare("UPDATE quotation_requests SET status='ordered', updated_at=? WHERE id=?").run(now, quotation.request_id);
     await db.db.prepare('INSERT INTO order_status_history(id,order_id,status,note,created_by,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), orderId, 'confirmed', 'Sipariş onaylandı — tekliften sipariş oluşturuldu.', session.username, now);
@@ -420,20 +420,86 @@ portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requi
   const db = getStore();
   const isAdmin = session.role === 'admin';
   const row = (isAdmin
-    ? await db.db.prepare('SELECT id,order_number,order_date,product_name,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,created_at,company_id FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id))
-    : await db.db.prepare('SELECT id,order_number,order_date,product_name,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,created_at FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), session.companyId)
-  ) as { id: string; order_number: string; order_date: string; product_name: string; quantity: number; unit_price: number; total_price: number; currency: string; incoterms: string | null; delivery_address: string | null; origin_country: string | null; estimated_delivery: string | null; status: string; created_at: string; company_id?: string } | undefined;
+    ? await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at,company_id FROM orders WHERE id=? AND deleted_at IS NULL`).get(String(req.params.id))
+    : await db.db.prepare(`SELECT id,order_number,order_date,product_name,product_category,quantity,unit_price,total_price,currency,incoterms,delivery_address,origin_country,estimated_delivery,status,transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival,created_at FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL`).get(String(req.params.id), session.companyId)
+  ) as Record<string, unknown> | undefined;
   if (!row) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
-  const history = await db.db.prepare('SELECT id,status,note,created_by,created_at FROM order_status_history WHERE order_id=? ORDER BY created_at').all(row.id) as { id: string; status: string; note: string | null; created_by: string | null; created_at: string }[];
+  const history = await db.db.prepare('SELECT id,status,note,created_by,created_at FROM order_status_history WHERE order_id=? ORDER BY created_at').all(String(row.id)) as { id: string; status: string; note: string | null; created_by: string | null; created_at: string }[];
   res.json({
     order: {
       id: row.id, orderNumber: row.order_number, orderDate: row.order_date, productName: row.product_name,
+      productCategory: row.product_category,
       quantity: row.quantity, unitPrice: row.unit_price, totalPrice: row.total_price, currency: row.currency,
       incoterms: row.incoterms, deliveryAddress: row.delivery_address, originCountry: row.origin_country,
       estimatedDelivery: row.estimated_delivery, status: row.status, createdAt: row.created_at,
     },
+    shipping: {
+      transportMode: row.transport_mode, carrier: row.carrier, forwarder: row.forwarder,
+      containerNumber: row.container_number, sealNumber: row.seal_number, vesselName: row.vessel_name,
+      bookingNumber: row.booking_number, blNumber: row.bl_number,
+      loadingCountry: row.loading_country, destinationCountry: row.destination_country,
+      loadingPort: row.loading_port, destinationPort: row.destination_port,
+      etd: row.etd, eta: row.eta, actualDeparture: row.actual_departure, actualArrival: row.actual_arrival,
+    },
     timeline: history.map(h => ({ id: h.id, status: h.status, note: h.note, createdBy: h.created_by, createdAt: h.created_at })),
   });
+});
+
+// ── M1: Sevkiyat bilgileri güncelleme (EXIMERA iç birimi) ──────────────────
+const TRANSPORT_MODES = new Set(['sea', 'road', 'air', 'rail']);
+
+portalRouter.patch('/orders/:id/shipping', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await accessibleOrder(db, String(req.params.id), session);
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Sevkiyat bilgisi güncelleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    // Parça güncelleme: body'de gelmeyen (undefined) alanlar mevcut değerinde kalır;
+    // null/'' gönderilen alanlar temizlenir. Tarih alanları serbest metin (gün/tarih bileşimi).
+    const prev = await db.db.prepare('SELECT transport_mode,carrier,forwarder,container_number,seal_number,vessel_name,booking_number,bl_number,loading_country,destination_country,loading_port,destination_port,etd,eta,actual_departure,actual_arrival FROM orders WHERE id=?').get(order.id) as Record<string, string | null>;
+    const text = (k: string, cur: string | null): string | null =>
+      b[k] === undefined ? cur : ((b[k] === null || b[k] === '') ? null : String(b[k]).slice(0, 200));
+    const date = (k: string, cur: string | null): string | null =>
+      b[k] === undefined ? cur : ((b[k] === null || b[k] === '') ? null : String(b[k]).slice(0, 50));
+    const transportMode = b.transportMode === undefined ? prev.transport_mode : ((b.transportMode === null || b.transportMode === '') ? null : String(b.transportMode));
+    if (transportMode !== null && !TRANSPORT_MODES.has(String(transportMode))) { res.status(400).json({ error: 'Geçersiz taşıma şekli.' }); return; }
+    const now = new Date().toISOString();
+    const carrier = text('carrier', prev.carrier);
+    const forwarder = text('forwarder', prev.forwarder);
+    const containerNumber = text('containerNumber', prev.container_number);
+    const sealNumber = text('sealNumber', prev.seal_number);
+    const vesselName = text('vesselName', prev.vessel_name);
+    const bookingNumber = text('bookingNumber', prev.booking_number);
+    const blNumber = text('blNumber', prev.bl_number);
+    const loadingCountry = text('loadingCountry', prev.loading_country);
+    const destinationCountry = text('destinationCountry', prev.destination_country);
+    const loadingPort = text('loadingPort', prev.loading_port);
+    const destinationPort = text('destinationPort', prev.destination_port);
+    const newEtd = date('etd', prev.etd);
+    const newEta = date('eta', prev.eta);
+    const newDep = date('actualDeparture', prev.actual_departure);
+    const newArr = date('actualArrival', prev.actual_arrival);
+    await db.transaction(async () => {
+      await db.db.prepare(`UPDATE orders SET transport_mode=?,carrier=?,forwarder=?,container_number=?,seal_number=?,vessel_name=?,booking_number=?,bl_number=?,loading_country=?,destination_country=?,loading_port=?,destination_port=?,etd=?,eta=?,actual_departure=?,actual_arrival=?,updated_at=? WHERE id=?`).run(
+        transportMode, carrier, forwarder, containerNumber, sealNumber, vesselName,
+        bookingNumber, blNumber, loadingCountry, destinationCountry,
+        loadingPort, destinationPort, newEtd, newEta, newDep, newArr, now, order.id);
+      // Bildirimler: ETA değişti / sevkiyat başladı (fiili hareket) / ulaştı
+      if (newEta && prev.eta !== newEta) {
+        await notify(order.company_id, order.id, 'ETA Güncellendi', `Siparişinizin tahmini varış tarihi güncellendi: ${newEta}.`, now, 'warning');
+      }
+      if (newDep && !prev.actual_departure) {
+        await notify(order.company_id, order.id, 'Sevkiyat Hareket Etti', 'Sevkiyatınız yükleme noktasından hareket etti — transit takibi başladı.', now, 'info');
+      }
+      if (newArr && !prev.actual_arrival) {
+        await notify(order.company_id, order.id, 'Varış Noktasına Ulaşıldı', 'Sevkiyatınız varış noktasına ulaştı — teslimat süreci başlıyor.', now, 'success');
+      }
+      audit('order.shipping_updated', { by: session.username, orderId: order.id, etaChanged: !!(newEta && prev.eta !== newEta) }, order.company_id);
+    });
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Sevkiyat bilgisi güncellenemedi.' }); return; }
 });
 
 const ORDER_STATUSES = new Set(['confirmed', 'prepayment_pending', 'in_production', 'quality_check', 'ready_to_ship', 'in_transit', 'delivered', 'closed', 'cancelled']);

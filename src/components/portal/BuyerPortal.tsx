@@ -24,7 +24,8 @@ interface RequestDetail {
   notes: string | null; status: string; createdAt: string; companyName?: string;
 }
 interface Quotation { id: string; quoteNumber: string; quoteDate: string; validUntil: string | null; productName: string; quantity: number; unitPrice: number; totalPrice: number; currency: string; incoterms: string | null; paymentTerms: string | null; deliveryTime: string | null; technicalTerms: string | null; notes: string | null; status: string; createdAt: string; }
-interface Order { id: string; orderNumber: string; orderDate: string; productName: string; quantity: number; unitPrice?: number; totalPrice: number; currency: string; incoterms: string | null; deliveryAddress?: string | null; originCountry?: string | null; estimatedDelivery?: string | null; status: string; createdAt: string; companyName?: string; }
+interface Order { id: string; orderNumber: string; orderDate: string; productName: string; productCategory?: string | null; quantity: number; unitPrice?: number; totalPrice: number; currency: string; incoterms: string | null; deliveryAddress?: string | null; originCountry?: string | null; estimatedDelivery?: string | null; status: string; createdAt: string; companyName?: string; }
+interface ShippingInfo { transportMode: string | null; carrier: string | null; forwarder: string | null; containerNumber: string | null; sealNumber: string | null; vesselName: string | null; bookingNumber: string | null; blNumber: string | null; loadingCountry: string | null; destinationCountry: string | null; loadingPort: string | null; destinationPort: string | null; etd: string | null; eta: string | null; actualDeparture: string | null; actualArrival: string | null; }
 interface TimelineEvent { id: string; status: string; note: string | null; createdBy: string | null; createdAt: string; }
 interface OperationEntry { id: string; stage: string; status: string; plannedDate: string | null; actualDate: string | null; carrier: string | null; trackingNumber: string | null; location: string | null; note: string | null; createdBy: string | null; createdAt: string; }
 interface DocumentEntry { id: string; type: string; typeLabel: string; title: string; content: string | null; fileName: string | null; mimeType: string | null; createdBy: string | null; createdAt: string; }
@@ -953,10 +954,11 @@ function RequestsScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (
 /* ───────────────────────────── FAZ 2: Siparişlerim ───────────────────────────── */
 function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp: URLSearchParams) => Promise<any>; onChanged: () => void; flash: (m: string) => void; isAdmin: boolean }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<{ order: Order; timeline: TimelineEvent[] } | null>(null);
+  const [detail, setDetail] = useState<{ order: Order; shipping: ShippingInfo; timeline: TimelineEvent[] } | null>(null);
   const [operations, setOperations] = useState<OperationEntry[] | null>(null);
   const [documents, setDocuments] = useState<DocumentEntry[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents'>('overview');
 
   /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
   const [list, setList] = useState<Order[] | null>(null);
@@ -989,6 +991,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
     setBusy(true);
     setOperations(null);
     setDocuments(null);
+    setDetailTab('overview');
     try {
       const [r, ops, docs] = await Promise.all([
         apiRequest(`/api/portal/orders/${id}`),
@@ -1074,6 +1077,15 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
         {busy && <p className="text-sm text-slate-500">Yükleniyor…</p>}
         {detail && (
           <div className="space-y-5">
+            <div className="flex flex-wrap gap-2">
+              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler']] as const).map(([k, label]) => (
+                <button key={k} onClick={() => setDetailTab(k)} className={cn('px-4 py-2 rounded-lg text-sm font-bold transition-colors', detailTab === k ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {detailTab === 'overview' && (
+            <>
             <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
               <div className="flex flex-wrap items-center gap-3 mb-4">
                 <span className="font-mono font-bold text-lg text-slate-900">{detail.order.orderNumber}</span>
@@ -1093,7 +1105,21 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
             </div>
 
             <StatusUpdater order={detail.order} busy={busy} onChange={changeStatus} onConfirmDelivery={confirmDelivery} />
+            </>
+            )}
 
+            {detailTab === 'shipping' && (
+              <ShippingSection
+                order={detail.order}
+                shipping={detail.shipping}
+                isAdmin={isAdmin}
+                onChanged={() => { void openDetail(detail.order.id); void onChanged(); }}
+                flash={flash}
+              />
+            )}
+
+            {detailTab === 'timeline' && (
+            <>
             <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
               <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Operasyon Takvimi</h2>
               {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
@@ -1153,38 +1179,8 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
             )}
 
             {/* FAZ 3: Teslimat belgeleri */}
-            {documents && (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
-                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Teslimat Belgeleri</h2>
-                {documents.length === 0 ? (
-                  <p className="text-sm text-slate-400">Henüz belge eklenmedi.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {documents.map(doc => (
-                      <li key={doc.id} className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
-                        <span className="text-lg leading-5">{DOCUMENT_ICONS[doc.type] || '📎'}</span>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-slate-900">{doc.title}</span>
-                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{doc.typeLabel}</span>
-                          </div>
-                          {doc.content && <p className="text-xs text-slate-600 mt-1 whitespace-pre-wrap">{doc.content}</p>}
-                          <p className="text-xs text-slate-400 mt-1">
-                            {doc.fileName ? `📎 ${doc.fileName}` : ''}
-                            {doc.createdBy ? ` · ${doc.createdBy}` : ''}
-                            {' · '}{formatDate(doc.createdAt)}
-                          </p>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            )}
 
-            {/* EXIMERA iç birimi (admin): operasyon & belge yönetim paneli */}
-            {isAdmin && (
-              <div className="space-y-5">
+            {detailTab === 'timeline' && isAdmin && (
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 lg:p-6">
                   <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Operasyon Ekle / Güncelle (EXIMERA)</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1223,7 +1219,39 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
                     </button>
                   </div>
                 </div>
-
+                )}
+            </>
+            )}
+            {detailTab === 'documents' && (
+            <>
+            {documents && (
+              <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Teslimat Belgeleri</h2>
+                {documents.length === 0 ? (
+                  <p className="text-sm text-slate-400">Henüz belge eklenmedi.</p>
+                ) : (
+                  <ul className="space-y-3">
+                    {documents.map(doc => (
+                      <li key={doc.id} className="flex items-start gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50">
+                        <span className="text-lg leading-5">{DOCUMENT_ICONS[doc.type] || '📎'}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-slate-900">{doc.title}</span>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{doc.typeLabel}</span>
+                          </div>
+                          {doc.content && <p className="text-xs text-slate-600 mt-1 whitespace-pre-wrap">{doc.content}</p>}
+                          <p className="text-xs text-slate-400 mt-1">
+                            {doc.fileName ? `📎 ${doc.fileName}` : ''}
+                            {doc.createdBy ? ` · ${doc.createdBy}` : ''}
+                            {' · '}{formatDate(doc.createdAt)}
+                          </p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
                 <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 lg:p-6">
                   <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Belge Ekle (EXIMERA)</h2>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1252,7 +1280,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
                     </button>
                   </div>
                 </div>
-              </div>
+            </>
             )}
           </div>
         )}
@@ -1830,6 +1858,109 @@ function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
         )}
       </div>
       <p className="text-xs text-slate-500">Pasifleştirilen firmaların kullanıcılarının oturumları kapatılır; firma kaydı arşivde kalır (silinmez).</p>
+    </div>
+  );
+}
+
+/* ───────────────────────── M1: Sevkiyat Bilgileri (master 5.3D) ───────────────────────── */
+const TRANSPORT_MODE_LABELS: Record<string, string> = { sea: 'Deniz Yolu', road: 'Kara Yolu', air: 'Hava Yolu', rail: 'Demiryolu' };
+
+function ShippingSection({ order, shipping, isAdmin, onChanged, flash }: { order: Order; shipping: ShippingInfo; isAdmin: boolean; onChanged: () => void; flash: (m: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [form, setForm] = useState<ShippingInfo>({ ...shipping });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => { setForm({ ...shipping }); }, [shipping]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      await apiRequest(`/api/portal/orders/${order.id}/shipping`, { method: 'PATCH', body: JSON.stringify(form) });
+      flash('Sevkiyat bilgileri güncellendi.');
+      setEditing(false);
+      onChanged();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Sevkiyat bilgileri kaydedilemedi.');
+    } finally { setSaving(false); }
+  };
+
+  const rows: [string, string | null][] = [
+    ['Taşıma Şekli', shipping.transportMode ? TRANSPORT_MODE_LABELS[shipping.transportMode] || shipping.transportMode : null],
+    ['Taşıyıcı Firma', shipping.carrier],
+    ['Forwarder', shipping.forwarder],
+    ['Konteyner Numarası', shipping.containerNumber],
+    ['Mühür Numarası', shipping.sealNumber],
+    ['Gemi / Araç', shipping.vesselName],
+    ['Booking Numarası', shipping.bookingNumber],
+    ['BL / AWB / CMR Numarası', shipping.blNumber],
+    ['Yükleme Ülkesi', shipping.loadingCountry],
+    ['Varış Ülkesi', shipping.destinationCountry],
+    ['Yükleme Limanı / Noktası', shipping.loadingPort],
+    ['Varış Limanı / Noktası', shipping.destinationPort],
+    ['ETD (Tahmini Çıkış)', shipping.etd ? formatDate(shipping.etd) : null],
+    ['ETA (Tahmini Varış)', shipping.eta ? formatDate(shipping.eta) : null],
+    ['Fiili Hareket Tarihi', shipping.actualDeparture ? formatDate(shipping.actualDeparture) : null],
+    ['Fiili Varış Tarihi', shipping.actualArrival ? formatDate(shipping.actualArrival) : null],
+  ];
+
+  const F = ({ label, children }: { label: string; children: React.ReactNode }) => (
+    <label className="block"><span className="block text-xs text-slate-500 mb-1">{label}</span>{children}</label>
+  );
+  const inputCls = "w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500";
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+      <div className="flex flex-wrap items-center gap-3 mb-4">
+        <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Sevkiyat Bilgileri</h2>
+        {shipping.eta && <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">ETA: {formatDate(shipping.eta)}</span>}
+        {isAdmin && (
+          <button onClick={() => setEditing(e => !e)} className="ml-auto px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">
+            {editing ? 'Düzenlemeyi Kapat' : 'Düzenle (EXIMERA)'}
+          </button>
+        )}
+      </div>
+
+      {!editing ? (
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+          {rows.map(([label, value]) => (
+            <div key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold text-slate-900">{value || '—'}</dd></div>
+          ))}
+        </dl>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <F label="Taşıma Şekli">
+              <select value={form.transportMode || ''} onChange={e => setForm({ ...form, transportMode: e.target.value })} className={inputCls}>
+                <option value="">Seçilmedi</option>
+                <option value="sea">Deniz Yolu</option>
+                <option value="road">Kara Yolu</option>
+                <option value="air">Hava Yolu</option>
+                <option value="rail">Demiryolu</option>
+              </select>
+            </F>
+            <F label="Taşıyıcı Firma"><input value={form.carrier || ''} onChange={e => setForm({ ...form, carrier: e.target.value })} className={inputCls} /></F>
+            <F label="Forwarder"><input value={form.forwarder || ''} onChange={e => setForm({ ...form, forwarder: e.target.value })} className={inputCls} /></F>
+            <F label="Konteyner Numarası"><input value={form.containerNumber || ''} onChange={e => setForm({ ...form, containerNumber: e.target.value })} className={inputCls} /></F>
+            <F label="Mühür Numarası"><input value={form.sealNumber || ''} onChange={e => setForm({ ...form, sealNumber: e.target.value })} className={inputCls} /></F>
+            <F label="Gemi / Araç"><input value={form.vesselName || ''} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inputCls} /></F>
+            <F label="Booking Numarası"><input value={form.bookingNumber || ''} onChange={e => setForm({ ...form, bookingNumber: e.target.value })} className={inputCls} /></F>
+            <F label="BL / AWB / CMR Numarası"><input value={form.blNumber || ''} onChange={e => setForm({ ...form, blNumber: e.target.value })} className={inputCls} /></F>
+            <F label="Yükleme Ülkesi"><input value={form.loadingCountry || ''} onChange={e => setForm({ ...form, loadingCountry: e.target.value })} className={inputCls} /></F>
+            <F label="Varış Ülkesi"><input value={form.destinationCountry || ''} onChange={e => setForm({ ...form, destinationCountry: e.target.value })} className={inputCls} /></F>
+            <F label="Yükleme Limanı / Noktası"><input value={form.loadingPort || ''} onChange={e => setForm({ ...form, loadingPort: e.target.value })} className={inputCls} /></F>
+            <F label="Varış Limanı / Noktası"><input value={form.destinationPort || ''} onChange={e => setForm({ ...form, destinationPort: e.target.value })} className={inputCls} /></F>
+            <F label="ETD (Tahmini Çıkış)"><input type="date" value={form.etd || ''} onChange={e => setForm({ ...form, etd: e.target.value })} className={inputCls} /></F>
+            <F label="ETA (Tahmini Varış)"><input type="date" value={form.eta || ''} onChange={e => setForm({ ...form, eta: e.target.value })} className={inputCls} /></F>
+            <F label="Fiili Hareket Tarihi"><input type="date" value={form.actualDeparture || ''} onChange={e => setForm({ ...form, actualDeparture: e.target.value })} className={inputCls} /></F>
+            <F label="Fiili Varış Tarihi"><input type="date" value={form.actualArrival || ''} onChange={e => setForm({ ...form, actualArrival: e.target.value })} className={inputCls} /></F>
+          </div>
+          <p className="text-xs text-slate-500">ETA güncellendiğinde alıcıya bildirim + e-posta gönderilir. Fiili hareket/varış ilk kez girildiğinde sevkiyat bildirimi tetiklenir.</p>
+          <div className="flex justify-end gap-2">
+            <button onClick={() => { setEditing(false); setForm({ ...shipping }); }} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+            <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{saving ? 'Kaydediliyor…' : 'Kaydet'}</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

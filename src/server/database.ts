@@ -60,7 +60,7 @@ export class SQLiteStore {
       CREATE TABLE IF NOT EXISTS quotations(id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES quotation_requests(id), company_id TEXT NOT NULL REFERENCES companies(id), quote_number TEXT NOT NULL, quote_date TEXT NOT NULL, valid_until TEXT, product_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, total_price REAL NOT NULL, currency TEXT NOT NULL, incoterms TEXT, payment_terms TEXT, delivery_time TEXT, technical_terms TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'sent', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS quot_company ON quotations(company_id,created_at);
       CREATE INDEX IF NOT EXISTS quot_request ON quotations(request_id);
-      CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, quotation_id TEXT NOT NULL REFERENCES quotations(id), company_id TEXT NOT NULL REFERENCES companies(id), order_number TEXT NOT NULL UNIQUE, order_date TEXT NOT NULL, product_name TEXT NOT NULL, quantity REAL NOT NULL, unit_price REAL NOT NULL, total_price REAL NOT NULL, currency TEXT NOT NULL, incoterms TEXT, delivery_address TEXT, origin_country TEXT, estimated_delivery TEXT, status TEXT NOT NULL DEFAULT 'confirmed', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
+      CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY, quotation_id TEXT NOT NULL REFERENCES quotations(id), company_id TEXT NOT NULL REFERENCES companies(id), order_number TEXT NOT NULL UNIQUE, order_date TEXT NOT NULL, product_name TEXT NOT NULL, product_category TEXT, quantity REAL NOT NULL, unit_price REAL NOT NULL, total_price REAL NOT NULL, currency TEXT NOT NULL, incoterms TEXT, delivery_address TEXT, origin_country TEXT, estimated_delivery TEXT, status TEXT NOT NULL DEFAULT 'confirmed', transport_mode TEXT, carrier TEXT, forwarder TEXT, container_number TEXT, seal_number TEXT, vessel_name TEXT, booking_number TEXT, bl_number TEXT, loading_country TEXT, destination_country TEXT, loading_port TEXT, destination_port TEXT, etd TEXT, eta TEXT, actual_departure TEXT, actual_arrival TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
       CREATE INDEX IF NOT EXISTS ord_company ON orders(company_id,created_at);
       CREATE TABLE IF NOT EXISTS order_status_history(id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), status TEXT NOT NULL, note TEXT, created_by TEXT, created_at TEXT NOT NULL);
       CREATE INDEX IF NOT EXISTS hist_order ON order_status_history(order_id,created_at);
@@ -79,6 +79,25 @@ export class SQLiteStore {
     this.ensureColumn('users','company_id','company_id TEXT REFERENCES companies(id)');
     this.ensureColumn('users','active','active INTEGER NOT NULL DEFAULT 1');
     this.ensureColumn('users','email','email TEXT');
+    // M1: Sevkiyat & sipariş alanları (master prompt 5.3D)
+    this.ensureColumn('orders','product_category','product_category TEXT');
+    this.ensureColumn('orders','transport_mode','transport_mode TEXT');
+    this.ensureColumn('orders','carrier','carrier TEXT');
+    this.ensureColumn('orders','forwarder','forwarder TEXT');
+    this.ensureColumn('orders','container_number','container_number TEXT');
+    this.ensureColumn('orders','seal_number','seal_number TEXT');
+    this.ensureColumn('orders','vessel_name','vessel_name TEXT');
+    this.ensureColumn('orders','booking_number','booking_number TEXT');
+    this.ensureColumn('orders','bl_number','bl_number TEXT');
+    this.ensureColumn('orders','loading_country','loading_country TEXT');
+    this.ensureColumn('orders','destination_country','destination_country TEXT');
+    this.ensureColumn('orders','loading_port','loading_port TEXT');
+    this.ensureColumn('orders','destination_port','destination_port TEXT');
+    this.ensureColumn('orders','etd','etd TEXT');
+    this.ensureColumn('orders','eta','eta TEXT');
+    this.ensureColumn('orders','actual_departure','actual_departure TEXT');
+    this.ensureColumn('orders','actual_arrival','actual_arrival TEXT');
+    this.db.prepare('INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(4,datetime(\'now\'))').run();
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

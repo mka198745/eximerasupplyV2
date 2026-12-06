@@ -562,6 +562,21 @@ export class MySQLStore {
 
   // ── Seed ──────────────────────────────────────────────────────────
   async seed() {
+    // Demo alıcı hesabı — şifresiz giriş butonu için (yalnız yoksa oluşturulur).
+    try {
+      const [demoRows] = await this.pool.query("SELECT id FROM users WHERE username='demo' LIMIT 1") as [{ id: string }[], unknown];
+      if (!demoRows.length) {
+        const now = new Date().toISOString();
+        let companyId: string;
+        const [compRows] = await this.pool.query("SELECT id FROM companies WHERE name='Demo Alıcı Firma' LIMIT 1") as [{ id: string }[], unknown];
+        if (compRows.length) companyId = compRows[0].id;
+        else {
+          companyId = randomUUID();
+          await this.pool.query('INSERT INTO companies(id,name,tax_id,country,currency,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL)', [companyId, 'Demo Alıcı Firma', null, 'Almanya', 'USD', now, now]);
+        }
+        await this.pool.query('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)', [randomUUID(), 'demo', 'demo-passwordless:not-used', 'company_owner', 'demo@eximera.local', now, companyId]);
+      }
+    } catch { /* demo seed opsiyoneldir — boot'u engellemez */ }
     const defaults: Record<string, unknown> = {
       wxm_header: DEFAULT_HEADER, wxm_footer: DEFAULT_FOOTER, wxm_themes: DEFAULT_THEMES,
       wxm_active_theme_id: 'eximera-corporate', wxm_pages: ALL_SYSTEM_PAGES,

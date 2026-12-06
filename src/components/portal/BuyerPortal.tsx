@@ -316,7 +316,18 @@ export function BuyerPortal() {
           </div>
           <button
             type="button"
-            onClick={() => { setUsername('demo'); setPassword(''); }}
+            onClick={async () => {
+              setLoginError('');
+              setLoginBusy(true);
+              try {
+                await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: 'demo' }) });
+                const ok = await loadPortal();
+                if (!ok) { setLoginError('Demo girişi yapıldı ancak oturum kurulamadı. Sayfayı yenileyip tekrar deneyin.'); setLoginBusy(false); }
+              } catch (err) {
+                setLoginError(err instanceof Error ? err.message : 'Demo girişi başarısız.');
+                setLoginBusy(false);
+              }
+            }}
             disabled={loginBusy}
             className="w-full py-2.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 text-sm font-bold hover:bg-blue-500/20 transition-colors disabled:opacity-60"
           >

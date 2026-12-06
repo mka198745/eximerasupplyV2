@@ -197,6 +197,18 @@ export class SQLiteStore {
         for (const [collection, rows] of Object.entries(coffee)) if (Array.isArray(rows)) for (const row of rows) this.addRecord(`coffee:${collection}`,row);
         this.put('coffee_imported','true');
       }
+      // Demo alıcı hesabı — giriş ekranındaki "Demo Alıcı Hesabıyla Giriş" butonu için.
+      // Şifresiz giriş: parola gönderilmeyen /login yolunda yalnız aktif + şirkete bağlı kullanıcı aranır.
+      const demoExists = this.db.prepare("SELECT id FROM users WHERE username='demo'").get();
+      if (!demoExists) {
+        const now = new Date().toISOString();
+        let demoCompany = this.db.prepare("SELECT id FROM companies WHERE name='Demo Alıcı Firma'").get() as { id: string } | undefined;
+        if (!demoCompany) {
+          demoCompany = { id: randomUUID() };
+          this.db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL)').run(demoCompany.id, 'Demo Alıcı Firma', null, 'Almanya', 'USD', now, now);
+        }
+        this.db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(randomUUID(), 'demo', 'demo-passwordless:not-used', 'company_owner', 'demo@eximera.local', now, demoCompany.id);
+      }
     });
   }
   addRecord(collection: string, payload: unknown, owner = 'global') {

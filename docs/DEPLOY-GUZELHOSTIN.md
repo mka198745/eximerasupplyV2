@@ -157,63 +157,81 @@ anahtar simgesinden kendi bildirim e-postalarını girer; e-postası kayıtlı
 aktif kullanıcılara teklif/sipariş/durum/operasyon/belge/teslimat olayları
 e-posta olarak gider (fire-and-forget — SMTP hatası API'yi etkilemez).
 
-## 5b. GitHub üzerinden terminal ile güncelleme (önerilen yol — v2 dahil)
+## 5b. GitHub üzerinden güncelleme (cPanel Terminal)
 
-Canlı klasör GitHub reposunun bir kopyasıysa, her revizyon paketi bu sırayla
-terminalden uygulanır (cPanel → Terminal, nodevenv aktive edilmiş halde).
+Canlı klasör bir git reposu DEĞİLDİR (ilk kurulum zip-extract ile yapılmıştı) —
+bu yüzden `git pull` "fatal: not a git repository" verir. Repo **public**
+olduğundan iki yol mümkün; zip uygulama adımları her iki yolda da aynıdır.
 
 **Karar (2026-12-06):** Canlı, revizyon dalını izler —
 `arena/34638b0c-eximerasupplyv2` (PR #1 kayıt olarak açık kalır).
-İleride PR main'e birleştirilirse aşağıdaki komutlarda dal adını `main`
-yapmak yeterli; başka değişiklik gerekmez.
+PR ileride main'e birleşirse komutlardaki dal adını `main` yapın.
+
+**v2'den itibaren `data/eximera.sqlite` git'te DEĞİLDİR** — git işlemleri
+canlı veritabanına asla dokunmaz (uploads/.env zaten hariçti). Yine de her
+güncellemeden önce yedek alın.
+
+### Yol A — git'siz, parçaları doğrudan indir (önerilen)
 
 ```bash
-# 0) nodevenv aktive et (node/npm komutları için zorunlu)
 source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
 cd /home/eximeras/public_html/eximerasupply
 
-# 1) CANLI VERİTABANI YEDEĞİ — en kritik adım
+# 1) Yedek — her güncellemeden önce
 cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite
 
-# 2) GitHub'dan çek (yeni hosting/parts parçaları + kaynak kod)
-git fetch origin
-git checkout arena/34638b0c-eximerasupplyv2
-git pull origin arena/34638b0c-eximerasupplyv2
-#   data/eximera.sqlite git'te tracked olduğu için pull "local changes"
-#   hatası verebilir; yedek zaten alındıysa güvenle:
-git checkout -- data/eximera.sqlite && git pull origin arena/34638b0c-eximerasupplyv2
+# 2) Revizyon parçalarını GitHub'dan çek (repo public → kimlik gerekmez)
+BR=arena/34638b0c-eximerasupplyv2
+BASE=https://raw.githubusercontent.com/mka198745/eximerasupplyV2/$BR/hosting/parts
+mkdir -p hosting/parts && cd hosting/parts
+for p in 00 01 02; do wget -q -O eximera.part-$p $BASE/eximera.part-$p; done
+ls -la eximera.part-*   # boylar: 80M + 80M + ~10M
+cd ../..
 
-# 3) Parçaları birleştir + bütünlük doğrula (80MB × parça sayısı)
-cat hosting/parts/eximera.part-* > ~/eximera-prebuilt.zip
+# 3) Birleştir + bütünlük doğrula
+cat hosting/parts/eximera.part-00 hosting/parts/eximera.part-01 hosting/parts/eximera.part-02 > ~/eximera-prebuilt.zip
 sha256sum ~/eximera-prebuilt.zip
 #   v2 beklenen: b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
 
 # 4) Zip'i aç — CANLI VERİYİ KORUYARAK (data/* hariç!)
 unzip -q ~/eximera-prebuilt.zip -x "data/*"
-#   → .next/, node_modules/, src/, app/, docs/ … güncellenir; data/ dokunulmaz.
+#   → .next/, node_modules/, src/, app/, docs/ güncellenir; data/ dokunulmaz.
 #   npm install / npm run build ÇALIŞTIRMA — her şey zip içinde hazır.
 
-# 5) Canlı DB'yi geri koy (git pull, repo'daki tracked DB'yi yazmış olabilir)
-cp ~/eximera-yedek-*.sqlite data/eximera.sqlite   # en güncel yedeği seç
-
-# 6) Uygulamayı yeniden başlat (Passenger)
+# 5) Restart (Passenger)
 mkdir -p tmp && touch tmp/restart.txt
-#   veya cPanel → Setup Node.js App → Restart
 
-# 7) Doğrula
+# 6) Doğrula
 curl -s https://ALANADINIZ/api/health   # → {"ok":true,...,"smtp":{...}}
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
-#   → {"v":9} beklenir (v2 göçleri: documents/invoices/payments/tickets/ai_*)
+#   → {"v":9} (göçler ilk açılışta otomatik; order_documents → documents taşınır)
 ```
 
-Notlar:
-- `data/uploads/` (canlıya yüklenen belgeler) gitignore'dadır — pull ve extract
-  dokunmaz; zip'ten de `-x "data/*"` ile korunur.
-- Admin hesabı ve kullanıcılar canlı DB'de kalır — yeniden oluşturma GEREKMEZ.
-- İlk açılışta göçler otomatik çalışır (v5–v9) + eski `order_documents` kayıtları
-  otomatik `documents`'a taşınır.
-- Rollback: `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` + zip'in eski
-  parçaları git geçmişinde (`git checkout <eski-commit> -- hosting/parts`).
+### Yol B — canlıya git kazandır (bir kerelik), sonraki güncellemeler git ile
+
+```bash
+cd /home/eximeras/public_html/eximerasupply
+cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite   # yedek
+
+git init
+git remote add origin https://github.com/mka198745/eximerasupplyV2.git
+git fetch --depth=1 origin arena/34638b0c-eximerasupplyv2
+git checkout -f -B arena/34638b0c-eximerasupplyv2 FETCH_HEAD
+#   --depth=1: yalnız son durum iner (~190MB; 3 parça dahil, geçmiş inmez)
+#   checkout canlı kaynak kodu dalınkiyle eşitler; data/, .env, uploads
+#   untracked/ignore olduğundan DOKUNULMAZ.
+
+# Sonraki güncellemeler (parçalar da git'ten gelir):
+git fetch --depth=1 origin arena/34638b0c-eximerasupplyv2
+git reset --hard FETCH_HEAD
+```
+
+Ardından Yol A'daki **3-6. adımlar** (birleştir → sha256 → unzip -x "data/*" →
+restart → doğrula) aynen uygulanır: git yalnız kaynak kodu/parçaları getirir;
+çalışan paket (node_modules + .next) her zaman zip'ten kurulur.
+
+**Rollback:** `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` +
+zip'in eski parçaları git geçmişinde (`git checkout <eski-commit> -- hosting/parts`).
 
 ## 6. İlk başlatma & DB kurulumu
 

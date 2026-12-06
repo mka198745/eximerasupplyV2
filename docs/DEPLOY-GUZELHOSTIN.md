@@ -37,6 +37,7 @@ Zip v2, 2026-12-06 itibarıyla PR #1'deki tüm revizyonları içerir:
 | M5 | Dashboard v2 (10 KPI + Recharts grafikler), siparişte ürün/lot/kalite alanları |
 | M6 | 6 Portal AI Asistanı + ortak motor (LLM'siz, "uydurma yok"), konuşma kayıtları |
 | M7 | Raporlar: aylık/ürün/ülke bazlı hacim, teslimat performansı; **Excel (.xlsx) / CSV / Yazdır-PDF** |
+| M8 | Üst menü genel ekranları: **Sevkiyat / Ödemeler / Belgeler / Ürün & Kalite** (tüm siparişler tek tabloda, durum çipleri) |
 
 **Dağıtım dosyaları:** `hosting/parts/` (80 MB × 3 parça — GitHub 100 MB blob limiti).
 Birleştirme + sha256: `hosting/parts/BIRLESTIRME.txt`
@@ -44,7 +45,7 @@ Birleştirme + sha256: `hosting/parts/BIRLESTIRME.txt`
 ```bash
 cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 # sha256 doğrula:
-# b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
+# 31ab591fea69fd8d512f57b5f00f233dc54fe2d8706ad053f030195db5f9d269
 ```
 
 **⚠️ GÜNCELLEME UYARISI (zip v2, canlıda kurulu olan sürümün üzerine):**
@@ -61,7 +62,7 @@ veritabanının üzerine yazar. Extract'ten önce yedekleyin
 - İsteğe bağlı env: `UPLOAD_DIR` (belge dosyalarının yazılacağı dizin; varsayılan
   `<app>/data/uploads` — ilk belge yüklemesinde otomatik oluşur, backup'a dahil edilmeli).
 - Belge yükleme sınırı: dosya başına en fazla **10 MB** (PDF, görsel, Office, ZIP, metin).
-- Boot testi (sandbox'ta zip'ten açılış): health + admin + login + `export.xlsx` ✓ (exceljs/multer paket içinde doğrulandı).
+- Boot testi (sandbox'ta zip'ten açılış): health + admin + login + `export.xlsx` ✓ (exceljs/multer paket içinde doğrulandı); zip v3: M8 routes ✓ (`/portal/shipments|payments-overview|documents|quality` 401 = var).
 
 ---
 
@@ -191,7 +192,7 @@ cd ../..
 # 3) Birleştir + bütünlük doğrula
 cat hosting/parts/eximera.part-00 hosting/parts/eximera.part-01 hosting/parts/eximera.part-02 > ~/eximera-prebuilt.zip
 sha256sum ~/eximera-prebuilt.zip
-#   v2 beklenen: b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
+#   v2 beklenen: 31ab591fea69fd8d512f57b5f00f233dc54fe2d8706ad053f030195db5f9d269
 
 # 4) Zip'i aç — CANLI VERİYİ KORUYARAK (data/* hariç!)
 unzip -q ~/eximera-prebuilt.zip -x "data/*"

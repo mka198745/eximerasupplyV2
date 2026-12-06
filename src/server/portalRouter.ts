@@ -646,12 +646,12 @@ portalRouter.patch('/orders/:id/status', ((req: any, res: any, next: any) => { v
 const OPERATION_STAGES = new Set(['production', 'quality_check', 'shipping', 'in_transit', 'delivered', 'closed']);
 const OPERATION_STAGE_LABELS: Record<string, string> = { production: 'Üretim', quality_check: 'Kalite Kontrol', shipping: 'Sevkiyat', in_transit: 'Transit', delivered: 'Teslimat', closed: 'Kapanış' };
 // Sipariş erişim kontrolü — admin tüm siparişleri, alıcı sadece kendi şirketinin siparişlerini görür.
-async function accessibleOrder(db: ReturnType<typeof getStore>, orderId: string, session: PortalSession): Promise<{ id: string; company_id: string } | undefined> {
+async function accessibleOrder(db: ReturnType<typeof getStore>, orderId: string, session: PortalSession): Promise<{ id: string; company_id: string; order_number: string; total_price: number; currency: string } | undefined> {
   const id = String(orderId);
   if (session.role === 'admin') {
-    return await db.db.prepare('SELECT id,company_id FROM orders WHERE id=? AND deleted_at IS NULL').get(id) as { id: string; company_id: string } | undefined;
+    return await db.db.prepare('SELECT id,company_id,order_number,total_price,currency FROM orders WHERE id=? AND deleted_at IS NULL').get(id) as { id: string; company_id: string; order_number: string; total_price: number; currency: string } | undefined;
   }
-  return await db.db.prepare('SELECT id,company_id FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL').get(id, session.companyId) as { id: string; company_id: string } | undefined;
+  return await db.db.prepare('SELECT id,company_id,order_number,total_price,currency FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL').get(id, session.companyId) as { id: string; company_id: string; order_number: string; total_price: number; currency: string } | undefined;
 }
 
 // Sipariş operasyonları listesi (alıcı: kendi şirketi siparişleri)
@@ -935,6 +935,299 @@ portalRouter.get('/documents/:id/download', ((req: any, res: any, next: any) => 
     return;
   }
   res.status(404).json({ error: 'Belge içeriği bulunamadı.' });
+});
+
+// ── M3: Ödemeler & Finans ─────────────────────────────────────────────────
+// 9 durumlu makine (kullanıcı onaylı): planned → awaited → declared →
+// in_verification → confirmed → completed; alternatifler: rejected, overdue, cancelled.
+// Altın kural: alıcının ödeme BİLDİRİMİ ≠ onay — onayı yalnız EXIMERA iç birimi verir.
+const PAYMENT_STATUSES = new Set(['planned', 'awaited', 'declared', 'in_verification', 'confirmed', 'rejected', 'completed', 'overdue', 'cancelled']);
+const PAYMENT_KINDS = new Set(['advance', 'interim', 'final']);
+const PAYMENT_KIND_LABELS: Record<string, string> = { advance: 'Ön Ödeme', interim: 'Ara Ödeme', final: 'Son Ödeme' };
+const PAYMENT_STATUS_LABELS: Record<string, string> = {
+  planned: 'Planlandı', awaited: 'Bekleniyor', declared: 'Alıcı Bildirdi', in_verification: 'Doğrulanıyor',
+  confirmed: 'Onaylandı', rejected: 'Reddedildi', completed: 'Tamamlandı', overdue: 'Gecikti', cancelled: 'İptal',
+};
+const INVOICE_STATUSES = new Set(['issued', 'paid', 'cancelled']);
+const INVOICE_STATUS_LABELS: Record<string, string> = { issued: 'Kesildi', paid: 'Ödendi', cancelled: 'İptal' };
+
+// Durum makinesi: geçişe izin verilen aksiyonlar (admin / alıcı)
+const PAYMENT_ACTIONS: Record<string, { admin: string[]; buyer: string[] }> = {
+  planned: { admin: ['activate', 'cancel', 'edit'], buyer: ['declare'] },
+  awaited: { admin: ['start_verification', 'confirm', 'cancel', 'edit'], buyer: ['declare'] },
+  declared: { admin: ['start_verification', 'confirm', 'reject', 'edit'], buyer: [] },
+  in_verification: { admin: ['confirm', 'reject', 'edit'], buyer: [] },
+  confirmed: { admin: ['complete', 'edit'], buyer: [] },
+  rejected: { admin: ['edit', 'cancel'], buyer: ['declare'] },
+  overdue: { admin: ['activate', 'cancel', 'edit'], buyer: ['declare'] },
+  completed: { admin: ['edit'], buyer: [] },
+  cancelled: { admin: [], buyer: [] },
+};
+
+// M3: pozitif sayı ayrıştırma — geçersiz/0/negatif → null (fırlatmaz)
+function posNum(v: unknown): number | null {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function paymentRow(r: {
+  id: string; installment_no: number | null; amount: number; currency: string; kind: string; due_date: string | null;
+  status: string; declared_by: string | null; declared_at: string | null; declared_reference: string | null; declared_amount: number | null;
+  verified_by: string | null; verified_at: string | null; reject_reason: string | null; paid_at: string | null; note: string | null; created_at: string;
+}): Record<string, unknown> {
+  return {
+    id: r.id, installmentNo: r.installment_no, amount: r.amount, currency: r.currency,
+    kind: r.kind, kindLabel: PAYMENT_KIND_LABELS[r.kind] || r.kind, dueDate: r.due_date,
+    status: r.status, statusLabel: PAYMENT_STATUS_LABELS[r.status] || r.status,
+    declaredBy: r.declared_by, declaredAt: r.declared_at, declaredReference: r.declared_reference, declaredAmount: r.declared_amount,
+    verifiedBy: r.verified_by, verifiedAt: r.verified_at, rejectReason: r.reject_reason,
+    paidAt: r.paid_at, note: r.note, createdAt: r.created_at,
+  };
+}
+
+// Vade denetimi: vadesi geçmiş planned/awaited kayıtları overdue'e çekilir ve alıcıya bir kez bildirilir.
+async function applyOverdue(db: ReturnType<typeof getStore>, order: { id: string; company_id: string; order_number: string }): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  const rows = await db.db.prepare(`SELECT id,installment_no,amount,currency,due_date,status FROM payments WHERE order_id=? AND status IN ('planned','awaited') AND due_date IS NOT NULL AND due_date < ?`).all(order.id, today) as { id: string; installment_no: number | null; amount: number; currency: string; due_date: string; status: string }[];
+  for (const row of rows) {
+    const now = new Date().toISOString();
+    await db.db.prepare('UPDATE payments SET status=?, updated_at=? WHERE id=?').run('overdue', now, row.id);
+    await notify(order.company_id, order.id, 'Ödeme Vadesi Geçti',
+      `${order.order_number} numaralı siparişin ${row.installment_no ? row.installment_no + '. taksit' : 'ödemesi'} (${row.amount} ${row.currency}) için vade geçti: ${row.due_date}. Lütfen ödemeyi tamamlayıp portaldan bildirin.`, now, 'warning');
+    audit('payment.overdue', { orderId: order.id, paymentId: row.id, dueDate: row.due_date }, order.company_id);
+  }
+}
+
+// Ödeme planı oluştur — EXIMERA iç birimi (admin). items[] veya tek kayıt.
+portalRouter.post('/orders/:id/payments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await db.db.prepare('SELECT id,company_id,order_number,total_price,currency FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; order_number: string; total_price: number; currency: string } | undefined;
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Ödeme planı oluşturma yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const rawItems: any[] = Array.isArray(b.items) && b.items.length ? b.items : [b];
+    const items = rawItems.map((it: any) => ({
+      amount: posNum(it.amount),
+      kind: PAYMENT_KINDS.has(String(it.kind)) ? String(it.kind) : null,
+      dueDate: str(it.dueDate, 30),
+      note: str(it.note, 500),
+      invoiceId: str(it.invoiceId, 64),
+    }));
+    if (items.some(it => !it.amount)) { res.status(400).json({ error: 'Her taksit için geçerli bir tutar girin.' }); return; }
+    if (items.some(it => !it.kind)) { res.status(400).json({ error: 'Geçersiz ödeme türü (advance/interim/final).' }); return; }
+    const maxNo = await db.db.prepare('SELECT COALESCE(MAX(installment_no),0) m FROM payments WHERE order_id=?').get(order.id) as { m: number };
+    const now = new Date().toISOString();
+    const created: string[] = [];
+    await db.transaction(async () => {
+      let no = Number(maxNo.m) || 0;
+      for (const it of items) {
+        no += 1;
+        const id = randomUUID();
+        await db.db.prepare(`INSERT INTO payments(id,order_id,company_id,invoice_id,installment_no,amount,currency,kind,due_date,status,note,created_by,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,'planned',?,?,?,?)`).run(
+          id, order.id, order.company_id, it.invoiceId, no, it.amount, order.currency, it.kind, it.dueDate, it.note, session.username, now, now);
+        created.push(id);
+      }
+      await notify(order.company_id, order.id, 'Ödeme Planı Oluşturuldu',
+        `${order.order_number} numaralı siparişiniz için ${items.length} kalemlik ödeme planı oluşturuldu — Ödemeler sekmesinden inceleyin.`, now, 'info');
+      audit('payment.plan_created', { by: session.username, orderId: order.id, count: items.length }, order.company_id);
+    });
+    res.status(201).json({ ok: true, ids: created });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Ödeme planı oluşturulamadı.' }); return; }
+});
+
+// Ödemeler + bakiye özeti (alıcı: kendi şirketi; admin: tümü)
+portalRouter.get('/orders/:id/payments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await accessibleOrder(db, String(req.params.id), session);
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  await applyOverdue(db, order);
+  const rows = await db.db.prepare('SELECT id,installment_no,amount,currency,kind,due_date,status,declared_by,declared_at,declared_reference,declared_amount,verified_by,verified_at,reject_reason,paid_at,note,created_at FROM payments WHERE order_id=? ORDER BY installment_no,created_at').all(order.id) as any[];
+  const sum = (st: string) => rows.filter(r => r.status === st).reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const pending = rows.filter(r => ['declared', 'in_verification', 'confirmed'].includes(r.status)).reduce((a, r) => a + (Number(r.amount) || 0), 0);
+  const total = Number(order.total_price) || 0;
+  const paid = sum('completed');
+  res.json({
+    payments: rows.map(paymentRow),
+    summary: { total, paid, pending, balance: Math.max(0, total - paid), currency: order.currency },
+  });
+});
+
+// Ödeme aksiyonları — alıcı yalnız 'declare'; EXIMERA iç birimi doğrulama akışı.
+portalRouter.patch('/payments/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const isAdmin = session.role === 'admin';
+  const pay = (isAdmin
+    ? await db.db.prepare('SELECT p.*,o.order_number FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=?').get(String(req.params.id))
+    : await db.db.prepare('SELECT p.*,o.order_number FROM payments p JOIN orders o ON o.id=p.order_id WHERE p.id=? AND p.company_id=?').get(String(req.params.id), session.companyId)
+  ) as (Record<string, any> & { id: string; order_id: string; company_id: string; status: string; amount: number; currency: string; installment_no: number | null; order_number: string }) | undefined;
+  if (!pay) { res.status(404).json({ error: 'Ödeme kaydı bulunamadı.' }); return; }
+  const b = req.body || {};
+  const action = String(b.action || '');
+  const allowed = isAdmin ? PAYMENT_ACTIONS[pay.status]?.admin || [] : PAYMENT_ACTIONS[pay.status]?.buyer || [];
+  if (!allowed.includes(action)) { res.status(400).json({ error: `Bu durumda (${PAYMENT_STATUS_LABELS[pay.status] || pay.status}) '${action}' aksiyonu yapılamaz.` }); return; }
+  try {
+    const now = new Date().toISOString();
+    const label = `${pay.installment_no ? pay.installment_no + '. taksit' : 'Ödeme'} (${pay.amount} ${pay.currency})`;
+    if (action === 'declare') {
+      const declaredAmount = b.amount === undefined || b.amount === null || b.amount === '' ? pay.amount : posNum(b.amount);
+      if (!declaredAmount) { res.status(400).json({ error: 'Geçerli bir ödeme tutarı girin.' }); return; }
+      const reference = str(b.reference, 200);
+      if (!reference) { res.status(400).json({ error: 'Havale/EFT referans bilgisi girin.' }); return; }
+      await db.db.prepare('UPDATE payments SET status=?, declared_by=?, declared_at=?, declared_reference=?, declared_amount=?, note=COALESCE(?,note), updated_at=? WHERE id=?').run(
+        'declared', session.username, now, reference, declaredAmount, str(b.note, 500), now, pay.id);
+      audit('payment.declared', { by: session.username, paymentId: pay.id, orderId: pay.order_id, amount: declaredAmount, reference }, pay.company_id);
+      res.json({ ok: true, status: 'declared' });
+      return;
+    }
+    if (!isAdmin) { res.status(403).json({ error: 'Bu aksiyon yalnızca EXIMERA iç birimi içindir.' }); return; }
+    if (action === 'edit') {
+      const completedOrCancelled = pay.status === 'completed' || pay.status === 'cancelled';
+      if (!completedOrCancelled && b.amount !== undefined) {
+        const amount = posNum(b.amount);
+        if (!amount) { res.status(400).json({ error: 'Geçerli bir tutar girin.' }); return; }
+        await db.db.prepare('UPDATE payments SET amount=?, updated_at=? WHERE id=?').run(amount, now, pay.id);
+      }
+      if (!completedOrCancelled && b.kind !== undefined) {
+        const kind = String(b.kind);
+        if (!PAYMENT_KINDS.has(kind)) { res.status(400).json({ error: 'Geçersiz ödeme türü.' }); return; }
+        await db.db.prepare('UPDATE payments SET kind=?, updated_at=? WHERE id=?').run(kind, now, pay.id);
+      }
+      if (!completedOrCancelled && b.dueDate !== undefined) {
+        await db.db.prepare('UPDATE payments SET due_date=?, updated_at=? WHERE id=?').run(str(b.dueDate, 30), now, pay.id);
+      }
+      if (b.note !== undefined) {
+        await db.db.prepare('UPDATE payments SET note=?, updated_at=? WHERE id=?').run(str(b.note, 500), now, pay.id);
+      }
+      audit('payment.edited', { by: session.username, paymentId: pay.id }, pay.company_id);
+      res.json({ ok: true });
+      return;
+    }
+    if (action === 'activate') {
+      await db.db.prepare('UPDATE payments SET status=?, updated_at=? WHERE id=?').run('awaited', now, pay.id);
+      await notify(pay.company_id, pay.order_id, 'Ödeme Bekleniyor',
+        `${pay.order_number} numaralı siparişin ${label} ödemesi bekleme aşamasında — ödemeyi yaptıktan sonra portaldan bildirin.`, now, 'info');
+      audit('payment.activated', { by: session.username, paymentId: pay.id }, pay.company_id);
+      res.json({ ok: true, status: 'awaited' });
+      return;
+    }
+    if (action === 'start_verification') {
+      await db.db.prepare('UPDATE payments SET status=?, updated_at=? WHERE id=?').run('in_verification', now, pay.id);
+      audit('payment.verification_started', { by: session.username, paymentId: pay.id }, pay.company_id);
+      res.json({ ok: true, status: 'in_verification' });
+      return;
+    }
+    if (action === 'confirm') {
+      await db.db.prepare('UPDATE payments SET status=?, verified_by=?, verified_at=?, updated_at=? WHERE id=?').run('confirmed', session.username, now, now, pay.id);
+      await notify(pay.company_id, pay.order_id, 'Ödemeniz Onaylandı',
+        `${pay.order_number} numaralı siparişin ${label} ödemesi EXIMERA tarafından doğrulandı. Teşekkür ederiz.`, now, 'success');
+      audit('payment.confirmed', { by: session.username, paymentId: pay.id }, pay.company_id);
+      res.json({ ok: true, status: 'confirmed' });
+      return;
+    }
+    if (action === 'reject') {
+      const reason = str(b.reason, 500);
+      await db.db.prepare('UPDATE payments SET status=?, reject_reason=?, updated_at=? WHERE id=?').run('rejected', reason, now, pay.id);
+      await notify(pay.company_id, pay.order_id, 'Ödeme Bildiriminiz Reddedildi',
+        `${pay.order_number} numaralı siparişin ${label} ödeme bildirimi doğrulanamadı${reason ? ` — gerekçe: ${reason}` : ''}. Lütfen ödeme bilgilerini kontrol edip yeniden bildirin.`, now, 'alert');
+      audit('payment.rejected', { by: session.username, paymentId: pay.id, reason }, pay.company_id);
+      res.json({ ok: true, status: 'rejected' });
+      return;
+    }
+    if (action === 'complete') {
+      await db.db.prepare('UPDATE payments SET status=?, paid_at=?, updated_at=? WHERE id=?').run('completed', now, now, pay.id);
+      const done = await db.db.prepare("SELECT COALESCE(SUM(amount),0) s FROM payments WHERE order_id=? AND status='completed'").get(pay.order_id) as { s: number };
+      const balance = Math.max(0, (Number(pay.total_price) || 0) - (Number(done.s) || 0));
+      await notify(pay.company_id, pay.order_id, 'Ödeme Tamamlandı',
+        `${pay.order_number} numaralı siparişin ${label} ödemesi tamamlandı. Kalan bakiye: ${balance} ${pay.currency}.`, now, 'success');
+      audit('payment.completed', { by: session.username, paymentId: pay.id, orderId: pay.order_id }, pay.company_id);
+      res.json({ ok: true, status: 'completed' });
+      return;
+    }
+    if (action === 'cancel') {
+      await db.db.prepare('UPDATE payments SET status=?, updated_at=? WHERE id=?').run('cancelled', now, pay.id);
+      audit('payment.cancelled', { by: session.username, paymentId: pay.id }, pay.company_id);
+      res.json({ ok: true, status: 'cancelled' });
+      return;
+    }
+    res.status(400).json({ error: 'Bilinmeyen aksiyon.' });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Ödeme güncellenemedi.' }); return; }
+});
+
+// Fatura oluştur — EXIMERA iç birimi (admin)
+portalRouter.post('/orders/:id/invoices', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await db.db.prepare('SELECT id,company_id,order_number,currency FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; order_number: string; currency: string } | undefined;
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Fatura kaydı yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const invoiceNumber = str(b.invoiceNumber, 100, true)!;
+    const amount = posNum(b.amount);
+    if (!amount) { res.status(400).json({ error: 'Geçerli bir fatura tutarı girin.' }); return; }
+    const kind = PAYMENT_KINDS.has(String(b.kind)) ? String(b.kind) : 'final';
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    await db.transaction(async () => {
+      await db.db.prepare(`INSERT INTO invoices(id,order_id,company_id,invoice_number,amount,currency,kind,due_date,status,note,created_by,created_at,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,'issued',?,?,?,?)`).run(
+        id, order.id, order.company_id, invoiceNumber, amount, String(b.currency || order.currency || 'USD'), kind,
+        str(b.dueDate, 30), str(b.note, 500), session.username, now, now);
+      await notify(order.company_id, order.id, `Yeni Fatura: ${invoiceNumber}`,
+        `${order.order_number} numaralı siparişinize ${amount} ${String(b.currency || order.currency || 'USD')} tutarında fatura kesildi — Ödemeler sekmesinden inceleyin.`, now, 'info');
+      audit('invoice.created', { by: session.username, orderId: order.id, invoiceNumber, amount }, order.company_id);
+    });
+    res.status(201).json({ ok: true, id });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura oluşturulamadı.' }); return; }
+});
+
+// Faturalar (alıcı: kendi şirketi; admin: tümü)
+portalRouter.get('/orders/:id/invoices', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const order = await accessibleOrder(db, String(req.params.id), session);
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  const rows = await db.db.prepare('SELECT id,invoice_number,amount,currency,kind,due_date,status,note,created_by,created_at FROM invoices WHERE order_id=? ORDER BY created_at').all(order.id) as {
+    id: string; invoice_number: string; amount: number; currency: string; kind: string; due_date: string | null; status: string; note: string | null; created_by: string | null; created_at: string;
+  }[];
+  res.json({
+    invoices: rows.map(r => ({
+      id: r.id, invoiceNumber: r.invoice_number, amount: r.amount, currency: r.currency,
+      kind: r.kind, kindLabel: PAYMENT_KIND_LABELS[r.kind] || r.kind, dueDate: r.due_date,
+      status: r.status, statusLabel: INVOICE_STATUS_LABELS[r.status] || r.status,
+      note: r.note, createdBy: r.created_by, createdAt: r.created_at,
+    })),
+  });
+});
+
+// Fatura meta/durum güncelle — EXIMERA iç birimi (admin)
+portalRouter.patch('/invoices/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getStore();
+  const inv = await db.db.prepare('SELECT id,company_id,invoice_number FROM invoices WHERE id=?').get(String(req.params.id)) as { id: string; company_id: string; invoice_number: string } | undefined;
+  if (!inv) { res.status(404).json({ error: 'Fatura bulunamadı.' }); return; }
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Fatura güncelleme yalnızca EXIMERA iç birimi içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const updates: string[] = []; const params: any[] = [];
+    if (b.status !== undefined) {
+      const st = String(b.status);
+      if (!INVOICE_STATUSES.has(st)) { res.status(400).json({ error: 'Geçersiz fatura durumu.' }); return; }
+      updates.push('status=?'); params.push(st);
+    }
+    if (b.dueDate !== undefined) { updates.push('due_date=?'); params.push(str(b.dueDate, 30)); }
+    if (b.note !== undefined) { updates.push('note=?'); params.push(str(b.note, 500)); }
+    if (!updates.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+    updates.push('updated_at=?'); params.push(new Date().toISOString());
+    await db.db.prepare(`UPDATE invoices SET ${updates.join(',')} WHERE id=?`).run(...params, inv.id);
+    audit('invoice.updated', { by: session.username, invoiceId: inv.id, invoiceNumber: inv.invoice_number }, inv.company_id);
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura güncellenemedi.' }); return; }
 });
 
 // Bildirimler (alıcı: kendi şirketi; iç birim: şirketsiz → boş liste)

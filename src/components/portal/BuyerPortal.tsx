@@ -26,6 +26,23 @@ interface RequestDetail {
 interface Quotation { id: string; quoteNumber: string; quoteDate: string; validUntil: string | null; productName: string; quantity: number; unitPrice: number; totalPrice: number; currency: string; incoterms: string | null; paymentTerms: string | null; deliveryTime: string | null; technicalTerms: string | null; notes: string | null; status: string; createdAt: string; }
 interface Order { id: string; orderNumber: string; orderDate: string; productName: string; productCategory?: string | null; quantity: number; unitPrice?: number; totalPrice: number; currency: string; incoterms: string | null; deliveryAddress?: string | null; originCountry?: string | null; estimatedDelivery?: string | null; status: string; createdAt: string; companyName?: string; }
 interface ShippingInfo { transportMode: string | null; carrier: string | null; forwarder: string | null; containerNumber: string | null; sealNumber: string | null; vesselName: string | null; bookingNumber: string | null; blNumber: string | null; loadingCountry: string | null; destinationCountry: string | null; loadingPort: string | null; destinationPort: string | null; etd: string | null; eta: string | null; actualDeparture: string | null; actualArrival: string | null; }
+
+// M3: Ödemeler & Finans
+interface PaymentEntry { id: string; installmentNo: number | null; amount: number; currency: string; kind: string; kindLabel: string; dueDate: string | null; status: string; statusLabel: string; declaredBy: string | null; declaredAt: string | null; declaredReference: string | null; declaredAmount: number | null; verifiedBy: string | null; verifiedAt: string | null; rejectReason: string | null; paidAt: string | null; note: string | null; createdAt: string; }
+interface PaymentsSummary { total: number; paid: number; pending: number; balance: number; currency: string; }
+interface InvoiceEntry { id: string; invoiceNumber: string; amount: number; currency: string; kind: string; kindLabel: string; dueDate: string | null; status: string; statusLabel: string; note: string | null; createdBy: string | null; createdAt: string; }
+const PAYMENT_KIND_OPTIONS: [string, string][] = [['advance', 'Ön Ödeme'], ['interim', 'Ara Ödeme'], ['final', 'Son Ödeme']];
+const PAYMENT_STATUS_TONES: Record<string, string> = {
+  planned: 'bg-slate-100 text-slate-700 border-slate-300', awaited: 'bg-blue-50 text-blue-700 border-blue-200',
+  declared: 'bg-amber-50 text-amber-800 border-amber-300', in_verification: 'bg-indigo-50 text-indigo-700 border-indigo-200',
+  confirmed: 'bg-emerald-50 text-emerald-700 border-emerald-200', rejected: 'bg-red-50 text-red-700 border-red-200',
+  completed: 'bg-green-100 text-green-800 border-green-300', overdue: 'bg-red-100 text-red-800 border-red-300',
+  cancelled: 'bg-slate-200 text-slate-600 border-slate-300',
+};
+
+function fmtMoney(n: number, currency: string): string {
+  return `${Number(n).toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${currency}`;
+}
 interface TimelineEvent { id: string; status: string; note: string | null; createdBy: string | null; createdAt: string; }
 interface OperationEntry { id: string; stage: string; status: string; plannedDate: string | null; actualDate: string | null; carrier: string | null; trackingNumber: string | null; location: string | null; note: string | null; createdBy: string | null; createdAt: string; }
 interface DocVersion { id: string; versionNo: number; fileName: string | null; mimeType: string | null; sizeBytes: number | null; sizeLabel: string | null; hasFile: boolean; hasText: boolean; note: string | null; createdBy: string | null; createdAt: string; }
@@ -960,8 +977,11 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
   const [detail, setDetail] = useState<{ order: Order; shipping: ShippingInfo; timeline: TimelineEvent[] } | null>(null);
   const [operations, setOperations] = useState<OperationEntry[] | null>(null);
   const [documents, setDocuments] = useState<DocumentEntry[] | null>(null);
+  const [payments, setPayments] = useState<PaymentEntry[]>([]);
+  const [paymentsSummary, setPaymentsSummary] = useState<PaymentsSummary | null>(null);
+  const [invoices, setInvoices] = useState<InvoiceEntry[]>([]);
   const [busy, setBusy] = useState(false);
-  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents' | 'finance'>('overview');
 
   /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
   const [list, setList] = useState<Order[] | null>(null);
@@ -996,14 +1016,19 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
     setDocuments(null);
     setDetailTab('overview');
     try {
-      const [r, ops, docs] = await Promise.all([
+      const [r, ops, docs, pays, invs] = await Promise.all([
         apiRequest(`/api/portal/orders/${id}`),
         apiRequest(`/api/portal/orders/${id}/operations`).catch(() => ({ operations: [] as OperationEntry[] })),
         apiRequest(`/api/portal/orders/${id}/documents`).catch(() => ({ documents: [] as DocumentEntry[] })),
+        apiRequest(`/api/portal/orders/${id}/payments`).catch(() => ({ payments: [] as PaymentEntry[], summary: null as PaymentsSummary | null })),
+        apiRequest(`/api/portal/orders/${id}/invoices`).catch(() => ({ invoices: [] as InvoiceEntry[] })),
       ]);
       setDetail(r);
       setOperations(ops.operations || []);
       setDocuments(docs.documents || []);
+      setPayments(pays.payments || []);
+      setPaymentsSummary(pays.summary || null);
+      setInvoices(invs.invoices || []);
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Detay açılamadı.');
     } finally { setBusy(false); }
@@ -1139,6 +1164,96 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
     } finally { setDocBusy(false); }
   };
 
+  // ── M3: Ödemeler & Finans ──
+  const [payDeclareId, setPayDeclareId] = useState<string | null>(null);
+  const [payDeclareForm, setPayDeclareForm] = useState({ amount: '', reference: '', note: '' });
+  const [payPlanForm, setPayPlanForm] = useState({ kind: 'advance', amount: '', dueDate: '', note: '' });
+  const [invoiceForm, setInvoiceForm] = useState({ invoiceNumber: '', amount: '', kind: 'final', dueDate: '', note: '' });
+  const [finBusy, setFinBusy] = useState(false);
+
+  const refreshFinance = async () => {
+    if (!detail) return;
+    const [pays, invs] = await Promise.all([
+      apiRequest(`/api/portal/orders/${detail.order.id}/payments`),
+      apiRequest(`/api/portal/orders/${detail.order.id}/invoices`).catch(() => ({ invoices: [] as InvoiceEntry[] })),
+    ]);
+    setPayments(pays.payments || []);
+    setPaymentsSummary(pays.summary || null);
+    setInvoices(invs.invoices || []);
+  };
+
+  // Alıcı ödeme bildirimi (bildirim ≠ onay — EXIMERA doğrulayacak)
+  const declarePayment = async (paymentId: string) => {
+    if (!detail) return;
+    setFinBusy(true);
+    try {
+      await apiRequest(`/api/portal/payments/${paymentId}`, { method: 'PATCH', body: JSON.stringify({ action: 'declare', amount: payDeclareForm.amount || undefined, reference: payDeclareForm.reference, note: payDeclareForm.note }) });
+      flash('Ödeme bildiriminiz alındı — EXIMERA doğrulaması sonrası onaylanır.');
+      setPayDeclareId(null);
+      setPayDeclareForm({ amount: '', reference: '', note: '' });
+      await refreshFinance();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Ödeme bildirilemedi.');
+    } finally { setFinBusy(false); }
+  };
+
+  // EXIMERA iç birimi: ödeme durumu makinesi aksiyonları
+  const paymentAction = async (paymentId: string, action: string, reason?: string) => {
+    if (!detail) return;
+    setFinBusy(true);
+    try {
+      await apiRequest(`/api/portal/payments/${paymentId}`, { method: 'PATCH', body: JSON.stringify({ action, reason }) });
+      flash('Ödeme kaydı güncellendi.');
+      await refreshFinance();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Ödeme güncellenemedi.');
+    } finally { setFinBusy(false); }
+  };
+
+  // EXIMERA iç birimi: taksit/ödeme satırı ekle
+  const createPaymentPlan = async () => {
+    if (!detail) return;
+    if (!payPlanForm.amount || Number(payPlanForm.amount) <= 0) { flash('Geçerli bir tutar girin.'); return; }
+    setFinBusy(true);
+    try {
+      await apiRequest(`/api/portal/orders/${detail.order.id}/payments`, { method: 'POST', body: JSON.stringify({ items: [{ kind: payPlanForm.kind, amount: payPlanForm.amount, dueDate: payPlanForm.dueDate, note: payPlanForm.note }] }) });
+      flash('Ödeme kalemi eklendi.');
+      setPayPlanForm({ kind: 'advance', amount: '', dueDate: '', note: '' });
+      await refreshFinance();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Ödeme kalemi eklenemedi.');
+    } finally { setFinBusy(false); }
+  };
+
+  // EXIMERA iç birimi: fatura kes
+  const createInvoice = async () => {
+    if (!detail) return;
+    if (!invoiceForm.invoiceNumber.trim()) { flash('Fatura numarası girin.'); return; }
+    if (!invoiceForm.amount || Number(invoiceForm.amount) <= 0) { flash('Geçerli bir tutar girin.'); return; }
+    setFinBusy(true);
+    try {
+      await apiRequest(`/api/portal/orders/${detail.order.id}/invoices`, { method: 'POST', body: JSON.stringify(invoiceForm) });
+      flash(`Fatura kesildi: ${invoiceForm.invoiceNumber}`);
+      setInvoiceForm({ invoiceNumber: '', amount: '', kind: 'final', dueDate: '', note: '' });
+      await refreshFinance();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Fatura oluşturulamadı.');
+    } finally { setFinBusy(false); }
+  };
+
+  // EXIMERA iç birimi: fatura durum güncelle
+  const setInvoiceStatus = async (invoiceId: string, status: string) => {
+    if (!detail) return;
+    setFinBusy(true);
+    try {
+      await apiRequest(`/api/portal/invoices/${invoiceId}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      flash('Fatura güncellendi.');
+      await refreshFinance();
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Fatura güncellenemedi.');
+    } finally { setFinBusy(false); }
+  };
+
   if (selectedId) {
     return (
       <div className="space-y-5">
@@ -1150,7 +1265,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
         {detail && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
-              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler']] as const).map(([k, label]) => (
+              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler'],['finance','Ödemeler']] as const).map(([k, label]) => (
                 <button key={k} onClick={() => setDetailTab(k)} className={cn('px-4 py-2 rounded-lg text-sm font-bold transition-colors', detailTab === k ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
                   {label}
                 </button>
@@ -1412,6 +1527,163 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
                     </button>
                   </div>
                 </div>
+            )}
+            </>
+            )}
+            {detailTab === 'finance' && (
+            <>
+            {paymentsSummary && (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {([['Toplam Tutar', paymentsSummary.total], ['Ödenen', paymentsSummary.paid], ['Doğrulama Bekleyen', paymentsSummary.pending], ['Bakiye', paymentsSummary.balance]] as [string, number][]).map(([label, val]) => (
+                  <div key={label} className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-xs text-slate-500 font-bold uppercase tracking-wider">{label}</p>
+                    <p className={cn('text-lg font-extrabold mt-1', label === 'Bakiye' && val > 0 ? 'text-amber-600' : 'text-slate-900')}>{fmtMoney(val, paymentsSummary.currency)}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Ödeme Planı &amp; Takip</h2>
+              {payments.length === 0 ? (
+                <p className="text-sm text-slate-400">Bu sipariş için ödeme kaydı oluşturulmadı.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {payments.map(p => (
+                    <li key={p.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50">
+                      <div className="flex items-start gap-3 flex-wrap">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-slate-900">{p.installmentNo ? `${p.installmentNo}. Taksit` : 'Ödeme'}</span>
+                            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{p.kindLabel}</span>
+                            <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', PAYMENT_STATUS_TONES[p.status] || 'bg-slate-100 text-slate-700 border-slate-300')}>{p.statusLabel}</span>
+                            <span className="text-sm font-extrabold text-slate-900">{fmtMoney(p.amount, p.currency)}</span>
+                          </div>
+                          <p className="text-xs text-slate-500 mt-1">
+                            {p.dueDate ? `Vade: ${formatDate(p.dueDate)} · ` : ''}
+                            {p.paidAt ? `Tamamlandı: ${formatDate(p.paidAt)}` : ''}
+                            {p.note ? `Not: ${p.note}` : ''}
+                          </p>
+                          {p.declaredBy && (
+                            <p className="text-xs text-slate-600 mt-1">
+                              Bildirim: {p.declaredBy} · {p.declaredAmount != null ? fmtMoney(p.declaredAmount, p.currency) : ''}{p.declaredReference ? ` · Ref: ${p.declaredReference}` : ''}
+                              {p.declaredAt ? ` · ${formatDate(p.declaredAt)}` : ''}
+                            </p>
+                          )}
+                          {p.verifiedBy && <p className="text-xs text-emerald-700 mt-0.5">Doğrulayan: {p.verifiedBy} · {formatDate(p.verifiedAt || '')}</p>}
+                          {p.rejectReason && <p className="text-xs text-red-700 mt-0.5">Red gerekçesi: {p.rejectReason}</p>}
+                        </div>
+                        {!isAdmin && ['planned', 'awaited', 'overdue', 'rejected'].includes(p.status) && (
+                          <button onClick={() => { setPayDeclareId(payDeclareId === p.id ? null : p.id); setPayDeclareForm({ amount: String(p.amount), reference: '', note: '' }); }} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white">
+                            Ödemeyi Bildir
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {p.status === 'planned' && <button onClick={() => { void paymentAction(p.id, 'activate'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50">Beklemeye Al</button>}
+                            {['awaited', 'declared'].includes(p.status) && <button onClick={() => { void paymentAction(p.id, 'start_verification'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-indigo-300 text-indigo-700 bg-white hover:bg-indigo-50 disabled:opacity-50">Doğrulamayı Başlat</button>}
+                            {['awaited', 'declared', 'in_verification'].includes(p.status) && <button onClick={() => { void paymentAction(p.id, 'confirm'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-50">Onayla</button>}
+                            {['declared', 'in_verification'].includes(p.status) && <button onClick={() => { const reason = window.prompt('Red gerekçesi:'); if (reason !== null) void paymentAction(p.id, 'reject', reason); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-red-300 text-red-700 bg-white hover:bg-red-50 disabled:opacity-50">Reddet</button>}
+                            {p.status === 'confirmed' && <button onClick={() => { void paymentAction(p.id, 'complete'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white disabled:opacity-50">Tamamlandı İşaretle</button>}
+                            {['planned', 'awaited', 'rejected', 'overdue'].includes(p.status) && <button onClick={() => { void paymentAction(p.id, 'cancel'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 bg-white hover:bg-slate-100 disabled:opacity-50">İptal</button>}
+                          </div>
+                        )}
+                      </div>
+                      {payDeclareId === p.id && !isAdmin && (
+                        <div className="mt-3 p-3 rounded-lg border border-blue-200 bg-blue-50/60">
+                          <p className="text-xs font-bold text-blue-800 mb-2">Ödeme Bildirimi — EXIMERA doğruladıktan sonra onaylanır</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <label className="block"><span className="block text-xs text-slate-500 mb-1">Ödenen Tutar</span>
+                              <input value={payDeclareForm.amount} onChange={e => setPayDeclareForm({ ...payDeclareForm, amount: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                            </label>
+                            <label className="block"><span className="block text-xs text-slate-500 mb-1">Havale/EFT Referansı</span>
+                              <input value={payDeclareForm.reference} onChange={e => setPayDeclareForm({ ...payDeclareForm, reference: e.target.value })} placeholder="İşlem no / açıklama" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                            </label>
+                            <label className="block"><span className="block text-xs text-slate-500 mb-1">Not (isteğe bağlı)</span>
+                              <input value={payDeclareForm.note} onChange={e => setPayDeclareForm({ ...payDeclareForm, note: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                            </label>
+                          </div>
+                          <div className="mt-2 flex justify-end gap-2">
+                            <button onClick={() => setPayDeclareId(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold">İptal</button>
+                            <button onClick={() => { void declarePayment(p.id); }} disabled={finBusy || !payDeclareForm.reference.trim()} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-60">Bildirimi Gönder</button>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {!isAdmin && payments.length > 0 && (
+                <p className="text-xs text-slate-400 mt-3">Ödeme bildirimi EXIMERA tarafından doğrulanır; bildirim tek başına ödeme onayı sayılmaz.</p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Faturalar</h2>
+              {invoices.length === 0 ? (
+                <p className="text-sm text-slate-400">Bu sipariş için fatura kaydı yok.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {invoices.map(inv => (
+                    <li key={inv.id} className="flex items-center gap-3 flex-wrap px-3 py-2 rounded-lg border border-slate-200 bg-slate-50">
+                      <span className="text-sm font-bold text-slate-900">{inv.invoiceNumber}</span>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-200 text-slate-700">{inv.kindLabel}</span>
+                      <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', inv.status === 'paid' ? 'bg-green-100 text-green-800 border-green-300' : inv.status === 'cancelled' ? 'bg-slate-200 text-slate-600 border-slate-300' : 'bg-blue-50 text-blue-700 border-blue-200')}>{inv.statusLabel}</span>
+                      <span className="text-sm font-extrabold text-slate-900">{fmtMoney(inv.amount, inv.currency)}</span>
+                      {inv.dueDate && <span className="text-xs text-slate-500">Vade: {formatDate(inv.dueDate)}</span>}
+                      <span className="text-xs text-slate-400 ml-auto">{inv.createdBy || ''} · {formatDate(inv.createdAt)}</span>
+                      {isAdmin && inv.status === 'issued' && (
+                        <span className="flex gap-2">
+                          <button onClick={() => { void setInvoiceStatus(inv.id, 'paid'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-green-600 hover:bg-green-500 text-white disabled:opacity-50">Ödendi</button>
+                          <button onClick={() => { void setInvoiceStatus(inv.id, 'cancelled'); }} disabled={finBusy} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 bg-white hover:bg-slate-100 disabled:opacity-50">İptal</button>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+            {isAdmin && (
+              <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5 lg:p-6">
+                <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Finans Kaydı Ekle (EXIMERA)</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Ödeme Türü</span>
+                    <select value={payPlanForm.kind} onChange={e => setPayPlanForm({ ...payPlanForm, kind: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                      {PAYMENT_KIND_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Tutar</span>
+                    <input type="number" min="0" step="0.01" value={payPlanForm.amount} onChange={e => setPayPlanForm({ ...payPlanForm, amount: e.target.value })} placeholder="Örn: 5000" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Vade</span>
+                    <input type="date" value={payPlanForm.dueDate} onChange={e => setPayPlanForm({ ...payPlanForm, dueDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Not (isteğe bağlı)</span>
+                    <input value={payPlanForm.note} onChange={e => setPayPlanForm({ ...payPlanForm, note: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <button onClick={createPaymentPlan} disabled={finBusy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">Ödeme Kalemi Ekle</button>
+                </div>
+                <hr className="my-4 border-slate-200" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Fatura No</span>
+                    <input value={invoiceForm.invoiceNumber} onChange={e => setInvoiceForm({ ...invoiceForm, invoiceNumber: e.target.value })} placeholder="Örn: INV-2026-001" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Tutar</span>
+                    <input type="number" min="0" step="0.01" value={invoiceForm.amount} onChange={e => setInvoiceForm({ ...invoiceForm, amount: e.target.value })} placeholder="Örn: 10000" className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Fatura Türü</span>
+                    <select value={invoiceForm.kind} onChange={e => setInvoiceForm({ ...invoiceForm, kind: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+                      {PAYMENT_KIND_OPTIONS.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block"><span className="block text-xs text-slate-500 mb-1">Vade</span>
+                    <input type="date" value={invoiceForm.dueDate} onChange={e => setInvoiceForm({ ...invoiceForm, dueDate: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+                  </label>
+                </div>
+                <div className="mt-2 flex justify-end">
+                  <button onClick={createInvoice} disabled={finBusy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">Fatura Kes</button>
+                </div>
+              </div>
             )}
             </>
             )}

@@ -108,6 +108,14 @@ export class SQLiteStore {
       INSERT OR IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT lower(hex(randomblob(16))),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents;
       INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(5,datetime('now'));
     `);
+    // M3: Ödemeler & Finans — invoices + payments (master prompt 5.3F)
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS invoices(id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), company_id TEXT NOT NULL REFERENCES companies(id), invoice_number TEXT NOT NULL, amount REAL NOT NULL, currency TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'final', due_date TEXT, status TEXT NOT NULL DEFAULT 'issued', note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS inv_order ON invoices(order_id,created_at);
+      CREATE TABLE IF NOT EXISTS payments(id TEXT PRIMARY KEY, order_id TEXT NOT NULL REFERENCES orders(id), company_id TEXT NOT NULL REFERENCES companies(id), invoice_id TEXT, installment_no INTEGER, amount REAL NOT NULL, currency TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'advance', due_date TEXT, status TEXT NOT NULL DEFAULT 'planned', declared_by TEXT, declared_at TEXT, declared_reference TEXT, declared_amount REAL, verified_by TEXT, verified_at TEXT, reject_reason TEXT, paid_at TEXT, note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+      CREATE INDEX IF NOT EXISTS pay_order ON payments(order_id,created_at);
+      INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(6,datetime('now'));
+    `);
   }
   private ensureColumn(table: string, column: string, ddl: string) {
     const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];

@@ -363,6 +363,57 @@ export class MySQLStore {
     await this.pool.query(`INSERT IGNORE INTO documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM order_documents`);
     await this.pool.query(`INSERT IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT LOWER(REPLACE(UUID(),'-','')),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (5, NOW())`);
+    // M3: Ödemeler & Finans — invoices + payments (master prompt 5.3F)
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS invoices (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        invoice_number VARCHAR(100) NOT NULL,
+        amount DOUBLE NOT NULL,
+        currency VARCHAR(10) NOT NULL,
+        kind VARCHAR(20) NOT NULL DEFAULT 'final',
+        due_date VARCHAR(30) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'issued',
+        note VARCHAR(500) NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_inv_order (order_id, created_at),
+        CONSTRAINT fk_inv_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+        CONSTRAINT fk_inv_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS payments (
+        id VARCHAR(64) PRIMARY KEY,
+        order_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        invoice_id VARCHAR(64) NULL,
+        installment_no INT NULL,
+        amount DOUBLE NOT NULL,
+        currency VARCHAR(10) NOT NULL,
+        kind VARCHAR(20) NOT NULL DEFAULT 'advance',
+        due_date VARCHAR(30) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'planned',
+        declared_by VARCHAR(64) NULL,
+        declared_at VARCHAR(30) NULL,
+        declared_reference VARCHAR(200) NULL,
+        declared_amount DOUBLE NULL,
+        verified_by VARCHAR(64) NULL,
+        verified_at VARCHAR(30) NULL,
+        reject_reason VARCHAR(500) NULL,
+        paid_at VARCHAR(30) NULL,
+        note VARCHAR(500) NULL,
+        created_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_pay_order (order_id, created_at),
+        CONSTRAINT fk_pay_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE,
+        CONSTRAINT fk_pay_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (6, NOW())`);
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

@@ -163,18 +163,29 @@ export function BuyerPortal() {
 
   const flash = (msg: string) => setToast(msg);
 
-  const loadPortal = async () => {
+  const loadPortal = async (): Promise<{ ok: boolean; error?: string }> => {
     try {
       const data = await apiRequest('/api/portal/me');
       setMe(data);
       setAuthed(true);
       await Promise.all([loadUsers(), loadRequests(), loadOrders(), loadNotifications()]);
-      return true;
-    } catch {
+      return { ok: true };
+    } catch (err) {
       setAuthed(false);
-      return false;
+      return { ok: false, error: err instanceof Error ? err.message : 'Bilinmeyen hata' };
     }
   };
+  // Oturum kurulamadığında anlamlı ipucu: 401 çoğunlukla çerezin kaydedilemediğini/geri gönderilmediğini gösterir
+  // (cross-site iframe'de üçüncü taraf çerez engelleme gibi). Tek retry: sunucu restart'ına denk gelen istek kurtarılır.
+  const loadPortalWithRetry = async (): Promise<{ ok: boolean; error?: string }> => {
+    const first = await loadPortal();
+    if (first.ok) return first;
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return loadPortal();
+  };
+  const portalLoadHint = (err?: string) => err && err.includes('401')
+    ? 'Oturum çerezi kaydedilemedi/geri gönderilmedi (HTTP 401). Tarayıcı bu görünümde çerezleri engelliyor olabilir — sayfayı yeni sekmede açıp tekrar deneyin.'
+    : 'Portal oturumu kurulamadı: ' + (err || 'bilinmeyen hata');
   const hasSessionCookie = async () => {
     // HttpOnly cookie JS'ten görünmez; server-side probe ile oturum geçerliliği soruluyor.
     try {
@@ -237,9 +248,9 @@ export function BuyerPortal() {
       return;
     }
     try {
-      const ok = await loadPortal();
-      if (!ok) {
-        setLoginError('Giriş yapıldı ancak oturum kurulamadı. Sayfayı yeniden yükleyip tekrar deneyin.');
+      const result = await loadPortalWithRetry();
+      if (!result.ok) {
+        setLoginError(portalLoadHint(result.error));
         setAuthed(false);
       }
     } catch (err) {
@@ -321,8 +332,8 @@ export function BuyerPortal() {
               setLoginBusy(true);
               try {
                 await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: 'demo' }) });
-                const ok = await loadPortal();
-                if (!ok) { setLoginError('Demo girişi yapıldı ancak oturum kurulamadı. Sayfayı yenileyip tekrar deneyin.'); setLoginBusy(false); }
+                const result = await loadPortalWithRetry();
+                if (!result.ok) { setLoginError('Demo girişi başarılı ancak ' + portalLoadHint(result.error)); setLoginBusy(false); }
               } catch (err) {
                 setLoginError(err instanceof Error ? err.message : 'Demo girişi başarısız.');
                 setLoginBusy(false);

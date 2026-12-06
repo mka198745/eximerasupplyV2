@@ -18,6 +18,17 @@ export function writeGuard(req: Request,res: Response,next: NextFunction) {
   if (req.headers['x-wxm-request'] !== '1') { res.status(403).json({error:'İstek doğrulanamadı.'}); return; }
   next();
 }
+// Oturum çerezi seçenekleri: HTTPS altında (proxy X-Forwarded-Proto iletiyorsa)
+// SameSite=None + Secure — cross-site iframe önizlemelerinde ve standart HTTPS'te çalışır.
+// Düz HTTP'de (yerel geliştirme) Lax kalır.
+export function sessionCookie(req: Request) {
+  const origin = req.headers.origin;
+  const https = req.secure
+    || req.headers['x-forwarded-proto'] === 'https'
+    || req.headers['x-forwarded-ssl'] === 'on'
+    || (typeof origin === 'string' && origin.startsWith('https://'));
+  return { httpOnly: true, sameSite: (https ? 'none' : 'lax') as 'none' | 'lax', secure: https, maxAge: 86400000, path: '/' };
+}
 const attempts = new Map<string,{count:number;at:number}>();
 function rateLimit(req: Request,res: Response,next: NextFunction) {
   const key = req.ip || 'unknown'; const now = Date.now();
@@ -59,13 +70,13 @@ async function login(req:Request,res:Response,credentials:unknown) {
     if(!user||user.role==='admin'||!user.active||!user.company_id) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
     const token=db.createSession(user.id,86400000);
     if(!token) {res.status(500).json({error:'Oturum oluşturulamadı.'});return;}
-    res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+    res.cookie('wxm_session',token,sessionCookie(req));
     res.json({ok:true});
     return;
   }
   const token = db.login(username,password);
   if(!token) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
-  res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+  res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true});
 }
 storageRouter.post('/login',writeGuard,rateLimit,async (req,res)=>{ await login(req,res,req.body); });
@@ -89,7 +100,7 @@ storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
   const user=await db.db.prepare("SELECT id,username,role FROM users WHERE role='admin' ORDER BY created_at LIMIT 1").get() as {id:string;username:string;role:string};
   const token=db.createSession(user.id,86400000);
   if(!token){res.status(500).json({error:'Şifresiz oturum oluşturulamadı.'});return;}
-  res.cookie('wxm_session',token,{httpOnly:true,sameSite:'lax',secure:req.secure,maxAge:86400000,path:'/'});
+  res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true,user:{id:user.id,username:user.username,role:user.role}});
 });
 storageRouter.post('/logout',writeGuard,async (req,res) => {getStore().logout(cookie(req,'wxm_session'));res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});

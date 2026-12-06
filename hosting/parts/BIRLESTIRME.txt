@@ -1,10 +1,22 @@
-Bu klasördeki parçalar prebuilt zip'in 80MB bölünmüş halidir (GitHub 100MB blob limiti).
+Bu klasördeki parçalar PREBUILT ZIP v2'nin 80MB bölünmüş halidir
+(GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-Birleştirme:
-  cat eximera.part-00 eximera.part-01 > eximerasupply-prebuilt.zip
+İçerik: R1–R6 + M1–M7 (sevkiyat, belge merkezi v2, ödemeler & finans,
+ticket, dashboard v2 + kalite, 6 AI asistanı, raporlar + Excel/CSV).
+
+Birleştirme (3 parça):
+  cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  2e764de38a391b76e125ac772e6b1604c0d9997baa74947cdbdf5d587826bd30
+  b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
 
-Ardından: unzip -q eximerasupply-prebuilt.zip  (zip kökü = uygulama kökü)
-Kurulum: docs/DEPLOY-GUZELHOSTIN.md
+Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
+Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)
+
+ÖNEMLİ — host'ta ASLA yapma:
+  * "Run NPM Install" TIKLAMA (node_modules zip içinde hazır)
+  * npm install / npm run build ÇALIŞTIRMA
+  * Startup file: scripts/start-standalone.mjs (değişmedi)
+
+Canlıda ilk açılışta veritabanı göçleri otomatik çalışır (schema v1→v9);
+data/uploads/ dizini ilk belge yüklemesinde otomatik oluşur.

@@ -2,7 +2,7 @@
 
 > Bu rehber, başka bir projede başarıyla uygulanmış "hazır paket dağıtımı" modelinin
 > bu sisteme uyarlanmış halidir. Kurulum paketini üreten script:
-> `scripts/make-prebuilt-zip.mjs` → **`eximerasupply-prebuilt.zip`** (~160 MB)
+> `scripts/make-prebuilt-zip.mjs` → **`eximerasupply-prebuilt.zip`** (~170 MB)
 
 ---
 
@@ -21,6 +21,40 @@
 > ⚠️ **Node selector şartı:** `node:sqlite` bayraksız kullanım **Node ≥ 22.13** gerektirir.
 > Panelden **Node 24.x** seçin (22.13+ da çalışır; 20.x/21.x ÇALIŞMAZ).
 > `package.json` → `"engines": { "node": ">=22.13.0" }`
+
+---
+
+## 0b. Bu dağıtım: prebuilt zip v2 (R1–R6 + M1–M7)
+
+Zip v2, 2026-12-06 itibarıyla PR #1'deki tüm revizyonları içerir:
+
+| Paket | İçerik |
+|---|---|
+| M1 | Siparişe 17 sevkiyat alanı (konteyner/liman/ETD/ETA…), EXIMERA sevkiyat düzenleme, ETA/hareket/varış bildirimleri |
+| M2 | Belge Merkezi v2: 19 ticari kategori, **gerçek dosya yükleme/indirme** (10 MB, MIME+magic byte, rastgele disk adı), sürüm geçmişi, taslak |
+| M3 | Ödemeler & Finans: fatura + taksit planı, 9 durumlu ödeme makinesi, alıcı ödeme bildirimi → EXIMERA doğrulama, bakiye takibi |
+| M4 | Destek talepleri (ticket): 7 durumlu akış, alıcı–iç birim mesajlaşması |
+| M5 | Dashboard v2 (10 KPI + Recharts grafikler), siparişte ürün/lot/kalite alanları |
+| M6 | 6 Portal AI Asistanı + ortak motor (LLM'siz, "uydurma yok"), konuşma kayıtları |
+| M7 | Raporlar: aylık/ürün/ülke bazlı hacim, teslimat performansı; **Excel (.xlsx) / CSV / Yazdır-PDF** |
+
+**Dağıtım dosyaları:** `hosting/parts/` (80 MB × 3 parça — GitHub 100 MB blob limiti).
+Birleştirme + sha256: `hosting/parts/BIRLESTIRME.txt`
+
+```bash
+cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
+# sha256 doğrula:
+# b90405ba469597d2d794d80c0e16dcfa1b021263a51bdf7239af2d2065b3b08f
+```
+
+**v2'ye özel notlar:**
+- İlk açılışta veritabanı göçleri otomatik çalışır: schema v5–v9 (documents, document_versions,
+  invoices, payments, support_tickets, ticket_messages, ai_* tabloları) + eski `order_documents`
+  kayıtları otomatik `documents`'a taşınır — veri kaybı yok.
+- İsteğe bağlı env: `UPLOAD_DIR` (belge dosyalarının yazılacağı dizin; varsayılan
+  `<app>/data/uploads` — ilk belge yüklemesinde otomatik oluşur, backup'a dahil edilmeli).
+- Belge yükleme sınırı: dosya başına en fazla **10 MB** (PDF, görsel, Office, ZIP, metin).
+- Boot testi (sandbox'ta zip'ten açılış): health + admin + login + `export.xlsx` ✓ (exceljs/multer paket içinde doğrulandı).
 
 ---
 

@@ -2,7 +2,9 @@
   EXIMERA Supply Chain — Hosting Kurulum Rehberi
 ═══════════════════════════════════════════════════════════════
 
-BU PAKET ÖN-DERLENDİR. "Run NPM Install" DÜĞMESINE BASMAYIN.
+BU PAKET ÖN-DERLENDİR (v2: R1–R6 + M1–M7 — sevkiyat, belge merkezi v2,
+ödeme & finans, ticket, dashboard v2, 6 AI asistanı, raporlar).
+"Run NPM Install" DÜĞMESİNE BASMAYIN.
 
 ────────────────────────────────────────────────────────────────
   1. PAKETİ YÜKLEYIN

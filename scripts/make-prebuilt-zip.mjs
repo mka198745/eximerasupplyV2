@@ -84,11 +84,14 @@ for (const junk of [
 // 3) güvenlik doğrulamaları — pakete sızması yasak dosyalar
 const forbidden = [];
 function scan(dir, rel = "") {
+  // node_modules içindeki 'tmp' vb. paket dizinleri meşrudur — dizin adı kuralı yalnız app kökünde uygulanır;
+  // .env* / sqlite-wal|shm kalıpları her yerde taranmaya devam eder.
+  const inNodeModules = rel === "node_modules" || rel.startsWith("node_modules/");
   for (const entry of readdirSync(dir)) {
     const abs = path.join(dir, entry);
     const r = rel ? `${rel}/${entry}` : entry;
     if (statSync(abs).isDirectory()) {
-      if ([".git", "tmp", "backups"].includes(entry)) { forbidden.push(r + "/"); continue; }
+      if (!inNodeModules && [".git", "tmp", "backups"].includes(entry)) { forbidden.push(r + "/"); continue; }
       scan(abs, r);
     } else if (entry.startsWith(".env") && entry !== ".env.example") {
       forbidden.push(r);

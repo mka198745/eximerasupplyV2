@@ -166,7 +166,8 @@ mkdir -p tmp && touch tmp/restart.txt
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| v9 (güncel) | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + hero düzenlemeleri + demo kaldırma | `652fa2a9ce65` |
+| **v10 (güncel)** | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `4ea94555cf93` |
+| v9 | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + demo kaldırma | `652fa2a9ce65` |
 | v8 | + hero: emblem küçültme, SUPPLY CHAIN okunurluğu | `91c08efc1bb2` |
 | v7 | + M9 modüler veri katmanı (ANA/WXM/PORTAL) | `b59092e96fcb` |
 | v6 | + başlık-token auth (Bearer + X-Auth-Token) + CHIPS | `2af0360e278a` |

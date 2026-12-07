@@ -2,11 +2,11 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { randomUUID, createHash } from 'node:crypto';
 import { temporaryAccessConfig } from './temporaryAccess';
 import { passwordlessAdminConfig } from './passwordlessAccess';
-import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getStore, getStoreAsync } from './database';
+import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore } from './database';
 
 export const storageRouter = Router();
 export function cookie(req: Request, name: string): string { return (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1) || ''; }
-export async function adminSession(req: Request) { const store = await getStoreAsync(); return store.session(requestToken(req) || cookie(req,'wxm_session')); }
+export async function adminSession(req: Request) { return getMainStore().session(requestToken(req) || cookie(req,'wxm_session')); }
 export function requireAdmin(req: Request,res: Response,next: NextFunction) {
   void (async () => {
     const session = await adminSession(req);
@@ -65,7 +65,7 @@ function visitorScope(req: Request,res: Response) {
 }
 storageRouter.use((_req,res,next) => { res.setHeader('Cache-Control','no-store'); next(); });
 storageRouter.get('/bootstrap',async (req,res) => {
-  const db = await getStoreAsync(); const admin = await adminSession(req); const scope = visitorScope(req,res);
+  const db = getWxmStore(); const admin = await adminSession(req); const scope = visitorScope(req,res);
   const allRows = await db.rows();
   const rows = allRows.filter(r => (admin ? ADMIN_KEYS : PUBLIC_KEYS).has(r.key)).map(r => {
     if (!admin && r.key === 'wxm_blog_posts') return {...r,value:JSON.stringify(JSON.parse(r.value).filter((p:any) => p.status==='published'))};
@@ -78,7 +78,7 @@ storageRouter.get('/bootstrap',async (req,res) => {
 async function login(req:Request,res:Response,credentials:unknown) {
   const {username,password} = (credentials || {}) as {username?:unknown;password?:unknown};
   if(typeof username!=='string'||(password!==undefined&&(typeof password!=='string'||password.length>1024))) {res.status(400).json({error:'Geçersiz giriş.'});return;}
-  const db = getStore();
+  const db = getMainStore();
   if(!await db.db.prepare('SELECT id FROM users LIMIT 1').get()) {res.status(503).json({error:'Yönetici henüz oluşturulmamış. Sunucuda npm run admin:create komutunu çalıştırın.'});return;}
   // Şifresiz portal girişi: parola gönderilmemiş/boşsa yalnızca portal kullanıcı doğrulanır.
   // Yönetici (admin) girişi için parola her zaman zorunludur.
@@ -131,7 +131,7 @@ storageRouter.get('/passwordless-access',(_req,res)=>{
 });
 storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
   if(!passwordlessAdminConfig()){res.status(403).json({error:'Şifresiz giriş kapalı.'});return;}
-  const db=getStore();
+  const db=getMainStore();
   if(!await db.db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){res.status(503).json({error:'Yönetici hesabı henüz oluşturulmamış.'});return;}
   const user=await db.db.prepare("SELECT id,username,role FROM users WHERE role='admin' ORDER BY created_at LIMIT 1").get() as {id:string;username:string;role:string};
   const token=db.createSession(user.id,86400000);
@@ -139,7 +139,7 @@ storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true,user:{id:user.id,username:user.username,role:user.role}});
 });
-storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken(req)||cookie(req,'wxm_session');if(t)getStore().logout(t);res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
+storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken(req)||cookie(req,'wxm_session');if(t)getMainStore().logout(t);res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
 storageRouter.patch('/state',writeGuard,(req,res) => {
   const changes = req.body?.changes;
   if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}
@@ -159,23 +159,29 @@ storageRouter.patch('/state',writeGuard,(req,res) => {
     }
   }
   try {
-    const rows = getStore().batch(changes.map(c => ({...c,scope:PREF_KEYS.has(c.key)?visitor:'global'})));
+    const rows = getWxmStore().batch(changes.map(c => ({...c,scope:PREF_KEYS.has(c.key)?visitor:'global'})));
     res.json({ok:true,rows});
   } catch(error) {
     if(error instanceof ConflictError) {res.status(409).json({error:error.message});return;}
     throw error;
   }
 });
-storageRouter.get('/database',requireAdmin,async (_req,res)=>{ const db = await getStoreAsync(); res.json(await db.health()); });
+storageRouter.get('/database',requireAdmin,async (_req,res)=>{
+  const [main, wxm, portal] = [getMainStore(), getWxmStore(), getPortalStore()];
+  res.json({ main: await main.health(), wxm: await wxm.health(), portal: await portal.health() });
+});
 storageRouter.get('/export',requireAdmin,async (_req,res) => {
-  const db = await getStoreAsync();
-  const rows = await db.rows();
-  const records = await db.db.prepare('SELECT id,collection,owner,payload,created_at FROM records').all();
+  // Vitrin/admin içerik WXM'den; sistem+portal günlükleri ANA ve PORTAL'dan
+  const rows = await getWxmStore().rows();
+  const records = [
+    ...(await getMainStore().db.prepare('SELECT id,collection,owner,payload,created_at FROM records').all() as Record<string, unknown>[]),
+    ...(await getPortalStore().db.prepare('SELECT id,collection,owner,payload,created_at FROM records').all() as Record<string, unknown>[]),
+  ];
   res.setHeader('Content-Disposition','attachment; filename="eximera-state-backup.json"');
-  res.json({version:1,engine:'MySQL',exportedAt:new Date().toISOString(),rows:rows.filter(r=>ADMIN_KEYS.has(r.key)),records});
+  res.json({version:1,engine: process.env.DB_ENGINE === 'mysql' ? 'MySQL' : 'SQLite',exportedAt:new Date().toISOString(),rows:rows.filter(r=>ADMIN_KEYS.has(r.key)),records});
 });
 storageRouter.get('/profile',requireAdmin,async (req,res) => {
-  const admin=await adminSession(req); const profile=await (await getStoreAsync()).getProfile(admin?.id || '');
+  const admin=await adminSession(req); const profile=getMainStore().getProfile(admin?.id || '');
   if(!profile) {res.status(404).json({error:'Hesap bulunamadı.'});return;}
   res.json(profile);
 });
@@ -184,25 +190,26 @@ storageRouter.post('/password',writeGuard,rateLimit,requireAdmin,async (req,res)
   if(typeof body.currentPassword!=='string'||typeof body.newPassword!=='string') {res.status(400).json({error:'Geçersiz parola isteği.'});return;}
   try{
     const admin=await adminSession(req);
-    await (await getStoreAsync()).changePassword(admin!.id,body.currentPassword,body.newPassword,createHash('sha256').update(cookie(req,'wxm_session')).digest('hex'));
+    await getMainStore().changePassword(admin!.id,body.currentPassword,body.newPassword,createHash('sha256').update(cookie(req,'wxm_session')).digest('hex'));
     res.json({ok:true});
   }catch(error){res.status(422).json({error:error instanceof Error?error.message:'Parola değiştirilemedi.'});}
 });
 storageRouter.post('/submissions',writeGuard,rateLimit,async (req,res) => {
   const body=req.body;
   if(!body || typeof body.formId!=='string'||typeof body.formName!=='string'||!body.data||typeof body.data!=='object'||Array.isArray(body.data)||Object.keys(body.data).length>50 || Object.values(body.data).some(v=>typeof v!=='string'||v.length>12000)) {res.status(422).json({error:'Geçersiz başvuru.'});return;}
-  const db=await getStoreAsync(); const forms=await db.json<any[]>('wxm_forms',[]);
+  const db=getWxmStore(); const forms=await db.json<any[]>('wxm_forms',[]);
   if(!forms.some(f=>f.id===body.formId&&f.active!==false)) {res.status(422).json({error:'Başvuru formu aktif değil.'});return;}
   const submission={id:randomUUID(),formId:body.formId,formName:body.formName.slice(0,200),data:body.data,status:'pending',submittedAt:new Date().toISOString()};
   await db.transaction(async()=>{
     await db.put('wxm_submissions',JSON.stringify([submission,...(await db.json<any[]>('wxm_submissions',[]))]));
     db.put('wxm_forms',JSON.stringify(forms.map(f=>f.id===body.formId?{...f,submissionsCount:(f.submissionsCount||0)+1}:f)));
-    db.addRecord('audit',{action:'submission.created',id:submission.id,ip:req.ip});
   });
+  // Sistem günlüğü ANA depoya (records koleksiyonu 'audit')
+  getMainStore().addRecord('audit',{action:'submission.created',id:submission.id,ip:req.ip});
   res.status(201).json({ok:true,id:submission.id});
 });
 storageRouter.post('/blog/:id/:action',writeGuard,rateLimit,async (req,res) => {
-  const id=String(req.params.id); const action=String(req.params.action); const db=await getStoreAsync();
+  const id=String(req.params.id); const action=String(req.params.action); const db=getWxmStore();
   if(!['view','like','comment'].includes(action)) {res.sendStatus(404);return;}
   let found=false;
   await db.transaction(async()=>{

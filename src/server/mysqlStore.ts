@@ -64,7 +64,7 @@ export class MySQLStore {
   /** SQLite DatabaseSync uyumlu async wrapper — router'lar db.db.prepare() kullanabilir */
   db: MySQLDbWrapper;
 
-  constructor(public config: { host: string; port: number; user: string; password: string; database: string }) {
+  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' }) {
     this.pool = createPool({
       host: config.host,
       port: config.port,
@@ -83,23 +83,23 @@ export class MySQLStore {
 
   // ── Tablo oluşturma (MySQL DDL) ────────────────────────────────────
   async init() {
+    // Modüler şema: rol'e göre yalnız ilgili modülün tabloları oluşturulur.
+    // (main=çekirdek, wxm=vitrin+admin içerik, portal=alıcı portalı)
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         version INT PRIMARY KEY,
         applied_at VARCHAR(30) NOT NULL
       )
     `);
-    await this.pool.query(`
-      CREATE TABLE IF NOT EXISTS app_state (
-        scope VARCHAR(50) NOT NULL,
-        key VARCHAR(200) NOT NULL,
-        value LONGTEXT,
-        revision INT NOT NULL DEFAULT 1,
-        updated_at VARCHAR(30) NOT NULL,
-        PRIMARY KEY (scope, key)
-      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
-    `);
-    await this.pool.query(`
+    await this.pool.query('SET FOREIGN_KEY_CHECKS=0');
+    if (this.config.role === 'main') await this.ensureMainSchema();
+    if (this.config.role === 'wxm') await this.ensureWxmSchema();
+    if (this.config.role === 'portal') await this.ensurePortalSchema();
+    await this.pool.query('SET FOREIGN_KEY_CHECKS=1');
+  }
+
+  private async ensureMainSchema() {
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS users (
         id VARCHAR(64) PRIMARY KEY,
         username VARCHAR(100) UNIQUE NOT NULL,
@@ -109,10 +109,11 @@ export class MySQLStore {
         company_id VARCHAR(64) NULL,
         active TINYINT(1) NOT NULL DEFAULT 1
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci,
-      INDEX idx_users_company (company_id),
-      CONSTRAINT fk_users_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE SET NULL
+      INDEX idx_users_company (company_id)
     `);
-    await this.pool.query(`
+    // company_id portal DB'sindeki companies'e mantıksal referanstır (çapraz-DB FK yok)
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS sessions (
         token_hash VARCHAR(64) PRIMARY KEY,
         user_id VARCHAR(64) NOT NULL,
@@ -121,7 +122,53 @@ export class MySQLStore {
         CONSTRAINT fk_sessions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS records (
+        id VARCHAR(64) PRIMARY KEY,
+        collection VARCHAR(100) NOT NULL,
+        owner VARCHAR(100) NOT NULL,
+        payload LONGTEXT NOT NULL,
+        created_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci,
+      INDEX idx_records_col (collection, owner, created_at)
+    `);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (1, NOW())`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (2, NOW())`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (3, NOW())`);
+
+await this.ensureColumn('users', 'company_id', 'company_id VARCHAR(64) NULL');
+
+await this.ensureColumn('users', 'active', 'active TINYINT(1) NOT NULL DEFAULT 1');
+
+await this.ensureColumn('users', 'email', 'email VARCHAR(200) NULL');
+  }
+
+  private async ensureWxmSchema() {
+await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS app_state (
+        scope VARCHAR(50) NOT NULL,
+        key VARCHAR(200) NOT NULL,
+        value LONGTEXT,
+        revision INT NOT NULL DEFAULT 1,
+        updated_at VARCHAR(30) NOT NULL,
+        PRIMARY KEY (scope, key)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  private async ensurePortalSchema() {
+await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INT PRIMARY KEY,
+        applied_at VARCHAR(30) NOT NULL
+      )
+    `);
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS records (
         id VARCHAR(64) PRIMARY KEY,
         collection VARCHAR(100) NOT NULL,
@@ -131,10 +178,8 @@ export class MySQLStore {
         INDEX idx_records_collection (collection, owner, created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (1, NOW())`);
 
-    // FAZ 1: Buyer Portal
-    await this.pool.query(`
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS companies (
         id VARCHAR(64) PRIMARY KEY,
         name VARCHAR(200) NOT NULL,
@@ -147,8 +192,7 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
 
-    // FAZ 2
-    await this.pool.query(`
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS quotation_requests (
         id VARCHAR(64) PRIMARY KEY,
         company_id VARCHAR(64) NOT NULL,
@@ -175,7 +219,8 @@ export class MySQLStore {
         CONSTRAINT fk_req_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS quotations (
         id VARCHAR(64) PRIMARY KEY,
         request_id VARCHAR(64) NOT NULL,
@@ -202,7 +247,8 @@ export class MySQLStore {
         CONSTRAINT fk_quot_request FOREIGN KEY (request_id) REFERENCES quotation_requests(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS orders (
         id VARCHAR(64) PRIMARY KEY,
         quotation_id VARCHAR(64) NOT NULL,
@@ -231,7 +277,8 @@ export class MySQLStore {
         CONSTRAINT fk_ord_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS order_status_history (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -243,10 +290,8 @@ export class MySQLStore {
         CONSTRAINT fk_hist_order FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (2, NOW())`);
 
-    // FAZ 3
-    await this.pool.query(`
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS order_operations (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -269,7 +314,8 @@ export class MySQLStore {
         CONSTRAINT fk_op_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS order_documents (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -288,7 +334,8 @@ export class MySQLStore {
         CONSTRAINT fk_doc_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS portal_notifications (
         id VARCHAR(64) PRIMARY KEY,
         company_id VARCHAR(64) NOT NULL,
@@ -302,37 +349,48 @@ export class MySQLStore {
         CONSTRAINT fk_notif_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (3, NOW())`);
 
-    // users tablosuna company_id ve active kolonları (MySQL'de ALTER TABLE)
-    await this.ensureColumn('users', 'company_id', 'company_id VARCHAR(64) NULL');
-    await this.ensureColumn('users', 'active', 'active TINYINT(1) NOT NULL DEFAULT 1');
-    await this.ensureColumn('users', 'email', 'email VARCHAR(200) NULL');
-    // M1: Sevkiyat & sipariş alanları (master prompt 5.3D)
-    await this.ensureColumn('orders', 'product_category', 'product_category VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'transport_mode', 'transport_mode VARCHAR(20) NULL');
-    await this.ensureColumn('orders', 'carrier', 'carrier VARCHAR(200) NULL');
-    await this.ensureColumn('orders', 'forwarder', 'forwarder VARCHAR(200) NULL');
-    await this.ensureColumn('orders', 'container_number', 'container_number VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'seal_number', 'seal_number VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'vessel_name', 'vessel_name VARCHAR(200) NULL');
-    await this.ensureColumn('orders', 'booking_number', 'booking_number VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'bl_number', 'bl_number VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'loading_country', 'loading_country VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'destination_country', 'destination_country VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'loading_port', 'loading_port VARCHAR(200) NULL');
-    await this.ensureColumn('orders', 'destination_port', 'destination_port VARCHAR(200) NULL');
-    await this.ensureColumn('orders', 'etd', 'etd VARCHAR(50) NULL');
-    await this.ensureColumn('orders', 'eta', 'eta VARCHAR(50) NULL');
-    await this.ensureColumn('orders', 'actual_departure', 'actual_departure VARCHAR(50) NULL');
-    await this.ensureColumn('orders', 'actual_arrival', 'actual_arrival VARCHAR(50) NULL');
-    // M5: Ürün/lot/kalite alanları (master prompt 5.3C)
-    await this.ensureColumn('orders', 'lot_number', 'lot_number VARCHAR(100) NULL');
-    await this.ensureColumn('orders', 'specification', 'specification LONGTEXT NULL');
-    await this.ensureColumn("orders", "quality_status", "quality_status VARCHAR(30) NOT NULL DEFAULT 'pending'");
-    await this.ensureColumn('orders', 'quality_note', 'quality_note VARCHAR(500) NULL');
-    // M2: Belge Merkezi v2 — documents + document_versions (master prompt 5.3E)
-    await this.pool.query(`
+await this.ensureColumn('orders', 'product_category', 'product_category VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'transport_mode', 'transport_mode VARCHAR(20) NULL');
+
+await this.ensureColumn('orders', 'carrier', 'carrier VARCHAR(200) NULL');
+
+await this.ensureColumn('orders', 'forwarder', 'forwarder VARCHAR(200) NULL');
+
+await this.ensureColumn('orders', 'container_number', 'container_number VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'seal_number', 'seal_number VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'vessel_name', 'vessel_name VARCHAR(200) NULL');
+
+await this.ensureColumn('orders', 'booking_number', 'booking_number VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'bl_number', 'bl_number VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'loading_country', 'loading_country VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'destination_country', 'destination_country VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'loading_port', 'loading_port VARCHAR(200) NULL');
+
+await this.ensureColumn('orders', 'destination_port', 'destination_port VARCHAR(200) NULL');
+
+await this.ensureColumn('orders', 'etd', 'etd VARCHAR(50) NULL');
+
+await this.ensureColumn('orders', 'eta', 'eta VARCHAR(50) NULL');
+
+await this.ensureColumn('orders', 'actual_departure', 'actual_departure VARCHAR(50) NULL');
+
+await this.ensureColumn('orders', 'actual_arrival', 'actual_arrival VARCHAR(50) NULL');
+
+await this.ensureColumn('orders', 'lot_number', 'lot_number VARCHAR(100) NULL');
+
+await this.ensureColumn('orders', 'specification', 'specification LONGTEXT NULL');
+
+await this.ensureColumn('orders', 'quality_note', 'quality_note VARCHAR(500) NULL');
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS documents (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -351,7 +409,8 @@ export class MySQLStore {
         CONSTRAINT fk_docs_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS document_versions (
         id VARCHAR(64) PRIMARY KEY,
         document_id VARCHAR(64) NOT NULL,
@@ -368,12 +427,8 @@ export class MySQLStore {
         CONSTRAINT fk_docver_doc FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    // Eski order_documents kayıtlarını taşı (canlı veri: metin tabanlı belgeler)
-    await this.pool.query(`INSERT IGNORE INTO documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM order_documents`);
-    await this.pool.query(`INSERT IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT LOWER(REPLACE(UUID(),'-','')),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents`);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (5, NOW())`);
-    // M3: Ödemeler & Finans — invoices + payments (master prompt 5.3F)
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS invoices (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -393,7 +448,8 @@ export class MySQLStore {
         CONSTRAINT fk_inv_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS payments (
         id VARCHAR(64) PRIMARY KEY,
         order_id VARCHAR(64) NOT NULL,
@@ -422,9 +478,8 @@ export class MySQLStore {
         CONSTRAINT fk_pay_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (6, NOW())`);
-    // M4: Ticket sistemi — support_tickets + ticket_messages
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS support_tickets (
         id VARCHAR(64) PRIMARY KEY,
         company_id VARCHAR(64) NOT NULL,
@@ -442,7 +497,8 @@ export class MySQLStore {
         CONSTRAINT fk_tickets_company FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ticket_messages (
         id VARCHAR(64) PRIMARY KEY,
         ticket_id VARCHAR(64) NOT NULL,
@@ -454,9 +510,8 @@ export class MySQLStore {
         CONSTRAINT fk_tmsg_ticket FOREIGN KEY (ticket_id) REFERENCES support_tickets(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (7, NOW())`);
-    // M6: Portal AI Asistanları — konuşma kayıtları + geri bildirim (master prompt 8-9)
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ai_conversation_sessions (
         id VARCHAR(64) PRIMARY KEY,
         company_id VARCHAR(64) NULL,
@@ -468,7 +523,8 @@ export class MySQLStore {
         INDEX idx_aisess_company (company_id, updated_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ai_conversation_messages (
         id VARCHAR(64) PRIMARY KEY,
         session_id VARCHAR(64) NOT NULL,
@@ -480,7 +536,8 @@ export class MySQLStore {
         CONSTRAINT fk_aimsg_session FOREIGN KEY (session_id) REFERENCES ai_conversation_sessions(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`
+
+await this.pool.query(`
       CREATE TABLE IF NOT EXISTS ai_feedback (
         id VARCHAR(64) PRIMARY KEY,
         message_id VARCHAR(64) NOT NULL,
@@ -491,7 +548,20 @@ export class MySQLStore {
         created_at VARCHAR(30) NOT NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
-    await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (9, NOW())`);
+await this.ensureColumn("orders", "quality_status", "quality_status VARCHAR(30) NOT NULL DEFAULT 'pending'");
+
+await this.pool.query(`INSERT IGNORE INTO documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM order_documents`);
+
+await this.pool.query(`INSERT IGNORE INTO document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT LOWER(REPLACE(UUID(),'-','')),id,1,file_name,mime_type,content,created_by,created_at FROM order_documents`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (5, NOW())`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (6, NOW())`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (7, NOW())`);
+
+await this.pool.query(`INSERT IGNORE INTO schema_migrations VALUES (9, NOW())`);
+
   }
 
   private async ensureColumn(table: string, column: string, ddl: string) {

@@ -62,9 +62,16 @@ cpSync(path.join(root, ".next"), path.join(staging, ".next"), {
   filter: (src) => !src.includes(`${path.sep}.next${path.sep}cache`),
 });
 
-// data/ → yalnızca ana sqlite dosyası
+// data/ → modüler SQLite seti (ANA çekirdek + WXM vitrin + PORTAL portal)
 mkdirSync(path.join(staging, "data"), { recursive: true });
-cpSync(path.join(root, "data", "eximera.sqlite"), path.join(staging, "data", "eximera.sqlite"));
+for (const dbFile of ["eximera.sqlite", "wxm.sqlite", "portal.sqlite"]) {
+  const srcDb = path.join(root, "data", dbFile);
+  if (existsSync(srcDb)) cpSync(srcDb, path.join(staging, "data", dbFile));
+}
+if (!existsSync(path.join(staging, "data", "eximera.sqlite"))) {
+  console.error("Hata: data/eximera.sqlite (ANA veritabanı) yok.");
+  process.exit(1);
+}
 
 // 2) production node_modules (sıfırdan deterministik kurulum)
 sh('npm ci --omit=dev --no-audit --no-fund --loglevel=error', { cwd: staging });

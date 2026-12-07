@@ -13,7 +13,7 @@
  *   SMTP_FROM="EXIMERA Portal <portal@alanadiniz.com>"   (boşsa SMTP_USER)
  */
 
-import { getStore } from './database';
+import { getMainStore } from './database';
 
 let cached: { transport: import('nodemailer').Transporter; from: string } | null | undefined;
 
@@ -75,7 +75,7 @@ export async function sendCompanyMail(
   try {
     const t = await transporter();
     if (!t) return;
-    const rows = await getStore().db.prepare(
+    const rows = await getMainStore().db.prepare(
       "SELECT email FROM users WHERE company_id=? AND active=1 AND email IS NOT NULL AND email != ''"
     ).all(companyId) as { email: string }[];
     const recipients = [...new Set(rows.map(r => r.email).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];

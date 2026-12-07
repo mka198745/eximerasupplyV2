@@ -19,7 +19,7 @@ import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { createApiApp } from "./src/server/apiApp";
-import { initStore, getStore } from "./src/server/database";
+import { initStore } from "./src/server/database";
 import { seedKnowledgeBase } from "./src/server/ruleEngine";
 
 async function start() {

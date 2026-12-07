@@ -107,7 +107,8 @@ node scripts/make-prebuilt-zip.mjs
 - `.next/` — production build (`cache` hariç)
 - `app/`, `src/`, `public/`, `scripts/`, `docs/`, `server.ts`, `next.config.ts`, `tsconfig.json`,
   `package.json`, `package-lock.json`, `.env.example`, `README.md`, `KURULUM.txt`
-- `data/eximera.sqlite` — içeriği hazır CMS veritabanı
+- `data/` — modüler SQLite seti: **eximera.sqlite (ANA)** kullanıcı/oturum/ürünler +
+  **wxm.sqlite (WXM)** vitrin-admin içerik + **portal.sqlite (PORTAL)** alıcı portalı verisi
 
 **Hariç (script garanti eder):** `.env*` (`.env.example` hariç), `.git`, `.next/cache`,
 `tmp/`, `sqlite_/` (legacy), `data/backups`, `*.sqlite-wal`, `*.sqlite-shm`.
@@ -231,8 +232,30 @@ Ardından Yol A'daki **3-6. adımlar** (birleştir → sha256 → unzip -x "data
 restart → doğrula) aynen uygulanır: git yalnız kaynak kodu/parçaları getirir;
 çalışan paket (node_modules + .next) her zaman zip'ten kurulur.
 
-**Rollback:** `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` +
+**Rollback:** `cp ~/eximera-yedek-<tarih>/*.sqlite data/` +
 zip'in eski parçaları git geçmişinde (`git checkout <eski-commit> -- hosting/parts`).
+
+### 5d. Modüler veri katmanı (M9)
+
+Üç mantıksal modül, ana veritabanına bağlı üç ayrı SQLite dosyası:
+
+| Dosya | Modül | İçerik |
+|---|---|---|
+| `data/eximera.sqlite` | **ANA** | users (tüm hesaplar), sessions, records: `audit`, `auth:temporary`, `coffee:*` (Ürünler) |
+| `data/wxm.sqlite` | **WXM** | app_state: vitrin+admin panel içerikleri (wxm_* anahtarları, sayfalar, blog, formlar, medya, ziyaretçi tercihleri) |
+| `data/portal.sqlite` | **PORTAL** | companies, quotation_requests, quotations, orders, documents, invoices, payments, support_tickets, ai_conversation_* + records: `portal_audit`, `ai:knowledge` |
+
+- Modüller ana DB'ye UUID bazlı mantıksal bağlantıyla bağlıdır (users.company_id →
+  portal companies.id; SQLite/MySQL çapraz-DB FK uygulayamaz — uygulama katmanı korur).
+- Eski TEK-dosya kurulumdan otomatik göç: ilk açılışta main DB'de app_state/portal
+  tabloları varsa wxm/portal dosyalarına kopyalanır, satır sayıları doğrulanır ve
+  main'den düşürülür (log: "Modüler split göçü… tamamlandı").
+- Yollar env ile özelleştirilebilir: `SQLITE_MAIN_PATH` (`SQLITE_PATH` hâlâ ANA'yı
+  belirler), `SQLITE_WXM_PATH`, `SQLITE_PORTAL_PATH`.
+- MySQL modunda üç ayrı şema: `MYSQL_DATABASE`, `MYSQL_DATABASE_WXM`
+  (varsayılan `<db>_wxm`), `MYSQL_DATABASE_PORTAL` (varsayılan `<db>_portal`) —
+  panel DB kullanıcısına bu iki şemada tablo oluşturma yetkisi gerekir.
+- set-admin-password.mjs ANA DB'yi (SQLITE_PATH) hedefler — değişiklik gerekmez.
 
 ### 5c. Tam temiz kurulum — klasörü boşaltarak güncelleme (önerilen güncelleme biçimi)
 
@@ -244,8 +267,9 @@ taze zip açılır. Kullanıcı kararı (2026-12-06): güncellemeler bu yönteml
 source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
 cd /home/eximeras/public_html/eximerasupply
 
-# 1) CANLI VERİTABANI YEDEĞİ (her zaman)
-cp data/eximera.sqlite ~/eximera-yedek-$(date +%F-%H%M).sqlite
+# 1) CANLI VERİTABANI YEDEĞİ (her zaman — modüler set: ANA+WXM+PORTAL)
+mkdir -p ~/eximera-yedek-$(date +%F-%H%M)
+cp data/*.sqlite ~/eximera-yedek-$(date +%F-%H%M)/
 
 # 2) Parçaları GitHub'dan HOME'a indir (app klasörü temizlenecek — oraya indirme!)
 BR=arena/34638b0c-eximerasupplyv2
@@ -259,7 +283,7 @@ sha256sum ~/eximera-prebuilt.zip
 
 # 3) Uygulama klasörünü boşalt — SADECE data/ ve .env korunur
 find . -mindepth 1 -maxdepth 1 ! -name 'data' ! -name '.env' -exec rm -rf {} +
-rm -f data/eximera.sqlite-wal data/eximera.sqlite-shm
+rm -f data/*.sqlite-wal data/*.sqlite-shm
 ls -la    # → yalnız data/ (+ .env varsa) kalmalı
 
 # 4) Taze paketi aç (data/* hariç — zip'teki paket DB canlı veriye ASLA dokunmaz)
@@ -271,6 +295,8 @@ curl -s https://ALANADINIZ/api/health
 #   → {"ok":true,...,"smtp":{...}}
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
 #   → {"v":9} (ilk açılışta v5–v9 göçleri otomatik; order_documents → documents taşınır)
+ls data/*.sqlite
+#   → eximera.sqlite (ANA) + wxm.sqlite (WXM) + portal.sqlite (PORTAL)
 ```
 
 Notlar:

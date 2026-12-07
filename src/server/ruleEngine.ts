@@ -10,7 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { getStore, getStoreAsync } from './database';
+import { getPortalStore } from './database';
 
 // ---------------------------------------------------------------------------
 // Bilgi havuzu (SQLite)
@@ -192,7 +192,7 @@ const DEFAULT_KNOWLEDGE: KnowledgeEntry[] = [
 
 /** Bilgi havuzu seed\'lenir; mevcut kayıtlar korunur. */
 export async function seedKnowledgeBase(): Promise<void> {
-  const db = await getStoreAsync();
+  const db = getPortalStore();
   const existing = new Set((await db.records<KnowledgeEntry>('ai:knowledge')).map((e) => e.intent));
   for (const entry of DEFAULT_KNOWLEDGE) {
     if (!existing.has(entry.intent)) await db.addRecord('ai:knowledge', entry);
@@ -200,7 +200,7 @@ export async function seedKnowledgeBase(): Promise<void> {
 }
 
 export async function getKnowledgeBase(): Promise<KnowledgeEntry[]> {
-  const db = await getStoreAsync();
+  const db = getPortalStore();
   const stored = await db.records<KnowledgeEntry>('ai:knowledge');
   return stored.length ? stored : DEFAULT_KNOWLEDGE;
 }

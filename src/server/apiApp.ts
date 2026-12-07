@@ -12,7 +12,7 @@ import express, { type Express, type Request, type Response, type NextFunction }
 import path from "path";
 import fs from "fs";
 import { randomUUID } from "node:crypto";
-import { getStore, getStoreAsync } from "./database";
+import { getMainStore, getWxmStore, getPortalStore } from "./database";
 import { storageRouter, requireAdmin, adminSession, cookie } from "./storageRouter";
 import { portalRouter } from "./portalRouter";
 import { apiV1Router } from "../api/v1/router";
@@ -40,7 +40,7 @@ export function createApiApp(): Express {
   app.use(express.json({ limit: "20mb" }));
 
   // ── Veritabanı & bilgi havuzu başlat ──────────────────────────────
-  getStore();
+  getMainStore(); getWxmStore(); getPortalStore();
   seedKnowledgeBase();
 
   // ── Router mount'lar ───────────────────────────────────────────────
@@ -98,7 +98,7 @@ export function createApiApp(): Express {
 
   // ── Blog store yardımcı ───────────────────────────────────────────
   async function readBlogStore(): Promise<{ posts: any[]; categories: any[]; tags: any[]; comments: any[] }> {
-    const db = await getStoreAsync();
+    const db = getWxmStore();
     return {
       posts: await db.json("wxm_blog_posts", []),
       categories: await db.json("wxm_blog_categories", []),
@@ -107,7 +107,7 @@ export function createApiApp(): Express {
     };
   }
   async function writeBlogStore(store: { posts: any[]; categories: any[]; tags: any[]; comments: any[] }) {
-    const db = await getStoreAsync();
+    const db = getWxmStore();
     await db.transaction(async () => {
       for (const [key, value] of Object.entries(store)) db.put("wxm_blog_" + key, JSON.stringify(value));
     });
@@ -296,7 +296,7 @@ export function createApiApp(): Express {
   // ── Kahve store yardımcı ──────────────────────────────────────────
   interface CoffeeStore { rfqRequests: any[]; sampleRequests: any[]; assistantBriefs: any[]; contactMessages: any[] }
   async function readCoffeeStore(): Promise<CoffeeStore> {
-    const db = await getStoreAsync();
+    const db = getMainStore();
     return {
       rfqRequests: await db.records('coffee:rfqRequests'),
       sampleRequests: await db.records('coffee:sampleRequests'),
@@ -305,7 +305,7 @@ export function createApiApp(): Express {
     };
   }
   async function writeCoffeeStore(store: CoffeeStore) {
-    const db = await getStoreAsync();
+    const db = getMainStore();
     await db.transaction(async () => {
       for (const [collection, items] of Object.entries(store)) {
         const existing = new Set((await db.records('coffee:' + collection)).map((r: any) => r.reference));

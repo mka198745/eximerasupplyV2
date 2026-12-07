@@ -8,7 +8,7 @@
  * bilgi havuzuna (ruleEngine.matchKnowledge) düşer.
  */
 
-import { getStore } from './database';
+import { getPortalStore } from './database';
 import { matchKnowledge } from './ruleEngine';
 
 // ---------------------------------------------------------------------------
@@ -90,11 +90,11 @@ export interface PortalEngineResult {
 }
 
 async function qAll(sql: string, ...params: any[]): Promise<any[]> {
-  return await getStore().db.prepare(sql).all(...params) as any[];
+  return await getPortalStore().db.prepare(sql).all(...params) as any[];
 }
 
 async function qGet(sql: string, ...params: any[]): Promise<any | undefined> {
-  return await getStore().db.prepare(sql).get(...params) as any;
+  return await getPortalStore().db.prepare(sql).get(...params) as any;
 }
 
 const ORDER_NO_RE = /ORD-\d{4}-\d{2,6}/i;

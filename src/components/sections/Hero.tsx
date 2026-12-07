@@ -273,23 +273,6 @@ export function Hero({ mode = 'default', cms }: { mode?: 'default' | 'turnkey'; 
         <div className="max-w-[1400px] w-full mx-auto px-6 md:px-10 lg:px-16 py-20 md:py-28">
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between lg:gap-12" ref={headlineRef}>
             <div className="max-w-3xl lg:max-w-4xl w-full">
-            {/* Eyebrow */}
-            <div
-              style={{
-                opacity: headlineInView ? 1 : 0,
-                transform: headlineInView ? 'none' : 'translateY(20px)',
-                transition: 'opacity 0.6s ease-out 100ms, transform 0.6s ease-out 100ms',
-              }}
-            >
-              <span className={cn(
-                "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold uppercase tracking-[0.18em] transition-colors duration-300",
-                theme === 'light' ? "bg-blue-50 text-blue-700 border border-blue-100" : "bg-blue-500/10 text-blue-300 border border-blue-500/20"
-              )}>
-                <span className={cn("w-1.5 h-1.5 rounded-full", theme === 'light' ? "bg-blue-600" : "bg-blue-400")} aria-hidden />
-                {mode === 'turnkey' ? t(cms?.content?.tagline ?? 'Turnkey Product Sourcing') : t('Door-to-Door Turnkey Product Sourcing')}
-              </span>
-            </div>
-
             {/* Headline — main lines, large and eye-catching */}
             <h1
               className={cn(

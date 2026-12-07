@@ -868,4 +868,16 @@ export const translations: Record<string, string> = {
 
   'Comprehensive field analyses and guides on international trade and logistics.': 'Uluslararası dış ticaret ve lojistik süreçlerine yönelik kapsamlı saha analizleri ve rehber içerik.',
 
+  'Your Supply Chain,': 'Tedarik Zincirinde',
+
+  'Every Step of the Way,': 'Tüm Süreçlerinizde',
+
+  'ONE INVOICE, ONE POINT OF CONTACT,': 'TEK FATURA, TEK MUHATAP,',
+
+  'ONE RESPONSIBILITY': 'TEK SORUMLULUK',
+
+  'Your Sourcing Address for Product Procurement: EXIMERA Supply Chain': 'Ürün Alımında Tedarik Adresiniz: EXIMERA TEDARİK ZİNCİRİ',
+
+  'Your Supply Chain, Every Step of the Way, ONE INVOICE, ONE POINT OF CONTACT, ONE RESPONSIBILITY': 'Tedarik Zincirinde Tüm Süreçlerinizde TEK FATURA, TEK MUHATAP, TEK SORUMLULUK',
+
 };

@@ -10,17 +10,21 @@ interface LogoProps {
 
 export function Logo({ className, showText = true, size = 42, logoUrl }: LogoProps) {
   const sizeRem = `${size / 16}rem`;
+  // Varsayılan logo: v2 sürümlü dosyalar (eski adlar da varsayılan sayılır —
+  // kayıtlı config'lerde eski URL kalmış olsa bile doğru çözümlenir).
   const isDefaultLogo =
     !logoUrl ||
     logoUrl === '/2.png' ||
     logoUrl === '/eximera-logo-horizontal.png' ||
+    logoUrl === '/eximera-logo-v2.png' ||
     logoUrl === '/eximera-logo-full.png' ||
-    logoUrl === '/eximera-emblem.png';
+    logoUrl === '/eximera-emblem.png' ||
+    logoUrl === '/eximera-emblem-v2.png';
 
   const resolvedSrc = isDefaultLogo
     ? showText
-      ? '/eximera-logo-horizontal.png'
-      : '/eximera-emblem.png'
+      ? '/eximera-logo-v2.png'
+      : '/eximera-emblem-v2.png'
     : logoUrl;
 
   return (

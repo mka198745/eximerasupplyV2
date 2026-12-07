@@ -274,7 +274,7 @@ export const DEFAULT_HEADER: HeaderConfig = {
   transparent: true,
   megaMenu: true,
   logoSize: 42,
-  logoUrl: '/eximera-logo-horizontal.png',
+  logoUrl: '/eximera-logo-v2.png',
   menuItems: [],
   showLanguageSelector: true,
   showCurrencySelector: false,

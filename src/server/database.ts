@@ -499,6 +499,19 @@ async function seedAllStores(main: DBStore, wxm: DBStore, portal: DBStore): Prom
   if (process.env.WXM_ADMIN_USERNAME && process.env.WXM_ADMIN_PASSWORD && !(await main.db.prepare('SELECT id FROM users LIMIT 1').get())) {
     await main.createAdmin(process.env.WXM_ADMIN_USERNAME, process.env.WXM_ADMIN_PASSWORD);
   }
+  // Marka logosu v2 göçü: eski varsayılan logoUrl'ler yeni sürümlü dosyalara
+  // yönlendirilir (tarayıcı önbelleği eski görseli servis etmesin; özel URL'ler korunur).
+  const headerRow = await wxm.get('wxm_header');
+  if (headerRow) {
+    try {
+      const header = JSON.parse(headerRow.value) as { logoUrl?: string };
+      const legacyDefaults = new Set(['/eximera-logo-horizontal.png', '/2.png']);
+      if (header.logoUrl && legacyDefaults.has(header.logoUrl)) {
+        header.logoUrl = '/eximera-logo-v2.png';
+        await wxm.put('wxm_header', JSON.stringify(header));
+      }
+    } catch { /* bozuk kayıt — seed değeri zaten yerinde */ }
+  }
 }
 
 /** MySQL async'te — consumer'lar bu seçeneği kullanır. */

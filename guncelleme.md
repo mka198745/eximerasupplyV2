@@ -14,7 +14,7 @@
 | Konu | Değer |
 |---|---|
 | Canlı klasör | `/home/eximeras/public_html/eximerasupply` |
-| Node ortamı | `source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate` |
+| Node ortamı | `source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate` — **her yeni terminal oturumunda bir kez çalıştırılmalı** (yoksa `node: command not found`) |
 | İzlenen dal | `arena/34638b0c-eximerasupplyv2` (PR #1 kayıt olarak açık) |
 | Dağıtım dosyaları | `hosting/parts/eximera.part-00 / 01 / 02` (80 MB parçalar) |
 | Paket | `eximerasupply-prebuilt.zip` (~170 MB — node_modules + .next + modüler DB seti) |
@@ -29,6 +29,9 @@ taze paket açılır. Böylece eski dosyalarla yeni paket karışmaz.
 - ❌ `npm install` / `npm ci` / `npm run build` — host belleği yetmez, gerekmez
 - ❌ Panel ayarlarını değiştirmek (Node 24, Startup File: `scripts/start-standalone.mjs`, env)
 - ❌ Zip'i `-x "data/*"` olmadan açmak (paket içindeki CMS veritabanı canlı verinin üzerine yazar!)
+- ❌ **cPanel Dosya Yöneticisi "Extract" arayüzünü kullanmak** — o `data/` dahil
+  HER ŞEYİ açar ve canlı veritabanlarını ezer (2026-12-07 canlıda yaşandı;
+  yedekten kurtarıldı — bkz. "6b. Kurtarma")
 
 ---
 
@@ -80,12 +83,21 @@ ls data/        # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/)
 
 ### 4) Taze paketi aç — canlı veriyi koruyarak
 
+> ⚠️ **BU ADIMI YALNIZ TERMINALDE, aşağıdaki komutla yap.** cPanel "Extract"
+> arayüzünü KULLANMA — o `data/` dahil her şeyi açar ve canlı veritabanlarını ezer.
+
 ```bash
 unzip -q ~/eximera-prebuilt.zip -x "data/*"
+
+# KRİTİK KONTROL — data/ gerçekten korunmuş mu?
+ls -la data/*.sqlite
+# → eximera/wxm/portal.sqlite tarihleri ESKİ olmalı (extract anının tarihi DEĞİL).
+#   Herhangi bir dosyanın tarihi "şu an" olduysa paket data/'nın üzerine yazmış
+#   demektir → DUR, devam etme ve aşağıdaki "6b. Kurtarma" bölümünü uygula.
 ```
 
-`.next/`, `node_modules/`, `src/`, `app/`, `public/`, `scripts/`, `docs/`, `package.json`
-… güncellenir; `data/` dokunulmaz. `npm install` / build **çalıştırılmaz**.
+`.next/`, `node_modules/`, `src/`, `app/`, `public/`, `scripts/`, `docs/`, `package.json`,
+`guncelleme.md` güncellenir; `data/` dokunulmaz. `npm install` / build **çalıştırılmaz**.
 
 ### 5) Restart (Passenger)
 
@@ -134,8 +146,9 @@ Tarayıcı kontrolleri:
 - **Şema göçleri v1→v9**: documents, document_versions, invoices, payments,
   support_tickets, ticket_messages, ai_conversation_* tabloları
 - **Modüler split göçü** (tek-dosyadan gelen kurulumlarda, bir kerelik):
-  `app_state` → `wxm.sqlite`, 17 portal tablosu → `portal.sqlite`;
-  satır sayıları doğrulanır, ANA'dan düşürülür (log: `[db] Modüler split göçü… tamamlandı`)
+  `app_state` → `wxm.sqlite`, portal tabloları → `portal.sqlite` (eski dar şemalar
+  sütun kesişimiyle taşınır — kolon farkı sorun olmaz); satır sayıları doğrulanır,
+  ANA'dan düşürülür (log: `[db] Modüler split göçü… tamamlandı`)
 - **Bilgi havuzu seed'i** (AI asistanKnowledge) → PORTAL records
 - **Eski demo temizliği**: kalan `demo` kullanıcısı + verisi olmayan
   "Demo Alıcı Firma" şirketi otomatik silinir (portal girişinde artık parola zorunlu)
@@ -154,8 +167,35 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 |---|---|
 | Sayfa 502/503 | Panel → Setup Node.js App → Restart; `~/nodevenv/.../logs` dosyasına bak |
 | sha256 eşleşmedi | Parçaları tekrar indir (`rm ~/eximera-parts/*` → 2. adım) |
-| Giriş çalışmıyor | Parola zorunlu (demo yok). Parolayı hatırlamıyorsan yukarıdaki sıfırlama komutu |
+| Girişte "Yönetici henüz oluşturulmamış" (503) | users tablosu boş demektir — büyük olasılıkla paket `data/` üzerine yazılmış → **6b. Kurtarma** bölümünü uygula; veri gerçekten yoksa yalnız `set-admin-password` yeter |
+| Giriş çalışmıyor (401) | Parola zorunlu (demo yok). Parolayı hatırlamıyorsan sıfırlama komutu |
+| `node: command not found` | Terminal oturumunda aktivasyon eksik → 0. adımı tekrarla |
 | Göç hatası log'da | Yedekten dön: 7. adım; hata çıktısını bana gönder |
+
+## 6b) Kurtarma — data/ üzerine yazıldıysa
+
+**Belirti:** Girişte 503 "Yönetici henüz oluşturulmamış" + `ANA users: 0` +
+`PORTAL companies: 0` (1. adım yedeğindeki eximera.sqlite eski tek-dosya DB'dir:
+TÜM veri — firmalar, siparişler, belgeler, kullanıcılar — içindedir).
+
+```bash
+cd /home/eximeras/public_html/eximerasupply
+# Şimdiki (boş) durumunu da sakla:
+mkdir -p ~/bos-durum-yedek && cp data/*.sqlite ~/bos-durum-yedek/
+# Eski veritabanını yedekten geri koy:
+LATEST=$(ls -td ~/eximera-yedek-* | head -1) && echo "Yedek: $LATEST"
+cp $LATEST/eximera.sqlite data/eximera.sqlite
+rm -f data/eximera.sqlite-wal data/eximera.sqlite-shm
+# WXM/PORTAL dosyalarını sıfırla — split göçü eski DB'den taze kurulacak:
+rm -f data/wxm.sqlite data/wxm.sqlite-wal data/wxm.sqlite-shm data/portal.sqlite data/portal.sqlite-wal data/portal.sqlite-shm
+# Restart:
+mkdir -p tmp && touch tmp/restart.txt
+#  (yetmezse cPanel → Setup Node.js App → Restart)
+```
+
+30-60 sn sonra log: `[db] Modüler split göçü… tamamlandı` → site açılır →
+**eski admin parolanla** giriş (unutulduysa `set-admin-password` ile sıfırla) →
+firmalar/siparişler/belgeler geri gelmiş olmalı. Doğrulama: 6. adım komutları.
 
 ## 7) Rollback (geri dönüş)
 

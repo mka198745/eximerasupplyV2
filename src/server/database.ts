@@ -242,9 +242,25 @@ export class SQLiteStore {
       this.db.exec(`ATTACH DATABASE '${portalPath.replace(/'/g, "''")}' AS portalsplit`);
       for (const t of legacyPortalTables) {
         const src = countOf(t);
-        this.db.exec(`INSERT OR REPLACE INTO portalsplit.${t} SELECT * FROM main.${t}`);
+        // Sütun kesişimiyle kopyala: eski (tek-dosya) tablo şeması yeni portal şemasından
+        // dar olabilir (ör. eski orders 18 kolon → yeni 39 kolon). Yalnız ortak kolonlar
+        // taşınır; portal'daki yeni kolonlar default/NULL kalır — şema driftine dayanıklı.
+        const srcCols = (this.db.prepare(`PRAGMA main.table_info(${t})`).all() as { name: string }[]).map(c => c.name);
+        const dstCols = new Set((this.db.prepare(`PRAGMA portalsplit.table_info(${t})`).all() as { name: string }[]).map(c => c.name));
+        const common = srcCols.filter(c => dstCols.has(c));
+        const colList = common.join(',');
+        this.db.exec(`INSERT OR REPLACE INTO portalsplit.${t}(${colList}) SELECT ${colList} FROM main.${t}`);
         const dst = countOf(`portalsplit.${t}`);
         if (dst < src) throw new Error(`Split göçü doğrulaması başarısız: ${t} src=${src} dst=${dst}`);
+      }
+      // Eski order_documents satırları portal'a kopyalandıktan sonra documents/documents_versions
+      // tablolarına da taşınmalı — portal şeması bu taşımayı boş tabloyla zaten çalıştırmıştı;
+      // INSERT OR IGNORE sayesinde yeniden çalıştırma güvenlidir.
+      if (tableNames.has('order_documents')) {
+        this.db.exec(`
+          INSERT OR IGNORE INTO portalsplit.documents(id,order_id,company_id,category,title,is_draft,current_version,created_by,created_at,updated_at) SELECT id,order_id,company_id,document_type,title,0,1,created_by,created_at,updated_at FROM portalsplit.order_documents;
+          INSERT OR IGNORE INTO portalsplit.document_versions(id,document_id,version_no,file_name,mime_type,content,created_by,created_at) SELECT lower(hex(randomblob(16))),id,1,file_name,mime_type,content,created_by,created_at FROM portalsplit.order_documents;
+        `);
       }
       // Portal günlük koleksiyonları
       this.db.exec(`INSERT OR REPLACE INTO portalsplit.records(id,collection,owner,payload,created_at) SELECT id,collection,owner,payload,created_at FROM main.records WHERE collection IN ('portal_audit','ai:knowledge')`);

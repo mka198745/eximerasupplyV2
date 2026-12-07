@@ -4,9 +4,14 @@
  * Kullanım:
  *   node scripts/set-admin-password.mjs "YeniParola" "admin"
  *
- * SQLite veritabanında yönetici parolasını oluşturur/günceleğir.
- * MySQL modunda çalıştırılmamalı — MySQL için WXM_ADMIN_* env ile
- * veya直接 SQL ile yönetici oluşturun.
+ * ANA veritabanında (modüler yapı: data/eximera.sqlite) yönetici parolasını
+ * oluşturur/günceller. MySQL modunda çalıştırılmamalı — MySQL için WXM_ADMIN_*
+ * env ile veya doğrudan SQL ile yönetici oluşturun.
+ *
+ * NOT: FK denetimi bilerek kapalı açılır — eski (tek-dosya dönemi) users tablosu
+ * `company_id REFERENCES companies(id)` kuralıyla kurulmuş olabilir; companies
+ * artık PORTAL veritabanında olduğundan bu denetim "no such table: main.companies"
+ * hatası verir. Admin satırı company_id=NULL olduğundan FK açısından zaten güvenlidir.
  */
 
 import { DatabaseSync } from "node:sqlite";
@@ -32,7 +37,7 @@ if (!existsSync(dbPath)) {
   process.exit(1);
 }
 
-const db = new DatabaseSync(dbPath);
+const db = new DatabaseSync(dbPath, { enableForeignKeyConstraints: false });
 
 // Mevcut admin var mı?
 const existing = db.prepare("SELECT id FROM users WHERE username = ? AND role = 'admin'").get(username);
@@ -48,10 +53,18 @@ if (existing) {
   );
   console.log(`Yönetici parolası güncellendi: ${username}`);
 } else {
-  // Yeni admin oluştur
+  // Yeni admin oluştur — email kolonu eski şemalarda NOT NULL olabildiğinden
+  // her zaman bir değer yazılır (login'de kullanılmaz, bildirim amaçlıdır).
   db.prepare(
-    "INSERT INTO users(id, username, password_hash, role, created_at, company_id, active) VALUES(?, ?, ?, ?, ?, NULL, 1)"
-  ).run(randomUUID(), username, `${salt}:${hash}`, "admin", new Date().toISOString());
+    "INSERT INTO users(id, username, password_hash, role, email, created_at, company_id, active) VALUES(?, ?, ?, ?, ?, ?, NULL, 1)"
+  ).run(
+    randomUUID(),
+    username,
+    `${salt}:${hash}`,
+    "admin",
+    `${username}@eximera.local`,
+    new Date().toISOString()
+  );
   console.log(`Yönetici oluşturuldu: ${username}`);
 }
 

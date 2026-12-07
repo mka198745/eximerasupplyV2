@@ -14,6 +14,7 @@ export function Logo({ className, showText = true, size = 42, logoUrl }: LogoPro
     !logoUrl ||
     logoUrl === '/2.png' ||
     logoUrl === '/eximera-logo-horizontal.png' ||
+    logoUrl === '/eximera-logo-full.png' ||
     logoUrl === '/eximera-emblem.png';
 
   const resolvedSrc = isDefaultLogo

@@ -314,7 +314,21 @@ export class SQLiteStore {
       wxm_header: DEFAULT_HEADER, wxm_footer: DEFAULT_FOOTER, wxm_themes: DEFAULT_THEMES,
       wxm_active_theme_id: 'eximera-corporate', wxm_pages: ALL_SYSTEM_PAGES,
       wxm_forms: [...DEFAULT_FORMS.map(f => ({...f, submissionsCount: 0})),{id:'form-partner',name:'Sales partner application',type:'lead',fields:[],submissionsCount:0}], wxm_submissions: [], wxm_logs: [],
-      wxm_analytics: DEFAULT_ANALYTICS, wxm_media: [], wxm_icon_library: DEFAULT_ICON_LIBRARY,
+      wxm_analytics: DEFAULT_ANALYTICS,
+      // Marka logosu medya kütüphanesinde hazır bulunur (tam logo — emblem + wordmark).
+      wxm_media: [{
+        id: 'med-eximera-logo',
+        name: 'EXIMERA Tedarik Zinciri Logosu',
+        url: '/eximera-logo-full.png',
+        size: '651 KB',
+        dimensions: '1162x904',
+        type: 'image',
+        extension: 'png',
+        folder: 'General',
+        tags: ['logo', 'eximera', 'marka'],
+        createdAt: new Date().toISOString().slice(0, 16)
+      }],
+      wxm_icon_library: DEFAULT_ICON_LIBRARY,
       wxm_blog_posts: DEFAULT_BLOG_POSTS, wxm_blog_categories: DEFAULT_BLOG_CATEGORIES,
       wxm_blog_tags: DEFAULT_BLOG_TAGS, wxm_blog_comments: [], wxm_blog_enabled: true, wxm_performance_history_v1: []
     };

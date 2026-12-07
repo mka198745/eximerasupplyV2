@@ -391,6 +391,18 @@ export const DEFAULT_PAGES: PageConfig[] = ALL_SYSTEM_PAGES;
 
 export const DEFAULT_MEDIA: MediaItem[] = [
   {
+    id: 'med-eximera-logo',
+    name: 'EXIMERA Tedarik Zinciri Logosu',
+    url: '/eximera-logo-full.png',
+    size: '651 KB',
+    dimensions: '1162x904',
+    type: 'image',
+    extension: 'png',
+    folder: 'General',
+    tags: ['logo', 'eximera', 'marka'],
+    createdAt: '2026-12-07 20:30'
+  },
+  {
     id: 'med-logo',
     name: 'eximera_brand_icon',
     url: '/2.png',

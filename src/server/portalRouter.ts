@@ -24,7 +24,12 @@ interface PortalSession {
 
 async function portalSession(req: Request): Promise<PortalSession | null> {
   const store = await getStoreAsync();
-  const session = await store.session(cookie(req, 'wxm_session'));
+  // Çerez öncelikli; engellendiği ortamlarda Bearer/X-Auth-Token başlık token'ıyla oturum çözülür.
+  const authHeader = req.headers.authorization;
+  const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const headerToken = typeof req.headers['x-auth-token'] === 'string' ? (req.headers['x-auth-token'] as string).trim() : '';
+  const token = bearer || headerToken || cookie(req, 'wxm_session');
+  const session = await store.session(token);
   if (!session) return null;
   // EXIMERA iç birimi: company_id NULL olan admin — şirket izolasyonu olmadan iç panel.
   if (session.role === 'admin') return { ...session, companyId: null };
@@ -1937,8 +1942,12 @@ portalRouter.post('/me/password', ((req: any, res: any, next: any) => { void req
     const newPassword = String(req.body?.newPassword || '');
     if (newPassword.length < 12 || newPassword.length > 1024) throw new Error('Yeni parola en az 12 karakter olmalı.');
     const db = getStore();
-    // Mevcut oturum korunur, diğer cihaz oturumları kapatılır.
-    await db.changePassword(session.id, currentPassword, newPassword, tokenHash(cookie(req, 'wxm_session')));
+    // Mevcut oturum korunur, diğer cihaz oturumları kapatılır. (Çerez yoksa başlık token'ı.)
+    const authHeader2 = req.headers.authorization;
+    const bearer2 = typeof authHeader2 === 'string' && authHeader2.startsWith('Bearer ') ? authHeader2.slice(7).trim() : '';
+    const headerToken2 = typeof req.headers['x-auth-token'] === 'string' ? (req.headers['x-auth-token'] as string).trim() : '';
+    const curToken = bearer2 || headerToken2 || cookie(req, 'wxm_session');
+    await db.changePassword(session.id, currentPassword, newPassword, curToken ? tokenHash(curToken) : '');
     audit('password.changed', { by: session.username }, session.companyId as string);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Parola değiştirilemedi.' }); return; }

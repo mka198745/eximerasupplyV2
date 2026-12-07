@@ -6,7 +6,7 @@ import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getStore, getStoreAs
 
 export const storageRouter = Router();
 export function cookie(req: Request, name: string): string { return (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1) || ''; }
-export async function adminSession(req: Request) { const store = await getStoreAsync(); return store.session(cookie(req,'wxm_session')); }
+export async function adminSession(req: Request) { const store = await getStoreAsync(); return store.session(requestToken(req) || cookie(req,'wxm_session')); }
 export function requireAdmin(req: Request,res: Response,next: NextFunction) {
   void (async () => {
     const session = await adminSession(req);
@@ -19,17 +19,34 @@ export function writeGuard(req: Request,res: Response,next: NextFunction) {
   next();
 }
 // Oturum çerezi seçenekleri: HTTPS altında (proxy X-Forwarded-Proto iletiyorsa)
-// SameSite=None + Secure — cross-site iframe önizlemelerinde ve standart HTTPS'te çalışır.
-// Düz HTTP'de (yerel geliştirme) Lax kalır.
+// SameSite=None + Secure + Partitioned (CHIPS) — cross-site iframe önizlemelerinde ve
+// standart HTTPS'te çalışır. Düz HTTP'de (yerel geliştirme) Lax kalır.
 export function sessionCookie(req: Request) {
   const origin = req.headers.origin;
   const https = req.secure
     || req.headers['x-forwarded-proto'] === 'https'
     || req.headers['x-forwarded-ssl'] === 'on'
     || (typeof origin === 'string' && origin.startsWith('https://'));
-  return { httpOnly: true, sameSite: (https ? 'none' : 'lax') as 'none' | 'lax', secure: https, maxAge: 86400000, path: '/' };
+  return https
+    ? { httpOnly: true, sameSite: 'none' as const, secure: true, partitioned: true, maxAge: 86400000, path: '/' }
+    : { httpOnly: true, sameSite: 'lax' as const, secure: false, maxAge: 86400000, path: '/' };
+}
+
+// Kimlik taşıyıcı zinciri: Authorization: Bearer → X-Auth-Token → (çerez çağıran tarafta).
+// Çerezlerin engellendiği ortamlarda (Arena önizleme iframe'i vb.) oturum başlık token'ıyla taşınır.
+export function requestToken(req: Request): string | null {
+  const auth = req.headers.authorization;
+  if (typeof auth === 'string' && auth.startsWith('Bearer ')) return auth.slice(7).trim() || null;
+  const header = req.headers['x-auth-token'];
+  if (typeof header === 'string' && header.trim()) return header.trim();
+  if (Array.isArray(header) && header[0]?.trim()) return header[0].trim();
+  const bodyToken = (req.body as { token?: unknown } | undefined)?.token;
+  if (typeof bodyToken === 'string' && bodyToken.trim()) return bodyToken.trim();
+  return null;
 }
 const attempts = new Map<string,{count:number;at:number}>();
+// Parola girişi brute-force sayacı: kullanıcı adı → {hatalı deneme, kilit bitişi}. Başarıda sıfırlanır.
+const loginAttempts = new Map<string,{count:number;lockedUntil:number}>();
 function rateLimit(req: Request,res: Response,next: NextFunction) {
   const key = req.ip || 'unknown'; const now = Date.now();
   const entry = attempts.get(key); const row = !entry || now-entry.at>60000 ? {count:0,at:now} : entry;
@@ -71,13 +88,32 @@ async function login(req:Request,res:Response,credentials:unknown) {
     const token=db.createSession(user.id,86400000);
     if(!token) {res.status(500).json({error:'Oturum oluşturulamadı.'});return;}
     res.cookie('wxm_session',token,sessionCookie(req));
-    res.json({ok:true});
+    // Token yanıtta da döner: istemci localStorage'a alıp Authorization: Bearer / X-Auth-Token
+    // başlıklarıyla taşır — çerezlerin engellendiği iframe ortamlarında oturum böyle sürer.
+    res.json({ok:true, token, expiresAt: Date.now()+86400000});
+    return;
+  }
+  // Brute-force koruması: aynı kullanıcı adı için 5 hatalı deneme → 15 dakika kilit (bellek içi).
+  const nowMs = Date.now();
+  const attempt = loginAttempts.get(username);
+  if (attempt && attempt.lockedUntil > nowMs) {
+    res.status(429).json({ error: 'Çok fazla hatalı deneme. Hesap geçici olarak kilitlendi — 15 dakika sonra tekrar deneyin.' });
     return;
   }
   const token = db.login(username,password);
-  if(!token) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
+  if(!token) {
+    // Sayaç: daha önce kilit konduysa ve o süre dolduysa sıfırla; lockedUntil=0 kilit yok demektir.
+    const attemptExpired = !!attempt && attempt.lockedUntil > 0 && attempt.lockedUntil < nowMs;
+    const nextCount = (attemptExpired ? 0 : attempt?.count || 0) + 1;
+    loginAttempts.set(username, { count: nextCount, lockedUntil: nextCount >= 5 ? nowMs + 15 * 60 * 1000 : 0 });
+    if (loginAttempts.size > 10000) for (const [k, v] of loginAttempts) if (v.lockedUntil > 0 && v.lockedUntil < nowMs) loginAttempts.delete(k);
+    res.clearCookie('wxm_session',{path:'/'});
+    res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});
+    return;
+  }
+  loginAttempts.delete(username);
   res.cookie('wxm_session',token,sessionCookie(req));
-  res.json({ok:true});
+  res.json({ok:true, token, expiresAt: Date.now()+86400000});
 }
 storageRouter.post('/login',writeGuard,rateLimit,async (req,res)=>{ await login(req,res,req.body); });
 storageRouter.get('/temporary-access',(_req,res)=>{
@@ -103,7 +139,7 @@ storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true,user:{id:user.id,username:user.username,role:user.role}});
 });
-storageRouter.post('/logout',writeGuard,async (req,res) => {getStore().logout(cookie(req,'wxm_session'));res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
+storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken(req)||cookie(req,'wxm_session');if(t)getStore().logout(t);res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
 storageRouter.patch('/state',writeGuard,(req,res) => {
   const changes = req.body?.changes;
   if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}

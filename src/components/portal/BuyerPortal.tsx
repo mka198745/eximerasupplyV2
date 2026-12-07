@@ -5,7 +5,7 @@ import {
   RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer, Ship, FolderOpen, BadgeCheck,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
-import { apiRequest, initializeDatabaseState } from '../../utils/databaseState';
+import { apiRequest, initializeDatabaseState, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
 interface PortalMe {
@@ -239,7 +239,8 @@ export function BuyerPortal() {
     setLoginBusy(true);
     let loginOk = false;
     try {
-      await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify(password ? { username: username.trim(), password } : { username: username.trim() }) });
+      const loginData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify(password ? { username: username.trim(), password } : { username: username.trim() }) });
+      if (typeof loginData?.token === 'string') setStoredAuthToken(loginData.token);
       loginOk = true;
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Giriş başarısız.');
@@ -264,6 +265,7 @@ export function BuyerPortal() {
 
   const handleLogout = async () => {
     try { await apiRequest('/api/storage/logout', { method: 'POST' }); } catch { /* ignore */ }
+    clearStoredAuthToken();
     window.location.assign('/');
   };
 
@@ -331,7 +333,8 @@ export function BuyerPortal() {
               setLoginError('');
               setLoginBusy(true);
               try {
-                await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: 'demo' }) });
+                const demoData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: 'demo' }) });
+                if (typeof demoData?.token === 'string') setStoredAuthToken(demoData.token);
                 const result = await loadPortalWithRetry();
                 if (!result.ok) { setLoginError('Demo girişi başarılı ancak ' + portalLoadHint(result.error)); setLoginBusy(false); }
               } catch (err) {

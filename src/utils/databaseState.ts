@@ -28,15 +28,31 @@ export function applyServerSnapshot(snapshot:ServerSnapshot){
   if(previous!==JSON.stringify([...values]))emit('wxm_data_updated');
   emit('database-status');
 }
+// ── Başlık token'ı taşıyıcısı (iframe / üçüncü taraf çerez engelleme dayanıklılığı) ──
+// Login yanıtı token'ı döner; burada saklanır ve HER apiRequest'e
+// Authorization: Bearer + X-Auth-Token başlıkları olarak eklenir. Çerezlerin
+// engellendiği ortamlarda oturum bu token'la sürer; normal tarayıcıda çerez de taşınır.
+const AUTH_TOKEN_KEY = 'eximera_auth_token';
+function readStoredToken(): string { try { return window.localStorage.getItem(AUTH_TOKEN_KEY) || ''; } catch { return ''; } }
+export function setStoredAuthToken(token: string | undefined | null) {
+  try { if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token); else window.localStorage.removeItem(AUTH_TOKEN_KEY); } catch { /* localStorage yok — çerez yolu çalışır */ }
+}
+export function clearStoredAuthToken() { setStoredAuthToken(null); }
+
 export async function apiRequest(url:string,options:RequestInit={}){
-  const res=await fetch(url,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json','X-WXM-Request':'1',...options.headers}});
+  const stored=readStoredToken();
+  const res=await fetch(url,{credentials:'same-origin',...options,headers:{
+    'Content-Type':'application/json','X-WXM-Request':'1',
+    ...(stored?{'Authorization':`Bearer ${stored}`,'X-Auth-Token':stored}:{}),
+    ...options.headers}});
   const body=await res.json().catch(()=>({error:'Sunucu geçersiz yanıt verdi.'}));
   if(!res.ok){
     // A stale session can still carry a HttpOnly cookie for an account that was
     // removed or expired. Treat any auth-related rejection the same as a logout
     // so the application returns to the real login screen instead of repeatedly
     // saving with a session the server no longer accepts.
-    if(res.status===401||res.status===403){currentUser=null;emit('database-auth');}
+    if(res.status===401){currentUser=null;clearStoredAuthToken();emit('database-auth');}
+    else if(res.status===403){currentUser=null;emit('database-auth');}
     throw new Error(body.error||body.message||`HTTP ${res.status}`);
   }
   return body;

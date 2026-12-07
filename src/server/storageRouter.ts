@@ -80,19 +80,8 @@ async function login(req:Request,res:Response,credentials:unknown) {
   if(typeof username!=='string'||(password!==undefined&&(typeof password!=='string'||password.length>1024))) {res.status(400).json({error:'Geçersiz giriş.'});return;}
   const db = getMainStore();
   if(!await db.db.prepare('SELECT id FROM users LIMIT 1').get()) {res.status(503).json({error:'Yönetici henüz oluşturulmamış. Sunucuda npm run admin:create komutunu çalıştırın.'});return;}
-  // Şifresiz portal girişi: parola gönderilmemiş/boşsa yalnızca portal kullanıcı doğrulanır.
-  // Yönetici (admin) girişi için parola her zaman zorunludur.
-  if(password===undefined||password==='') {
-    const user=await db.db.prepare('SELECT id,role,active,company_id FROM users WHERE username=?').get(username) as {id:string;role:string;active:number;company_id:string|null} | undefined;
-    if(!user||user.role==='admin'||!user.active||!user.company_id) {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
-    const token=db.createSession(user.id,86400000);
-    if(!token) {res.status(500).json({error:'Oturum oluşturulamadı.'});return;}
-    res.cookie('wxm_session',token,sessionCookie(req));
-    // Token yanıtta da döner: istemci localStorage'a alıp Authorization: Bearer / X-Auth-Token
-    // başlıklarıyla taşır — çerezlerin engellendiği iframe ortamlarında oturum böyle sürer.
-    res.json({ok:true, token, expiresAt: Date.now()+86400000});
-    return;
-  }
+  // Parola zorunlu (demo hesabı ve şifresiz yol kaldırıldı); boş parola geçersiz sayılır.
+  if(password===undefined||password==='') {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
   // Brute-force koruması: aynı kullanıcı adı için 5 hatalı deneme → 15 dakika kilit (bellek içi).
   const nowMs = Date.now();
   const attempt = loginAttempts.get(username);

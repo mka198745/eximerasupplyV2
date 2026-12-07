@@ -236,10 +236,11 @@ export function BuyerPortal() {
     e.preventDefault();
     setLoginError('');
     if (!username.trim()) { setLoginError('Kullanıcı adı girin.'); return; }
+    if (!password) { setLoginError('Parola girin.'); return; }
     setLoginBusy(true);
     let loginOk = false;
     try {
-      const loginData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify(password ? { username: username.trim(), password } : { username: username.trim() }) });
+      const loginData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: username.trim(), password }) });
       if (typeof loginData?.token === 'string') setStoredAuthToken(loginData.token);
       loginOk = true;
     } catch (err) {
@@ -322,33 +323,8 @@ export function BuyerPortal() {
               {loginBusy ? 'Giriş yapılıyor…' : 'Giriş Yap'}
             </button>
           </form>
-          <div className="mt-4 flex items-center gap-3">
-            <div className="h-px flex-1 bg-white/10" />
-            <span className="text-[11px] text-slate-600">Demo hesabı</span>
-            <div className="h-px flex-1 bg-white/10" />
-          </div>
-          <button
-            type="button"
-            onClick={async () => {
-              setLoginError('');
-              setLoginBusy(true);
-              try {
-                const demoData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: 'demo' }) });
-                if (typeof demoData?.token === 'string') setStoredAuthToken(demoData.token);
-                const result = await loadPortalWithRetry();
-                if (!result.ok) { setLoginError('Demo girişi başarılı ancak ' + portalLoadHint(result.error)); setLoginBusy(false); }
-              } catch (err) {
-                setLoginError(err instanceof Error ? err.message : 'Demo girişi başarısız.');
-                setLoginBusy(false);
-              }
-            }}
-            disabled={loginBusy}
-            className="w-full py-2.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-300 text-sm font-bold hover:bg-blue-500/20 transition-colors disabled:opacity-60"
-          >
-            🔑 Demo Alıcı Hesabıyla Giriş
-          </button>
           <p className="mt-5 text-center text-xs text-slate-600">
-            Şifresiz giriş — yalnızca kullanıcı adı ile giriş yapabilirsiniz. Panel içerikleri arama motorlarına indeklendirilmez.
+            Panel içerikleri arama motorlarına indekslenmez.
           </p>
         </div>
       </div>

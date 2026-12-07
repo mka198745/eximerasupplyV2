@@ -303,7 +303,7 @@ Notlar:
 - Adım 3 Passenger'ın çalışan sürecini etkileyebilir (dosyalar silinirken) —
   tüm işlem kesintisiz tek oturumda yapılır, sonunda restart ile taze kod açılır.
 - Admin hesabı, kullanıcılar, firmalar, siparişler canlı DB'de kalır — yeniden
-  kurulum GEREKMEZ. Demo hesabı (`demo`) ilk açılışta otomatik oluşur.
+  kurulum GEREKMEZ. Demo hesabı kaldırıldı — eski 'demo' kullanıcısı ilk açılışta otomatik temizlenir; portal girişinde parola zorunludur.
 - `.env` dosyası panel env'lerinden farklı olarak klasörde tutuluyorsa korunur;
   panel env'leri (Node.js App ayarları) zaten dışarıdadır ve dokunulmaz.
 - Rollback: `cp ~/eximera-yedek-<tarih>.sqlite data/eximera.sqlite` + eski

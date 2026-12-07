@@ -457,17 +457,14 @@ async function seedAllStores(main: DBStore, wxm: DBStore, portal: DBStore): Prom
     for (const [collection, rows] of Object.entries(coffee)) if (Array.isArray(rows)) for (const row of rows) await main.addRecord(`coffee:${collection}`, row);
     await wxm.put('coffee_imported', 'true');
   }
-  // Demo alıcı hesabı — kullanıcı ANA'da, şirketi PORTAL'da.
-  const demoExists = await main.db.prepare("SELECT id FROM users WHERE username='demo'").get();
-  if (!demoExists) {
-    const now = new Date().toISOString();
-    let demoCompany = await portal.db.prepare("SELECT id FROM companies WHERE name='Demo Alıcı Firma'").get() as { id: string } | undefined;
-    if (!demoCompany) {
-      const id = randomUUID();
-      await portal.db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL)').run(id, 'Demo Alıcı Firma', null, 'Almanya', 'USD', now, now);
-      demoCompany = { id };
-    }
-    await main.db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(randomUUID(), 'demo', 'demo-passwordless:not-used', 'company_owner', 'demo@eximera.local', now, demoCompany.id);
+  // Demo hesabı kaldırıldı — eski kurulumlardan kalan 'demo' kullanıcısı ve
+  // verisi olmayan 'Demo Alıcı Firma' şirketi ilk açılışta temizlenir.
+  await main.db.prepare("DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE username='demo')").run();
+  await main.db.prepare("DELETE FROM users WHERE username='demo'").run();
+  const legacyDemoCompany = await portal.db.prepare("SELECT id FROM companies WHERE name='Demo Alıcı Firma'").get() as { id: string } | undefined;
+  if (legacyDemoCompany) {
+    const refRow = await portal.db.prepare('SELECT (SELECT COUNT(*) FROM orders WHERE company_id=?) + (SELECT COUNT(*) FROM quotation_requests WHERE company_id=?) + (SELECT COUNT(*) FROM support_tickets WHERE company_id=?) + (SELECT COUNT(*) FROM documents WHERE company_id=?) + (SELECT COUNT(*) FROM payments WHERE company_id=?) + (SELECT COUNT(*) FROM invoices WHERE company_id=?) + (SELECT COUNT(*) FROM portal_notifications WHERE company_id=?) AS c').get(legacyDemoCompany.id) as { c: number };
+    if (Number(refRow.c) === 0) await portal.db.prepare('DELETE FROM companies WHERE id=?').run(legacyDemoCompany.id);
   }
   if (process.env.WXM_ADMIN_USERNAME && process.env.WXM_ADMIN_PASSWORD && !(await main.db.prepare('SELECT id FROM users LIMIT 1').get())) {
     await main.createAdmin(process.env.WXM_ADMIN_USERNAME, process.env.WXM_ADMIN_PASSWORD);

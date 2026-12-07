@@ -432,7 +432,7 @@ export function Hero({ mode = 'default', cms }: { mode?: 'default' | 'turnkey'; 
                 alt="EXIMERA emblem"
                 className="block"
                 style={{
-                  height: 'clamp(280px, 38vw, 520px)',
+                  height: 'clamp(200px, 28vw, 380px)',
                   width: 'auto',
                   maxWidth: 'none',
                   objectFit: 'contain',

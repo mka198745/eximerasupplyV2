@@ -45,7 +45,7 @@ Birleştirme + sha256: `hosting/parts/BIRLESTIRME.txt`
 ```bash
 cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 # sha256 doğrula:
-# 652fa2a9ce6576e8cc5ebffb88d26c6245edc84eb806767478e820ce6b7ed460
+# 4ea94555cf9345055c3978e23c1162e9757785c488cb083b28dc66bcc2db3c3b
 ```
 
 **⚠️ GÜNCELLEME UYARISI (zip v2, canlıda kurulu olan sürümün üzerine):**
@@ -193,7 +193,7 @@ cd ../..
 # 3) Birleştir + bütünlük doğrula
 cat hosting/parts/eximera.part-00 hosting/parts/eximera.part-01 hosting/parts/eximera.part-02 > ~/eximera-prebuilt.zip
 sha256sum ~/eximera-prebuilt.zip
-#   v2 beklenen: 652fa2a9ce6576e8cc5ebffb88d26c6245edc84eb806767478e820ce6b7ed460
+#   v2 beklenen: 4ea94555cf9345055c3978e23c1162e9757785c488cb083b28dc66bcc2db3c3b
 
 # 4) Zip'i aç — CANLI VERİYİ KORUYARAK (data/* hariç!)
 unzip -q ~/eximera-prebuilt.zip -x "data/*"
@@ -278,7 +278,7 @@ mkdir -p ~/eximera-parts
 for p in 00 01 02; do wget -q -O ~/eximera-parts/eximera.part-$p $BASE/eximera.part-$p; done
 cat ~/eximera-parts/eximera.part-00 ~/eximera-parts/eximera.part-01 ~/eximera-parts/eximera.part-02 > ~/eximera-prebuilt.zip
 sha256sum ~/eximera-prebuilt.zip
-#   v5 beklenen: 652fa2a9ce6576e8cc5ebffb88d26c6245edc84eb806767478e820ce6b7ed460
+#   v5 beklenen: 4ea94555cf9345055c3978e23c1162e9757785c488cb083b28dc66bcc2db3c3b
 #   EŞLEŞMİYORSA DEVAM ETME — parçalar eksik/bozuk demektir.
 
 # 3) Uygulama klasörünü boşalt — SADECE data/ ve .env korunur

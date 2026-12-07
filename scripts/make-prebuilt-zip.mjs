@@ -52,6 +52,7 @@ for (const file of [
   ".env.example",
   "README.md",
   "KURULUM.txt",
+  "guncelleme.md",
 ]) {
   cpSync(path.join(root, file), path.join(staging, file));
 }

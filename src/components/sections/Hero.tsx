@@ -270,7 +270,7 @@ export function Hero({ mode = 'default', cms }: { mode?: 'default' | 'turnkey'; 
 
       {/* ── Main content ── */}
       <div className="relative z-10 flex-1 flex items-center">
-        <div className="max-w-[1400px] w-full mx-auto px-6 md:px-10 lg:px-16 py-20 md:py-28">
+        <div className="max-w-[1400px] w-full mx-auto px-6 md:px-10 lg:px-16 pt-32 md:pt-44 pb-20 md:pb-28">
           <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between lg:gap-12" ref={headlineRef}>
             <div className="max-w-3xl lg:max-w-4xl w-full">
             {/* Headline — main lines, large and eye-catching */}

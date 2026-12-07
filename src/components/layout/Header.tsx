@@ -362,11 +362,11 @@ export function Header() {
   };
 
   const navLinkClass = cn(
-    'flex items-center gap-1 px-3 py-2 text-sm font-medium rounded-lg',
+    'flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold tracking-wide rounded-full border whitespace-nowrap',
     theme === 'light'
-      ? 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
-      : 'text-slate-300 hover:text-white hover:bg-white/5',
-    'transition-all duration-150'
+      ? 'border-slate-200/90 bg-white/60 text-slate-700 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50/80 hover:shadow-sm'
+      : 'border-white/10 bg-white/[0.04] text-slate-300 hover:text-white hover:border-white/25 hover:bg-white/[0.08]',
+    'transition-all duration-200 hover:scale-[1.03] active:scale-[0.97]'
   );
 
   return (
@@ -430,7 +430,9 @@ export function Header() {
                     className={cn(
                       navLinkClass,
                       isHomeActive && (
-                        theme === 'light' ? 'bg-blue-50 text-blue-600 font-bold shadow-xs' : 'bg-blue-900/40 text-blue-400 font-bold border border-blue-500/30'
+                        theme === 'light'
+                          ? 'bg-blue-600 border-blue-600 text-white font-bold shadow-md shadow-blue-600/25'
+                          : 'bg-blue-500 border-blue-400/60 text-white font-bold shadow-md shadow-blue-500/30'
                       )
                     )}
                   >
@@ -455,7 +457,9 @@ export function Header() {
                       className={cn(
                         navLinkClass, 
                         (activeDropdown === 'Explore' || activeDropdown === 'Keşfet' || isBlogPageActive) && (
-                          theme === 'light' ? 'bg-slate-100 text-blue-600 font-bold' : 'bg-white/10 text-white font-bold'
+                          theme === 'light'
+                            ? 'bg-blue-600 border-blue-600 text-white font-bold shadow-md shadow-blue-600/25'
+                            : 'bg-blue-500 border-blue-400/60 text-white font-bold shadow-md shadow-blue-500/30'
                         ),
                         "flex items-center gap-1 cursor-pointer"
                       )}
@@ -578,14 +582,14 @@ export function Header() {
                           setIsProductsHovered(prev => !prev);
                         }}
                         className={cn(
-                          "flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-sm border whitespace-nowrap transition-all duration-150 hover:scale-[1.02] active:scale-[0.98] cursor-pointer",
+                          "flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold rounded-full border whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] cursor-pointer",
                           (isProductsActive || isProductsHovered)
                             ? theme === 'light'
-                              ? "bg-emerald-600 border-emerald-600 text-white shadow-md shadow-emerald-600/20"
-                              : "bg-emerald-500 border-emerald-500 text-white shadow-md shadow-emerald-500/30"
+                              ? "bg-gradient-to-r from-emerald-600 to-teal-600 border-transparent text-white shadow-md shadow-emerald-600/30"
+                              : "bg-gradient-to-r from-emerald-500 to-teal-500 border-transparent text-white shadow-md shadow-emerald-500/30"
                             : theme === 'light'
-                              ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                              : "bg-emerald-950/40 border-emerald-900/40 text-emerald-300 hover:bg-emerald-900/50"
+                              ? "bg-emerald-50/80 border-emerald-200/90 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 hover:shadow-sm"
+                              : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400/50"
                         )}
                       >
                         <span>📦</span>
@@ -599,10 +603,10 @@ export function Header() {
                     <a
                       href={headerConfig?.buyerPortalHref || "/portal"}
                       className={cn(
-                        "flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-bold rounded-lg shadow-sm border whitespace-nowrap transition-all duration-150 hover:scale-[1.02] active:scale-[0.98]",
+                        "flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-bold rounded-full whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] hover:brightness-110",
                         theme === 'light'
-                          ? "bg-[#0B1F3A] border-[#0B1F3A] text-white hover:bg-blue-700 hover:border-blue-700 shadow-md shadow-[#0B1F3A]/20"
-                          : "bg-blue-600 border-blue-600 text-white hover:bg-blue-500 hover:border-blue-500 shadow-md shadow-blue-600/30"
+                          ? "bg-gradient-to-r from-[#0B1F3A] via-[#123055] to-blue-800 text-white border border-blue-900/20 shadow-lg shadow-[#0B1F3A]/30 hover:shadow-blue-700/40"
+                          : "bg-gradient-to-r from-blue-600 to-blue-500 text-white border border-blue-400/30 shadow-lg shadow-blue-600/30 hover:shadow-blue-500/50"
                       )}
                     >
                       <span>🛡️</span>

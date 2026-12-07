@@ -443,11 +443,11 @@ export function Hero({ mode = 'default', cms }: { mode?: 'default' | 'turnkey'; 
               <img
                 src="/eximera-hero-text.png"
                 alt="EXIMERA SUPPLY CHAIN, ONE PARTNER, FULL CONTROL"
-                className="block mt-6"
+                className="block mt-6 max-w-full"
                 style={{
                   height: 'auto',
                   width: 'auto',
-                  maxWidth: 'min(480px, 44vw)',
+                  maxWidth: 'min(600px, 100%)',
                   objectFit: 'contain',
                 }}
                 decoding="async"

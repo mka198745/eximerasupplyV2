@@ -106,9 +106,17 @@ curl -s https://ALANADINIZ/api/health
 ls data/*.sqlite
 #   → eximera.sqlite (ANA) + wxm.sqlite (WXM) + portal.sqlite (PORTAL)
 
-# Göç sürümü (ANA DB'de v9'a ulaşmış olmalı)
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
+# Göç sürümü — PORTAL DB'de v9 beklenir (modüler yapı: göçler portal.sqlite'ta;
+# ANA DB'nin kendi schema_migrations'ı eski tek-dosya döneminden kalıntıdır, önemsizdir)
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
 #   → {"v":9}
+
+# ANA DB yalnız çekirdek tabloları içermeli (portal tabloları split ile taşınmış olmalı):
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name\").all().map(r=>r.name);console.log('ANA tablolar:',t.join(','));console.log('users:',db.prepare('SELECT COUNT(*) c FROM users').get().c)"
+#   → ANA tablolar: records,schema_migrations,sessions,users  (+ users sayısı canlı hesapların)
+
+# Portal verisi korunmuş mu:
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 ```
 
 Tarayıcı kontrolleri:

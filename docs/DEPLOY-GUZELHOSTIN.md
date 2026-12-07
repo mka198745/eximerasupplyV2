@@ -293,8 +293,8 @@ unzip -q ~/eximera-prebuilt.zip -x "data/*"
 mkdir -p tmp && touch tmp/restart.txt
 curl -s https://ALANADINIZ/api/health
 #   → {"ok":true,...,"smtp":{...}}
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
-#   → {"v":9} (ilk açılışta v5–v9 göçleri otomatik; order_documents → documents taşınır)
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
+#   → {"v":9} — modüler yapıda göç kayıtları PORTAL DB'dedir (ANA'nınki eski kalıntıdır, önemsiz)
 ls data/*.sqlite
 #   → eximera.sqlite (ANA) + wxm.sqlite (WXM) + portal.sqlite (PORTAL)
 ```

@@ -19,7 +19,7 @@ import { categoryColors } from './categoryColors';
 import { cn } from '../../utils/cn';
 
 export function Blog() {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -231,8 +231,8 @@ export function Blog() {
   const handleAddComment = async (newComment: BlogComment) => {
     try {
       await apiRequest(`/api/storage/blog/${encodeURIComponent(newComment.postId)}/comment`,{method:'POST',body:JSON.stringify(newComment)});
-      alert('Yorumunuz kaydedildi. Yönetici onayından sonra yayınlanacaktır.');
-    } catch(error) {alert(error instanceof Error ? error.message : 'Yorum kaydedilemedi.');}
+      alert(language === 'tr' ? 'Yorumunuz kaydedildi. Yönetici onayından sonra yayınlanacaktır.' : 'Your comment has been saved. It will be published after moderator approval.');
+    } catch(error) {alert(error instanceof Error ? error.message : (language === 'tr' ? 'Yorum kaydedilemedi.' : 'The comment could not be saved.'));}
   };
 
   // Filter published posts
@@ -366,7 +366,7 @@ export function Blog() {
                 </div>
               )}
               <span className="absolute top-4 left-4 bg-amber-400 text-slate-950 font-black text-xs uppercase px-3 py-1 rounded-full shadow-md">
-                ★ Editörün Seçimi
+                ★ {t('Editörün Seçimi')}
               </span>
             </div>
 
@@ -401,7 +401,7 @@ export function Blog() {
                 </div>
 
                 <div className="flex items-center gap-1.5 font-bold text-blue-600 group-hover:translate-x-1 transition-transform">
-                  <span>Yazıyı Oku</span>
+                  <span>{t('Yazıyı Oku')}</span>
                   <ArrowRight size={14} />
                 </div>
               </div>
@@ -414,7 +414,7 @@ export function Blog() {
           <div className="text-center py-20 bg-white border border-slate-200 rounded-3xl p-8 shadow-xs">
             <Sparkles size={36} className="mx-auto text-slate-400 mb-3" />
             <h3 className="text-lg font-bold text-slate-800">{t('Makale bulunamadı')}</h3>
-            <p className="text-slate-500 text-xs mt-1">Arama teriminizi veya kategori filtrenizi değiştirmeyi deneyin.</p>
+            <p className="text-slate-500 text-xs mt-1">{t('Arama teriminizi veya kategori filtrenizi değiştirmeyi deneyin.')}</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

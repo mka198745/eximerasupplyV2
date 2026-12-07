@@ -817,5 +817,55 @@ export const translations: Record<string, string> = {
   'Describe your products or capacity': 'Ürünlerinizi veya kapasitenizi açıklayın',
   'Briefly describe your factory, capacity, or certifications': 'Fabrikanız, kapasiteniz veya sertifikalarınız hakkında kısa bilgi verin',
   'Tedarikçimiz Ol': 'Tedarikçimiz Ol',
-  'Become Our Supplier Now': 'Hemen Tedarikçimiz Olun →'
+  'Become Our Supplier Now': 'Hemen Tedarikçimiz Olun →',
+  'What Does the EXIMERA Supply Chain Do': 'EXİMERA TEDARİK ZİNCİRİ NE İŞ YAPAR',
+
+  'EXIMERA Supply Chain': 'EXIMERA TEDARİK ZİNCİRİ',
+
+  'For the products you want to source from us, we are your single point of contact across the entire process — internationally valid independent quality-inspection reports, safe loading supervision, customs clearance, freight, and delivery all the way to your warehouse.': 'Bizden tedarik etmek istediğiniz ürünler için; Uluslararası geçerli olan bağımsız kalite kontrol raporları, güvenli yükleme gözetimi, gümrükleme, nakliye ve depo teslimatına kadar uzanan tüm süreçte tek muhatabız.',
+
+  'Eximera Trade is not merely a company you buy products from — it is your solution partner, building long-term sourcing trust.': 'Eximera Trade, yalnızca ürün satın aldığınız bir firma değil; uzun vadeli tedarik güveninizi inşa eden çözüm ortağınızdır.',
+
+  'One Supplier. One Invoice. One Point of Contact. One Responsibility.': 'Tek Tedarikçi. Tek Fatura. Tek Muhatap. Tek Sorumluluk.',
+
+  'Doing business on the international stage is like dancing with an elephant: at every step, massive obstacles arise — customs, logistics, regulation, and cultural differences. We are global supply-chain architects who turn those obstacles into stepping stones. As your single contractor, we manage the entire process end to end on your behalf — eliminating complexity and delivering ONE INVOICE, ONE POINT OF CONTACT, and ONE RESPONSIBILITY.': 'Uluslararası arenada iş yapmak, bir fili dans ettirmek gibidir; her adımda gümrük, lojistik, mevzuat ve kültürel farklılıklar gibi devasa engeller çıkar. Biz, bu engelleri birer basamak haline getiren global tedarik zinciri mimarlarıyız. Tek yüklenici olarak, sizin adınıza tüm süreci uçtan uca yönetiyor; karmaşayı ortadan kaldırarak size TEK FATURA, TEK MUHATAP ve TEK SORUMLULUK sunuyoruz.',
+
+  'Single Point of Contact': 'Tek Muhatap',
+
+  'Manage all of your orders — from purchase through delivery — through a single sourcing partner, Eximera Supply Chain, instead of juggling multiple manufacturers, complex operations, and countless suppliers.': 'Farklı üreticiler, karmaşık operasyonlar ve çok sayıda tedarikçiyle tek tek uğraşmadan, siparişlerinizin; satın alımından başlayarak tüm süreçleri tedarikçiniz Eximera Tedarik Zinciri üzerinden yönetin.',
+
+  'Quality · Price · Delivery': 'Kalite · Fiyat · Teslimat',
+
+  'We combine quality, competitive pricing, and on-time delivery in every order — executed with single-point responsibility from preparation to warehouse delivery.': 'Her siparişte kalite, rekabetçi fiyat ve zamanında teslimatı bir arada sunuyoruz; hazırlıktan depo teslimatına tek sorumlulukla yürütüyoruz.',
+
+  'Trust & Predictability': 'Güven & Öngörü',
+
+  'We eliminate the uncertainties of international sourcing, making your procurement process reliable, predictable, and sustainable.': 'Uluslararası tedarikte karşılaşabileceğiniz belirsizlikleri ortadan kaldırıp satın alma sürecinizi güvenilir, öngörülebilir ve sürdürülebilir hale getiriyoruz.',
+
+  'Your Single, Responsible Sourcing Partner': 'Tek Sorumlu Tedarik Ortağınız',
+
+  'Foreign Trade, Logistics &': 'Dış Ticaret, Lojistik &',
+
+  'Sourcing Guide': 'Tedarik Rehberi',
+
+  'Field-tested analyses from our expert team: supplier audits, Incoterms rules, quality control, and global logistics.': 'Saha tecrübesine sahip uzman ekibimizden tedarikçi denetimi, Incoterms kuralları, kalite kontrol ve küresel lojistik analizleri.',
+
+  'No articles found': 'Makale bulunamadı',
+
+  'Try changing your search term or category filter.': 'Arama teriminizi veya kategori filtrenizi değiştirmeyi deneyin.',
+
+  'Show All Articles': 'Tüm Makaleleri Göster',
+
+  'Join Our Weekly Newsletter': 'Haftalık Bültenimize Katılın',
+
+  'Read Article': 'Yazıyı Oku',
+
+  'Editor\'s Choice': 'Editörün Seçimi',
+
+  'Your comment has been saved. It will be published after moderator approval.': 'Yorumunuz kaydedildi. Yönetici onayından sonra yayınlanacaktır.',
+
+  'The comment could not be saved.': 'Yorum kaydedilemedi.',
+
+  'Comprehensive field analyses and guides on international trade and logistics.': 'Uluslararası dış ticaret ve lojistik süreçlerine yönelik kapsamlı saha analizleri ve rehber içerik.',
+
 };

@@ -278,7 +278,7 @@ export function HomeKnowledgeCenter({ cms }: { cms?: Partial<SectionInstance> } 
                         "text-xs sm:text-sm line-clamp-2 leading-relaxed font-normal",
                         theme === 'light' ? "text-slate-600" : "text-slate-400"
                       )}>
-                        {post.excerpt || 'Uluslararası dış ticaret ve lojistik süreçlerine yönelik kapsamlı saha analizleri ve rehber içerik.'}
+                        {post.excerpt || (language === 'tr' ? 'Uluslararası dış ticaret ve lojistik süreçlerine yönelik kapsamlı saha analizleri ve rehber içerik.' : 'Comprehensive field analyses and guides on international trade and logistics.')}
                       </p>
                     </div>
 

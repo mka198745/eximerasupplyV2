@@ -12,6 +12,17 @@ interface LanguageContextType {
 
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined);
 
+// TR → EN ters sözlük: bazı bileşenler Türkçe sabitleri t()'ye geçirir (ör.
+// EximeraTradeWhy bölüm başlıkları). EN modunda bu sabitler sözlükteki EN
+// karşılıklarına çevrilir; sözlükte yoksa metin olduğu gibi döner.
+const reverseTranslations: Record<string, string> = (() => {
+  const map: Record<string, string> = {};
+  for (const [en, tr] of Object.entries(translations)) {
+    if (!(tr in map)) map[tr] = en;
+  }
+  return map;
+})();
+
 export function LanguageProvider({ children }: { children: ReactNode }) {
   // Always default to 'tr' as requested: Türkçe first, English second.
   const [language, setLanguageState] = useState<Language>(() => {
@@ -36,7 +47,8 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     if (language === 'tr') {
       return translations[text] ?? text;
     }
-    return text;
+    // EN modu: bileşenlere gömülü Türkçe sabitler ters sözlükle İngilizceleşir.
+    return reverseTranslations[text] ?? text;
   };
 
   return (

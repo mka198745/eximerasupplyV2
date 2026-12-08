@@ -28,7 +28,10 @@ const LEGACY_HOME_COPY: Record<string, { title?: string; subtitle?: string; tagl
   'sec-why-turnkey': {
     subtitle: "Don't get lost dealing with manufacturers, logistics providers, insurers, and inspectors — Focus on your products; leave the supply chain to us. LET US BE THE SINGLE CONTACT FOR THE ENTIRE PROCESS AS YOUR SUPPLIER.",
     tagline: 'WHY PARTNER WITH EXIMERA',
-    cards: [{ id: 'c-1', title: 'Local Expert, Global Network' }]
+    cards: [
+      { id: 'c-1', title: 'Local Expert, Global Network' },
+      { id: 'c-2', desc: 'Pre-audited manufacturers across Asia & Europe, ready to match your product requirements.' }
+    ]
   },
   'sec-process-turnkey': { tagline: 'İŞ AKIŞI PROTOKOLÜ' },
   'sec-industries-turnkey': {
@@ -64,10 +67,20 @@ export function upgradeHomepageCopy(
   // kullanıcı tarafından düzenlenmiş başlıklar dokunulmaz.
   if (Array.isArray(legacy.cards) && Array.isArray(section.content?.cards) && Array.isArray(defaults.content?.cards)) {
     updated.content.cards = section.content.cards.map((card: { id?: string; title?: string; desc?: string }, i: number) => {
-      const stale = legacy.cards?.find((lc) => lc.title === card.title);
+      // Bayat alan: başlık VEYA açıklama eski kalıpla birebir eşleşiyorsa (kullanıcı
+      // düzenlemesi değil) varsayılanın güncel değeriyle değiştirilir.
+      const stale = legacy.cards?.find((lc) =>
+        (lc.title !== undefined && lc.title === card.title) ||
+        (lc.desc !== undefined && lc.desc === card.desc)
+      );
       if (!stale) return card;
       const fresh = defaults.content.cards[i % defaults.content.cards.length];
-      return fresh ? { ...card, title: fresh.title ?? card.title } : card;
+      if (!fresh) return card;
+      return {
+        ...card,
+        title: stale.title !== undefined && stale.title === card.title ? (fresh.title ?? card.title) : card.title,
+        desc: stale.desc !== undefined && stale.desc === card.desc ? (fresh.desc ?? card.desc) : card.desc,
+      };
     });
   }
   return updated;

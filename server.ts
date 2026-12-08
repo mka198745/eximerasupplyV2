@@ -22,6 +22,15 @@ import { createApiApp } from "./src/server/apiApp";
 import { initStore } from "./src/server/database";
 import { seedKnowledgeBase } from "./src/server/ruleEngine";
 
+// ── Kurulum modları ──────────────────────────────────────────────────────────
+// ADMIN_MODE=true        → Bu kurulum YALNIZCA admin portalıdır (/wxm); diğer tüm
+//                          sayfa yolları /wxm'e yönlendirilir. Ayrı subdomain'de,
+//                          ayrı Setup Node.js App ile çalışır (scripts/start-admin.mjs).
+// PUBLIC_BLOCKS_ADMIN=true → Halka açık kurulumda admin yüzeyini kapat (/wxm → '/').
+//                          Admin subdomain hazır olduğunda ana app'te açılır.
+const ADMIN_MODE = process.env.ADMIN_MODE === 'true' || process.env.ADMIN_MODE === '1';
+const PUBLIC_BLOCKS_ADMIN = process.env.PUBLIC_BLOCKS_ADMIN === 'true';
+
 async function start() {
   // Veritabanı & bilgi havuzu başlat (SQLite sync / MySQL async)
   await initStore();
@@ -47,6 +56,16 @@ async function start() {
     // ── SPA static dosyaları (public/) ──────────────────────────────
     // Next.js'in public/ dir'ini kendi sıraya koyar; express static kullanma
     // (next'in public serve'i zaten işi yapar, burada duplicate yok)
+
+    // ── Kurulum modu yönlendirmeleri (sayfa yolları) ────────────────
+    const isAsset = pathname.startsWith('/_next/') || pathname.startsWith('/api/') || pathname.startsWith('/php/')
+      || pathname === '/favicon.ico' || pathname === '/robots.txt' || pathname.startsWith('/eximera')
+      || /\.(png|jpg|jpeg|svg|ico|webp|txt|xml|json|css|js|map|woff|woff2|ttf|otf)$/.test(pathname);
+    if (ADMIN_MODE) {
+      if (!isAsset && !pathname.startsWith('/wxm')) { res.writeHead(302, { Location: '/wxm' }); return res.end(); }
+    } else if (PUBLIC_BLOCKS_ADMIN && (pathname.startsWith('/wxm') || pathname === '/admin')) {
+      res.writeHead(302, { Location: '/' }); return res.end();
+    }
 
     // ── API route'lar → Express ─────────────────────────────────────
     // Next.js route handler'lar 'app/api/*' altında da var;
@@ -75,10 +94,10 @@ async function start() {
     return nextApp.getRequestHandler()(req, res);
   });
 
-  const PORT = parseInt(process.env.PORT || "3000", 10);
+  const PORT = parseInt(process.env.PORT || (ADMIN_MODE ? "3001" : "3000"), 10);
   server.listen(PORT, () => {
     console.log(`\n🚀 EXIMERA Supply Chain çalışıyor: http://localhost:${PORT}`);
-    console.log(`   Mode: ${process.env.NODE_ENV === "production" ? "production" : "development"}`);
+    console.log(`   Mode: ${process.env.NODE_ENV === "production" ? "production" : "development"}${ADMIN_MODE ? " (ADMIN PORTALI)" : ""}`);
     console.log(`   Veritabanı: SQLite (${process.env.SQLITE_PATH || "./data/eximera.sqlite"})`);
     console.log(`   AI: kural tabanlı (LLM yok)\n`);
   });

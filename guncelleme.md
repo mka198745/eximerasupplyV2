@@ -161,6 +161,62 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 # → "Yönetici parolası güncellendi: admin" — restart gerekmez
 ```
 
+## 8) Admin portalı — ayrı kurulum (ADMIN_MODE + passkey)
+
+> Zip v13+ ile geldi. Aynı codebase iki kurulum olarak çalışır:
+> **ANA app** (public, `scripts/start-standalone.mjs`) + **ADMIN app** (yalnız admin,
+> `scripts/start-admin.mjs`, ayrı subdomain). Oturumlar bileşiktir: admin oturumları
+> ANA DB'deki `admin_sessions` tablosunda tutulur ve yalnız admin kurulumda geçerlidir;
+> genel oturumlar admin kurulumda çözülmez. Passkey (WebAuthn) ikinci faktör altyapısı
+> her iki kurulumda yüklenir; passkey kaydı admin subdomain'inde yapılmalıdır
+> (passkey'ler alan adına bağlıdır).
+
+### 8a) cPanel → ikinci Node.js uygulaması
+
+1. cPanel → Setup Node.js App → **Create Application**:
+   - Application Root: `public_html/eximerasupply` (aynı klasör — dosya seti ortak)
+   - Application Startup File: `scripts/start-admin.mjs`
+   - Node 24 (diğer app ile aynı)
+2. Environment Variables (admin app'e):
+   ```
+   ADMIN_MODE=true
+   ADMIN_SESSION_COOKIE=eximera_admin_session
+   ADMIN_RP_ID=admin.alanadiniz.com
+   ADMIN_ORIGIN=https://admin.alanadiniz.com
+   ADMIN_PASSKEY_REQUIRED=true
+   ```
+   (DB_ENGINE / SQLITE_PATH ana app ile aynı — ortak veritabanı)
+3. **Subdomain**: cPanel → Domains → `admin.alanadiniz.com` → Document Root yukarıdaki
+   app klasörüne işaret etsin; DNS kaydı eklenir. SSL'i Let's Encrypt ile ver.
+4. **IP kısıtı (önerilir)**: `public_html/eximerasupply/.htaccess` — admin app'in
+   Passenger girişine YALNIZ izin verilen IP'ler için:
+   ```apache
+   # Ek: admin subdomain'i dışarıya kapalı (ana domain etkilenmez)
+   <If "%{HTTP_HOST} == 'admin.alanadiniz.com' && !(%{REMOTE_ADDR} =~ m#^X\.X\.X\.X#)">
+     Require all denied
+   </If>
+   ```
+   (veya cPanel → Directory Privacy ile admin yolu parola korumasına al)
+5. Restart: `mkdir -p tmp && touch tmp/restart.txt`
+
+### 8b) İlk passkey kaydı (admin subdomain tarayıcısında)
+
+1. `https://admin.alanadiniz.com` → `/wxm` login → parola ile giriş (hiç passkey
+   yokken tek istisna olarak açılır, `passkeySetupPending` ile panel kayıt ister)
+2. Sağ üst → profil → **Güvenlik Anahtarları (Passkey)** → "Anahtar Kaydet"
+   → tarayıcı biyometrik/PIN doğrulaması → kayıt tamamlanır
+3. Çıkış yap → tekrar giriş → **parola + passkey iki adımlı akış** çalışır
+4. Bir sonraki revizyonda ANA app env'ine `PUBLIC_BLOCKS_ADMIN=true` eklenir →
+   ana domain'deki `/wxm` kapanır; admin yalnız subdomain'den erişilir
+
+### 8c) Notlar
+
+- `ADMIN_PASSKEY_REQUIRED=false` → passkey isteğe bağlı (tek adımlı parola girişi)
+- ADMIN_MODE kurulumda temporary-login / passwordless-login **kapalıdır**
+- Passkey'ler RP ID'ye bağlıdır: subdomain değişirse yeniden kayıt gerekir
+- `ADMIN_RP_ID` / `ADMIN_ORIGIN` env'leri subdomain kesinleşince MUTLAKA sabitlenmeli
+  (aksi halde Host başlığından türetilir)
+
 ## Sorun giderme
 
 | Belirti | Çözüm |

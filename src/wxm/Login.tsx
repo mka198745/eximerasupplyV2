@@ -10,6 +10,11 @@ interface LoginProps {
   onExit: () => void;
 }
 
+interface PasskeyChallenge {
+  challengeId: string;
+  options: Parameters<typeof import('@simplewebauthn/browser').startAuthentication>[0]['optionsJSON'];
+}
+
 export default function Login({ onLoginSuccess, onExit }: LoginProps) {
   const { language } = useLanguage();
   const [username, setUsername] = useState('');
@@ -17,6 +22,8 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [passkeyChallenge, setPasskeyChallenge] = useState<PasskeyChallenge | null>(null);
+  const [passkeyPending, setPasskeyPending] = useState(false);
 
   const [temporaryAccess,setTemporaryAccess] = useState<{username:string;expiresAt:number}|null>(null);
   const [passwordless,setPasswordless] = useState(false);
@@ -27,15 +34,40 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
     const interval=window.setInterval(()=>setTemporaryAccess(current=>current && current.expiresAt>Date.now()?current:null),1000);
     return ()=>{active=false;window.clearInterval(interval);};
   },[]);
+  const finishLogin = async () => {
+    await flushDatabaseState();
+    await initializeDatabaseState();
+    onLoginSuccess('admin');
+  };
+
   const signIn = async (temporary=false, passwordlessMode=false) => {
     setError(''); setIsSubmitting(true);
     try {
-      await apiRequest(passwordlessMode ? '/api/storage/passwordless-login' : temporary ? '/api/storage/temporary-login' : '/api/storage/login', {method:'POST',body:JSON.stringify(passwordlessMode ? {} : temporary ? {} : {username,password})});
-      await flushDatabaseState();
-      await initializeDatabaseState();
-      onLoginSuccess('admin');
+      const resp = await apiRequest(passwordlessMode ? '/api/storage/passwordless-login' : temporary ? '/api/storage/temporary-login' : '/api/storage/login', {method:'POST',body:JSON.stringify(passwordlessMode ? {} : temporary ? {} : {username,password})}) as { passkeyRequired?: boolean; passkeySetupPending?: boolean; challengeId?: string; options?: PasskeyChallenge['options'] };
+      // ADMIN_MODE + kayıtlı passkey: parola doğru ama oturum verilmedi → 2. adım.
+      if (resp?.passkeyRequired && resp.challengeId && resp.options) {
+        setPasskeyChallenge({ challengeId: resp.challengeId, options: resp.options });
+        setIsSubmitting(false);
+        return;
+      }
+      await finishLogin();
     } catch(error) {setError(error instanceof Error ? error.message : 'Giriş başarısız.');}
     finally {setIsSubmitting(false);}
+  };
+
+  const verifyPasskey = async () => {
+    if (!passkeyChallenge) return;
+    setError(''); setPasskeyPending(true);
+    try {
+      const { startAuthentication } = await import('@simplewebauthn/browser');
+      const assertion = await startAuthentication({ optionsJSON: passkeyChallenge.options });
+      await apiRequest('/api/storage/passkey/auth-verify', {method:'POST',body:JSON.stringify({challengeId: passkeyChallenge.challengeId, assertion})});
+      await finishLogin();
+    } catch (error) {
+      setError(error instanceof Error ? (error.name === 'NotAllowedError' ? 'Güvenlik anahtarı işlemi iptal edildi.' : error.message) : 'Doğrulama başarısız.');
+    } finally {
+      setPasskeyPending(false);
+    }
   };
 
   return (
@@ -104,8 +136,47 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
               <button type="button" disabled={isSubmitting} onClick={()=>void signIn(true)} className="w-full rounded-lg bg-amber-900 text-white px-4 py-3 text-sm font-bold disabled:opacity-50">{isSubmitting ? 'Doğrulanıyor...' : 'Geçici Hesapla Otomatik Giriş'}</button>
             </section>}
 
+            {/* Passkey ikinci adım paneli */}
+            {passkeyChallenge && (
+              <section aria-label="Güvenlik anahtarı doğrulaması" className="rounded-xl border border-blue-300 bg-blue-50 p-5 space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-md shadow-blue-600/25">
+                    <KeyRound size={20} />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-blue-950">İkinci Adım: Güvenlik Anahtarı</h3>
+                    <p className="text-[11px] text-blue-900 leading-relaxed">Parolanız doğrulandı. Cihazınızın biyometrik/PIN doğrulamasını tamamlayın.</p>
+                  </div>
+                </div>
+                {error && (
+                  <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold">{error}</div>
+                )}
+                <button
+                  type="button"
+                  disabled={passkeyPending}
+                  onClick={() => void verifyPasskey()}
+                  className="w-full rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-extrabold py-3.5 shadow-lg shadow-blue-600/25 transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {passkeyPending ? (
+                    <>
+                      <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                      Doğrulanıyor...
+                    </>
+                  ) : 'Güvenlik Anahtarıyla Doğrula'}
+                </button>
+                <button
+                  type="button"
+                  disabled={passkeyPending}
+                  onClick={() => { setPasskeyChallenge(null); setError(''); }}
+                  className="w-full text-[11px] font-bold text-blue-900 hover:text-blue-700 underline cursor-pointer disabled:opacity-50"
+                >
+                  Farklı hesapla baştan başla
+                </button>
+              </section>
+            )}
+
             {/* Form */}
-            <form onSubmit={e=>{e.preventDefault();void signIn();}} className="space-y-4">
+            {!passkeyChallenge && <form onSubmit={e=>{e.preventDefault();void signIn();}} className="space-y-4">
               {error && (
                 <motion.div
                   initial={{ opacity: 0, y: -5 }}
@@ -215,7 +286,7 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
                   <span>{language === 'tr' ? 'Giriş Yap' : 'Sign In'}</span>
                 )}
               </button>
-            </form>
+            </form>}
           </div>
 
           <p className="mt-6 text-xs text-slate-500">Yönetici hesabı sunucuda oluşturulur. Oturum SQLite veritabanında ve HttpOnly çerez ile doğrulanır.</p>

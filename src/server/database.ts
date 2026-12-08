@@ -91,6 +91,16 @@ export class SQLiteStore {
       this.ensureColumn('users','active','active INTEGER NOT NULL DEFAULT 1');
       this.ensureColumn('users','email','email TEXT');
       this.migrateFromLegacySingleFile();
+      // v10 — Admin portal (ADMIN_MODE) ayrı oturum tablosu + WebAuthn passkey kayıtları.
+      // admin_sessions, sessions'tan BİLEŞİKTİR: ana app'in oturumları admin app'inde,
+      // admin app'in oturumları ana app'te geçersizdir (origen-bağımlı oturum ayrımı).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS admin_sessions(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at INTEGER NOT NULL, created_at TEXT NOT NULL, ip TEXT, user_agent TEXT);
+        CREATE INDEX IF NOT EXISTS admin_sessions_user ON admin_sessions(user_id);
+        CREATE TABLE IF NOT EXISTS passkey_credentials(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, credential_id TEXT UNIQUE NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL DEFAULT 0, transports TEXT, device_type TEXT, backed_up INTEGER NOT NULL DEFAULT 0, label TEXT, created_at TEXT NOT NULL, last_used_at TEXT);
+        CREATE INDEX IF NOT EXISTS passkey_user ON passkey_credentials(user_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(10,datetime('now'));
+      `);
     }
     if (this.role === 'wxm') {
       this.db.exec(`

@@ -3,10 +3,16 @@ import { randomUUID, createHash } from 'node:crypto';
 import { temporaryAccessConfig } from './temporaryAccess';
 import { passwordlessAdminConfig } from './passwordlessAccess';
 import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore } from './database';
+import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints } from './adminAuth';
 
 export const storageRouter = Router();
 export function cookie(req: Request, name: string): string { return (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1) || ''; }
-export async function adminSession(req: Request) { return getMainStore().session(requestToken(req) || cookie(req,'wxm_session')); }
+// ADMIN_MODE (ayrı admin kurulumu): oturumlar admin_sessions tablosundan çözülür —
+// ana app'in genel oturumları admin kurulumda geçersizdir (origen ayrımı).
+export async function adminSession(req: Request) {
+  if (isAdminMode()) return resolveAdminSession(req);
+  return getMainStore().session(requestToken(req) || cookie(req,'wxm_session'));
+}
 export function requireAdmin(req: Request,res: Response,next: NextFunction) {
   void (async () => {
     const session = await adminSession(req);
@@ -101,6 +107,8 @@ async function login(req:Request,res:Response,credentials:unknown) {
     return;
   }
   loginAttempts.delete(username);
+  // ADMIN_MODE: parola doğru → ya passkey challenge'ı ya doğrudan admin oturumu (adminAuth karar verir).
+  if (isAdminMode()) { void handleAdminLoginAfterPassword(req,res,token); return; }
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true, token, expiresAt: Date.now()+86400000});
 }
@@ -110,6 +118,7 @@ storageRouter.get('/temporary-access',(_req,res)=>{
   res.json(config ? {enabled:true,username:config.username,expiresAt:config.expiresAt} : {enabled:false});
 });
 storageRouter.post('/temporary-login',writeGuard,rateLimit,async (req,res)=>{
+  if (isAdminMode()) { res.status(403).json({error:'Admin kurulumunda geçici otomatik giriş kapalıdır — parola + güvenlik anahtarı zorunludur.'}); return; }
   const config=temporaryAccessConfig();
   if(!config){res.status(403).json({error:'Geçici otomatik giriş kapalı veya süresi dolmuş.'});return;}
   await login(req,res,config);
@@ -119,6 +128,7 @@ storageRouter.get('/passwordless-access',(_req,res)=>{
   res.json(config ? {enabled:true} : {enabled:false});
 });
 storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
+  if (isAdminMode()) { res.status(403).json({error:'Admin kurulumunda şifresiz giriş kapalıdır — parola + güvenlik anahtarı zorunludur.'}); return; }
   if(!passwordlessAdminConfig()){res.status(403).json({error:'Şifresiz giriş kapalı.'});return;}
   const db=getMainStore();
   if(!await db.db.prepare("SELECT id FROM users WHERE role='admin' LIMIT 1").get()){res.status(503).json({error:'Yönetici hesabı henüz oluşturulmamış.'});return;}
@@ -128,7 +138,10 @@ storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true,user:{id:user.id,username:user.username,role:user.role}});
 });
-storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken(req)||cookie(req,'wxm_session');if(t)getMainStore().logout(t);res.clearCookie('wxm_session',{path:'/'});res.json({ok:true});});
+storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken(req)||cookie(req,'wxm_session');if(t)getMainStore().logout(t);logoutAdminSession(req);res.clearCookie('wxm_session',{path:'/'});res.clearCookie(adminCookieName(),{path:'/'});res.json({ok:true});});
+
+// ── Admin portal uçları: ADMIN_MODE oturum katmanı + WebAuthn passkey ──
+registerAdminAuthEndpoints(storageRouter);
 storageRouter.patch('/state',writeGuard,(req,res) => {
   const changes = req.body?.changes;
   if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}

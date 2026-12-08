@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
+import { PasskeyManager } from './PasskeyManager';
 
 interface AdminProfile {
   username: string;
@@ -227,6 +228,7 @@ export function AdminProfileModal({ isOpen, onClose }: AdminProfileModalProps) {
           </button>
         </form>
       </div>
+      <PasskeyManager />
     </div>
   );
 }

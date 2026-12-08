@@ -16,7 +16,7 @@ import { useLanguage } from '../../utils/LanguageContext';
 const reasons = [
   {
     icon: Globe2,
-    title: 'Local Expert, Global Network',
+    title: 'Global Sourcing, EXIMERA Supply Chain Assurance',
     description: 'With our network of agents in Turkey, Vietnam, Indonesia, Thailand, Malaysia, and new representatives joining us every day, we eliminate language, cultural, and regulatory barriers in manufacturing countries.',
     color: 'text-blue-400',
     bg: 'bg-blue-500/10',

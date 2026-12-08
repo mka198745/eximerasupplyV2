@@ -282,7 +282,7 @@ export const translations: Record<string, string> = {
   'Client Rating': 'Müşteri Puanı',
   'Book a Discovery Call': 'Tanışma Görüşmesi Ayarlayın',
   'Global Network': 'Küresel Ağ',
-  'Local Expert, Global Network': 'Dünyadan Tedarik Ediyoruz, Eximera Trade Güvencesiyle Sunuyoruz.',
+  'Global Sourcing, EXIMERA Supply Chain Assurance': 'Dünyadan Tedarik Ediyoruz, Eximera Tedarik Zinciri Güvencesiyle Sunuyoruz.',
   'Offices in Turkey, China, Vietnam, and Germany with vetted agents in 50+ countries.': "Türkiye, Çin, Vietnam ve Almanya'da ofisler; 50+ ülkede doğrulanmış temsilciler.",
   'With our network of agents in Turkey, Vietnam, Indonesia, Thailand, Malaysia, and new representatives joining us every day, we eliminate language, cultural, and regulatory barriers in manufacturing countries.': "Türkiye ve Asya'nın güçlü üretim merkezlerinden seçilmiş ürünleri, tek güvenilir tedarikçiniz olarak kalite, süreklilik ve güvenceyle size ulaştırıyoruz.",
   '500+ Verified Suppliers': '500+ Doğrulanmış Tedarikçi',

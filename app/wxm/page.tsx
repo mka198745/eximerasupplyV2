@@ -16,6 +16,7 @@ import {
   flushDatabaseState,
   apiRequest,
   databaseUser,
+  setStoredAuthToken,
 } from "@/utils/databaseState";
 import { LanguageProvider } from "@/utils/LanguageContext";
 import WXMDashboard from "@/wxm/index";
@@ -74,6 +75,7 @@ export default function WxmPage() {
           }
           try {
             await apiRequest("/api/storage/logout", { method: "POST" });
+            setStoredAuthToken(null);
             location.assign("/");
           } catch (error) {
             alert(error instanceof Error ? error.message : "Çıkış başarısız.");

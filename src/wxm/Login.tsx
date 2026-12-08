@@ -1,4 +1,4 @@
-import { apiRequest, initializeDatabaseState, flushDatabaseState } from '../utils/databaseState';
+import { apiRequest, initializeDatabaseState, flushDatabaseState, setStoredAuthToken } from '../utils/databaseState';
 import { useEffect, useState } from 'react';
 import { useLanguage } from '../utils/LanguageContext';
 import { motion } from 'motion/react';
@@ -43,7 +43,11 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
   const signIn = async (temporary=false, passwordlessMode=false) => {
     setError(''); setIsSubmitting(true);
     try {
-      const resp = await apiRequest(passwordlessMode ? '/api/storage/passwordless-login' : temporary ? '/api/storage/temporary-login' : '/api/storage/login', {method:'POST',body:JSON.stringify(passwordlessMode ? {} : temporary ? {} : {username,password})}) as { passkeyRequired?: boolean; passkeySetupPending?: boolean; challengeId?: string; options?: PasskeyChallenge['options'] };
+      const resp = await apiRequest(passwordlessMode ? '/api/storage/passwordless-login' : temporary ? '/api/storage/temporary-login' : '/api/storage/login', {method:'POST',body:JSON.stringify(passwordlessMode ? {} : temporary ? {} : {username,password})}) as { passkeyRequired?: boolean; passkeySetupPending?: boolean; challengeId?: string; options?: PasskeyChallenge['options']; token?: string };
+      // Oturum token'ı localStorage'a yazılır: sonraki tüm istekler Bearer başlığıyla
+      // taşınır — çerezin tarayıcıda kısıtlandığı (gizli pencere/CHIPS) ortamlarda
+      // arka plan senkronu oturumu düşürmez.
+      if (typeof resp?.token === 'string' && resp.token) setStoredAuthToken(resp.token);
       // ADMIN_MODE + kayıtlı passkey: parola doğru ama oturum verilmedi → 2. adım.
       if (resp?.passkeyRequired && resp.challengeId && resp.options) {
         setPasskeyChallenge({ challengeId: resp.challengeId, options: resp.options });
@@ -61,7 +65,8 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
     try {
       const { startAuthentication } = await import('@simplewebauthn/browser');
       const assertion = await startAuthentication({ optionsJSON: passkeyChallenge.options });
-      await apiRequest('/api/storage/passkey/auth-verify', {method:'POST',body:JSON.stringify({challengeId: passkeyChallenge.challengeId, assertion})});
+      const verifyResp = await apiRequest('/api/storage/passkey/auth-verify', {method:'POST',body:JSON.stringify({challengeId: passkeyChallenge.challengeId, assertion})}) as { token?: string };
+      if (typeof verifyResp?.token === 'string' && verifyResp.token) setStoredAuthToken(verifyResp.token);
       await finishLogin();
     } catch (error) {
       setError(error instanceof Error ? (error.name === 'NotAllowedError' ? 'Güvenlik anahtarı işlemi iptal edildi.' : error.message) : 'Doğrulama başarısız.');

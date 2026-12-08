@@ -24,7 +24,7 @@ const reasons = [
   {
     icon: CheckCircle2,
     title: '500+ Verified Manufacturers',
-    description: 'Pre-audited manufacturers across Asia & Europe, ready to match your product requirements.',
+    description: 'Secure quality products for different sectors through our solution partnerships — supplied by your sourcing partner with the EXIMERA Supply Chain assurance.',
     color: 'text-emerald-400',
     bg: 'bg-emerald-500/10',
   },

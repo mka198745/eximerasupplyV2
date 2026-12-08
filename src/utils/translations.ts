@@ -15,6 +15,8 @@ export const translations: Record<string, string> = {
   'Countries': 'Ülkeler',
   'Global Sourcing Network': 'Küresel Tedarik Ağı',
   'Continents': 'Kıta',
+  'Sourcing Hub': 'Tedarik Üssü',
+  'Client Countries': 'Müşteri Ülkeler',
   'Industries': 'Sektörler',
   'Solutions': 'Çözümlerimiz',
   'Turnkey Product Sourcing': 'Anahtar Teslim Ürün Tedariği',

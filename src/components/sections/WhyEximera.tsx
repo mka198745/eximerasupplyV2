@@ -1,4 +1,5 @@
 import { databaseState } from '../../utils/databaseState';
+import { MAP_W, MAP_H, WORLD_DOTS, WORLD_PINS, HUB_PIN } from '../../wxm/data/worldMap';
 import type { SectionInstance } from '../../wxm/types';
 /**
  * Why EXIMERA — Split-layout section with feature highlights
@@ -13,10 +14,6 @@ import { Button } from '../ui/Button';
 import { cn } from '../../utils/cn';
 import { useLanguage } from '../../utils/LanguageContext';
 
-const TRUSTED_COUNTRIES = ['USA', 'Germany', 'UK', 'UAE', 'France', 'Australia', 'Canada', 'Netherlands', 'Italy', 'Spain', 'Portugal', 'Brazil', 'Japan', 'South Korea', 'Saudi Arabia', 'Qatar'];
-
-const TRUSTED_COUNTRIES_ROTATED = [...TRUSTED_COUNTRIES.slice(8), ...TRUSTED_COUNTRIES.slice(0, 8)];
-
 const COUNTRY_FLAGS: Record<string, string> = {
   USA: '\u{1F1FA}\u{1F1F8}', Germany: '\u{1F1E9}\u{1F1EA}', UK: '\u{1F1EC}\u{1F1E7}', UAE: '\u{1F1E6}\u{1F1EA}', France: '\u{1F1EB}\u{1F1F7}',
   Australia: '\u{1F1E6}\u{1F1FA}', Canada: '\u{1F1E8}\u{1F1E6}', Netherlands: '\u{1F1F3}\u{1F1F1}', Italy: '\u{1F1EE}\u{1F1F9}',
@@ -24,47 +21,12 @@ const COUNTRY_FLAGS: Record<string, string> = {
   'South Korea': '\u{1F1F0}\u{1F1F7}', 'Saudi Arabia': '\u{1F1F8}\u{1F1E6}', Qatar: '\u{1F1F6}\u{1F1E6}'
 };
 
-type MarqueeT = (s: string) => string;
-
-function CountryPill({ name, isLight, t }: { name: string; isLight: boolean; t: MarqueeT }) {
-  return (
-    <span className={cn(
-      'inline-flex items-center gap-3 px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl transition-all duration-300 cursor-default select-none',
-      isLight
-        ? 'bg-white border border-slate-200/90 text-slate-900 shadow-sm shadow-slate-200/60 hover:border-orange-500/60 hover:shadow-md hover:-translate-y-0.5'
-        : 'bg-white/[0.05] border border-white/[0.1] text-slate-100 hover:bg-white/[0.09] hover:border-orange-500/50 hover:-translate-y-0.5'
-    )}>
-      <span
-        role="img"
-        aria-label={name}
-        className={cn(
-          'w-9 h-9 rounded-xl flex items-center justify-center text-xl shrink-0',
-          isLight
-            ? 'bg-gradient-to-br from-orange-50 to-amber-100/70 border border-orange-200/60'
-            : 'bg-gradient-to-br from-orange-500/15 to-amber-500/[0.06] border border-orange-500/25'
-        )}
-      >
-        {COUNTRY_FLAGS[name] || '\u{1F310}'}
-      </span>
-      <span className="text-sm md:text-base font-bold whitespace-nowrap">{t(name)}</span>
-    </span>
-  );
-}
-
-function MarqueeRow({ items, isLight, t, reverse = false }: { items: string[]; isLight: boolean; t: MarqueeT; reverse?: boolean }) {
-  return (
-    <div className="relative w-full overflow-hidden py-0.5 [mask-image:linear-gradient(to_right,transparent,white_6%,white_94%,transparent)] md:[mask-image:linear-gradient(to_right,transparent,white_10%,white_90%,transparent)]">
-      <div className={cn('flex whitespace-nowrap', reverse ? 'animate-marquee-reverse' : 'animate-marquee')}>
-        {[0, 1].map((dup) => (
-          <div key={dup} className="flex items-center gap-3 sm:gap-4 pr-3 sm:pr-4 shrink-0" aria-hidden={dup === 1}>
-            {items.map((c) => (
-              <CountryPill key={dup === 1 ? `${c}-clone` : c} name={c} isLight={isLight} t={t} />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+/** Üssden (İstanbul) müşteri ülke pinine kalkışlı Bézier rota yayı */
+function arcPath(x1: number, y1: number, x2: number, y2: number): string {
+  const mx = (x1 + x2) / 2;
+  const d = Math.hypot(x2 - x1, y2 - y1);
+  const lift = Math.max(26, d * 0.16);
+  return `M ${x1} ${y1} Q ${mx} ${Math.min(y1, y2) - lift} ${x2} ${y2}`;
 }
 
 const reasons = [
@@ -157,6 +119,7 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
   }, []);
 
   const isLight = theme === 'light';
+  const [hoveredPin, setHoveredPin] = useState<string | null>(null);
 
   return (
     <section id="about" className="py-24 md:py-32 bg-slate-950 relative overflow-hidden">
@@ -449,24 +412,14 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
           </div>
         </div>
 
-        {/* FULL WIDTH — Countries that trust us (dual counter-scrolling marquee) */}
+        {/* FULL WIDTH — Interactive dotted world map: trusted countries */}
         <AnimatedSection direction="up" delay={500}>
           <div className={cn(
-            "relative mt-14 md:mt-20 pt-10 md:pt-12 border-t w-full overflow-hidden transition-colors duration-300 marquee-zone",
+            "relative mt-14 md:mt-20 pt-10 md:pt-12 border-t w-full transition-colors duration-300",
             isLight ? "border-slate-200" : "border-white/10"
           )}>
-            {/* Ambient glow */}
-            <div aria-hidden className={cn(
-              "pointer-events-none absolute -top-28 -left-28 w-[26rem] h-[26rem] rounded-full blur-3xl",
-              isLight ? "bg-orange-300/20" : "bg-orange-500/[0.07]"
-            )} />
-            <div aria-hidden className={cn(
-              "pointer-events-none absolute -bottom-32 -right-24 w-[24rem] h-[24rem] rounded-full blur-3xl",
-              isLight ? "bg-sky-300/20" : "bg-sky-500/[0.06]"
-            )} />
-
             {/* Header */}
-            <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5 lg:gap-8 mb-7 md:mb-9 px-0.5">
+            <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 lg:gap-8 mb-7 md:mb-9">
               <div>
                 <div className={cn(
                   "inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border transition-colors duration-300",
@@ -485,10 +438,10 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
                   </span>
                 </div>
                 <h3 className={cn(
-                  "mt-4 text-xl sm:text-2xl font-extrabold tracking-tight flex items-start gap-3 transition-colors duration-300",
+                  "mt-4 text-2xl sm:text-3xl font-extrabold tracking-tight flex items-start gap-3 transition-colors duration-300",
                   isLight ? "text-slate-950" : "text-white"
                 )}>
-                  <span aria-hidden className="hidden sm:block mt-1 h-7 w-1.5 rounded-full bg-gradient-to-b from-orange-500 to-amber-500 shrink-0" />
+                  <span aria-hidden className="hidden sm:block mt-1.5 h-8 w-1.5 rounded-full bg-gradient-to-b from-orange-500 to-amber-500 shrink-0" />
                   {t('Countries that trust us in product procurement:')}
                 </h3>
               </div>
@@ -506,10 +459,166 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
               </div>
             </div>
 
-            {/* Counter-scrolling rows */}
-            <div className="relative flex flex-col gap-3 sm:gap-4">
-              <MarqueeRow items={TRUSTED_COUNTRIES} isLight={isLight} t={t} />
-              <MarqueeRow items={TRUSTED_COUNTRIES_ROTATED} isLight={isLight} t={t} reverse />
+            {/* Map panel */}
+            <div className={cn(
+              "relative rounded-[2rem] border overflow-hidden transition-colors duration-300",
+              isLight
+                ? "bg-gradient-to-b from-white via-slate-50 to-white border-slate-200 shadow-xl shadow-slate-200/50"
+                : "bg-gradient-to-b from-[#0B1226] via-[#0A1022] to-[#070C1A] border-white/[0.08] shadow-2xl shadow-black/40"
+            )}>
+              {/* ambient glows */}
+              <div aria-hidden className={cn("pointer-events-none absolute w-[30rem] h-[30rem] rounded-full blur-3xl",
+                isLight ? "bg-orange-200/40" : "bg-orange-500/[0.08]")}
+                style={{ left: `${(HUB_PIN.x / MAP_W) * 100}%`, top: `${(HUB_PIN.y / MAP_H) * 100}%`, transform: 'translate(-50%, -50%)' }} />
+              <div aria-hidden className={cn("pointer-events-none absolute -right-24 -bottom-24 w-[22rem] h-[22rem] rounded-full blur-3xl",
+                isLight ? "bg-sky-200/40" : "bg-sky-500/[0.07]")} />
+
+              {/* legend */}
+              <div className="absolute z-10 top-4 right-4 sm:top-5 sm:right-6 flex items-center gap-4 sm:gap-5">
+                <span className={cn("flex items-center gap-2 text-[11px] font-semibold", isLight ? "text-slate-600" : "text-slate-400")}>
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.8)]" />
+                  {t('Sourcing Hub')}
+                </span>
+                <span className={cn("flex items-center gap-2 text-[11px] font-semibold", isLight ? "text-slate-600" : "text-slate-400")}>
+                  <span className="w-2.5 h-2.5 rounded-full bg-orange-500 shadow-[0_0_10px_rgba(249,115,22,0.8)]" />
+                  {t('Client Countries')}
+                </span>
+              </div>
+
+              {/* SVG map */}
+              <svg
+                viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+                className={cn("relative w-full h-auto block px-2 pt-2", isLight ? "text-slate-400" : "text-slate-600")}
+                role="img"
+                aria-label={t('Countries that trust us in product procurement:')}
+              >
+                {/* halftone land */}
+                <g>
+                  {WORLD_DOTS.map(([x, y], i) => (
+                    <circle
+                      key={i}
+                      cx={x}
+                      cy={y}
+                      r={2.1}
+                      fill="currentColor"
+                      opacity={0.28 + ((i * 37) % 10) / 10 * 0.22}
+                    />
+                  ))}
+                </g>
+
+                {/* supply routes */}
+                <g fill="none">
+                  {WORLD_PINS.map((pin, i) => {
+                    const active = hoveredPin === pin.key;
+                    const dimmed = hoveredPin !== null && !active;
+                    return (
+                      <path
+                        key={pin.key}
+                        d={arcPath(HUB_PIN.x, HUB_PIN.y, pin.x, pin.y)}
+                        className="arc-flow"
+                        stroke={active ? (isLight ? '#EA580C' : '#FB923C') : (isLight ? '#FDBA74' : '#F97316')}
+                        strokeWidth={active ? 2 : 1.2}
+                        strokeLinecap="round"
+                        strokeDasharray="5 7"
+                        opacity={active ? 0.95 : dimmed ? 0.12 : 0.4}
+                        style={{ transition: 'opacity 300ms, stroke-width 300ms' }}
+                      />
+                    );
+                  })}
+                </g>
+
+                {/* country pins */}
+                {WORLD_PINS.map((pin, i) => {
+                  const active = hoveredPin === pin.key;
+                  return (
+                    <g key={pin.key} onMouseEnter={() => setHoveredPin(pin.key)} onMouseLeave={() => setHoveredPin(null)} className="cursor-pointer">
+                      <title>{t(pin.key)}</title>
+                      {/* pulse ring */}
+                      <circle cx={pin.x} cy={pin.y} r={4} fill="none" stroke={isLight ? '#F97316' : '#FB923C'} strokeWidth={1.4}>
+                        <animate attributeName="r" values="4;13" dur="2.6s" begin={`${(i % 8) * 0.32}s`} repeatCount="indefinite" />
+                        <animate attributeName="opacity" values="0.7;0" dur="2.6s" begin={`${(i % 8) * 0.32}s`} repeatCount="indefinite" />
+                      </circle>
+                      {/* halo */}
+                      <circle cx={pin.x} cy={pin.y} r={active ? 9 : 7} fill={isLight ? 'rgba(249,115,22,0.16)' : 'rgba(251,146,60,0.18)'} style={{ transition: 'r 250ms' }} />
+                      {/* core */}
+                      <circle
+                        cx={pin.x} cy={pin.y}
+                        r={active ? 5 : 3.4}
+                        fill={isLight ? '#EA580C' : '#FB923C'}
+                        stroke={active ? (isLight ? '#fff' : '#0B1226') : 'none'}
+                        strokeWidth={active ? 2 : 0}
+                        style={{ transition: 'r 250ms' }}
+                      />
+                      {/* wider hit area */}
+                      <circle cx={pin.x} cy={pin.y} r={14} fill="transparent" />
+                    </g>
+                  );
+                })}
+
+                {/* hub pin — Istanbul */}
+                <g>
+                  <title>{t('Sourcing Hub')} · {t('Turkey')}</title>
+                  <circle cx={HUB_PIN.x} cy={HUB_PIN.y} r={5} fill="none" stroke="#34D399" strokeWidth={1.6}>
+                    <animate attributeName="r" values="6;17" dur="2.2s" repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0.85;0" dur="2.2s" repeatCount="indefinite" />
+                  </circle>
+                  <circle cx={HUB_PIN.x} cy={HUB_PIN.y} r={11} fill="rgba(52,211,153,0.2)" />
+                  <circle cx={HUB_PIN.x} cy={HUB_PIN.y} r={5} fill="#10B981" stroke={isLight ? '#fff' : '#065F46'} strokeWidth={2} />
+                  <text
+                    x={HUB_PIN.x} y={HUB_PIN.y - 16}
+                    textAnchor="middle"
+                    className={cn("text-[13px] font-bold", isLight ? "fill-emerald-700" : "fill-emerald-300")}
+                  >
+                    EXIMERA · {t('Turkey')}
+                  </text>
+                </g>
+              </svg>
+
+              {/* Country chips — hover connects to the map pin */}
+              <div className={cn("relative border-t px-4 sm:px-6 py-5 transition-colors duration-300", isLight ? "border-slate-200/80 bg-white/60" : "border-white/[0.07] bg-white/[0.02]")}>
+                <div className="flex flex-wrap justify-center gap-2.5">
+                  {WORLD_PINS.map((pin) => {
+                    const active = hoveredPin === pin.key;
+                    return (
+                      <button
+                        key={pin.key}
+                        type="button"
+                        onMouseEnter={() => setHoveredPin(pin.key)}
+                        onMouseLeave={() => setHoveredPin(null)}
+                        onFocus={() => setHoveredPin(pin.key)}
+                        onBlur={() => setHoveredPin(null)}
+                        className={cn(
+                          'inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-bold transition-all duration-300 cursor-pointer select-none',
+                          isLight
+                            ? 'border bg-white text-slate-900 shadow-sm'
+                            : 'border bg-white/[0.05] text-slate-100',
+                          active
+                            ? isLight
+                              ? 'border-orange-500 ring-2 ring-orange-500/30 -translate-y-0.5 shadow-md'
+                              : 'border-orange-500/80 ring-2 ring-orange-500/30 -translate-y-0.5 bg-white/[0.09]'
+                            : isLight
+                              ? 'border-slate-200 hover:border-orange-400/70'
+                              : 'border-white/[0.1] hover:border-orange-500/50'
+                        )}
+                      >
+                        <span
+                          role="img"
+                          aria-label={pin.key}
+                          className={cn(
+                            'w-7 h-7 rounded-lg flex items-center justify-center text-base shrink-0',
+                            isLight
+                              ? 'bg-gradient-to-br from-orange-50 to-amber-100/70 border border-orange-200/60'
+                              : 'bg-gradient-to-br from-orange-500/15 to-amber-500/[0.06] border border-orange-500/25'
+                          )}
+                        >
+                          {COUNTRY_FLAGS[pin.key] || '\u{1F310}'}
+                        </span>
+                        {t(pin.key)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           </div>
         </AnimatedSection>

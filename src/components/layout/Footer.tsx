@@ -62,7 +62,7 @@ const companyLinks = [
   { label: 'About Us',         href: '#about' },
   { label: 'Contact',          href: '#contact' },
   { label: 'Privacy Policy',   href: '/gizlilik-politikasi' },
-  { label: 'Terms of Service', href: '#' },
+  { label: 'Terms of Service', href: '/kullanim-kosullari' },
   { label: 'Cookie Policy',    href: '#' },
 ];
 
@@ -70,7 +70,7 @@ const companyLinksTr = [
   { label: 'Hakkımızda',          href: '#about' },
   { label: 'İletişim',           href: '#contact' },
   { label: 'Gizlilik Politikası',  href: '/gizlilik-politikasi' },
-  { label: 'Kullanım Koşulları', href: '#' },
+  { label: 'Kullanım Koşulları', href: '/kullanim-kosullari' },
   { label: 'Çerez Politikası',    href: '#' },
 ];
 

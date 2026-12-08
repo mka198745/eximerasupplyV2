@@ -45,6 +45,7 @@ import KahveLandingPage from './components/landing/KahveLandingPage';
 import AktifKarbonLandingPage from './components/landing/AktifKarbonLandingPage';
 import { Footer } from './components/layout/Footer';
 import { PrivacyPolicy } from './components/sections/PrivacyPolicy';
+import { TermsOfService } from './components/sections/TermsOfService';
 import { BuyerPortal } from './components/portal/BuyerPortal';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
@@ -240,6 +241,12 @@ export default function App() {
                         pathname === '/privacy-policy' ||
                         pathname === '/privacy-policy/';
 
+  const isTermsPage = pathname === '/kullanim-kosullari' ||
+                      pathname === '/kullanim-kosullari/' ||
+                      decodeURIComponent(pathname) === '/kullanım-koşulları' ||
+                      pathname === '/terms-of-service' ||
+                      pathname === '/terms-of-service/';
+
   const isProductsPage = pathname.startsWith('/urunlerimiz') ||
                          decodeURIComponent(pathname).startsWith('/ürünlerimiz') ||
                          pathname.startsWith('/products');
@@ -405,6 +412,8 @@ export default function App() {
     ? 'page-kahve-landing'
     : isAktifKarbonLandingPage
     ? 'page-aktif-karbon-landing'
+    : isTermsPage
+    ? 'page-terms'
     : isPrivacyPage
     ? 'page-privacy'
     : isTumSektorlerPage
@@ -438,7 +447,7 @@ export default function App() {
 
       {/* Main content */}
       <main id="main-content">
-        {(activeSections.length > 0 || (activePageId === 'page-home' && activePageConfig)) && !isSupplierPage && !isSalesPartnerPage && !isTarimLandingPage && !isMetalLandingPage && !isKimyaLandingPage && !isPlastikLandingPage && !isGubreLandingPage && !isKaucukLandingPage && !isYapiMalzemeleriLandingPage && !isCimentoLandingPage && !isMermerLandingPage && !isKlinkerLandingPage && !isKahveLandingPage && !isAktifKarbonLandingPage && !isTumSektorlerPage && !isBlogPage && !isPrivacyPage ? (
+        {(activeSections.length > 0 || (activePageId === 'page-home' && activePageConfig)) && !isSupplierPage && !isSalesPartnerPage && !isTarimLandingPage && !isMetalLandingPage && !isKimyaLandingPage && !isPlastikLandingPage && !isGubreLandingPage && !isKaucukLandingPage && !isYapiMalzemeleriLandingPage && !isCimentoLandingPage && !isMermerLandingPage && !isKlinkerLandingPage && !isKahveLandingPage && !isAktifKarbonLandingPage && !isTumSektorlerPage && !isBlogPage && !isPrivacyPage && !isTermsPage ? (
           activeSections.map((sec: any) => {
             if (sec.id === 'sec-hero-home') return <Hero key={sec.id} mode="default" />;
             if (sec.id === 'sec-gateway-home') return <GatewayCards key={sec.id} />;
@@ -462,6 +471,8 @@ export default function App() {
             <Blog />
           ) : isPrivacyPage ? (
             <PrivacyPolicy />
+          ) : isTermsPage ? (
+            <TermsOfService />
           ) : isSupplierPage ? (
             <BecomeSupplier />
           ) : isSalesPartnerPage ? (

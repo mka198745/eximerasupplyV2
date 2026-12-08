@@ -23,7 +23,14 @@ const nextConfig: NextConfig = {
       },
       {
         source: "/wxm(.*)",
-        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
+          // Admin panel HTML'i LiteSpeed (lscache) tarafından asla cache'lenmez:
+          // eski süreç/ana app penceresinde yakalanan anasayfa HTML'i, panelin
+          // adresinde sonsuza kadar servis edilemesin.
+          { key: "Cache-Control", value: "no-store, must-revalidate" },
+          { key: "X-LiteSpeed-Cache-Control", value: "no-cache" },
+        ],
       },
     ];
   },

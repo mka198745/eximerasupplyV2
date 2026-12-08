@@ -171,34 +171,79 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 > her iki kurulumda yüklenir; passkey kaydı admin subdomain'inde yapılmalıdır
 > (passkey'ler alan adına bağlıdır).
 
-### 8a) cPanel → ikinci Node.js uygulaması
+### 8a) Subdomain klasörüne ikinci kurulum (ayrı klasör, ortak veri)
 
-1. cPanel → Setup Node.js App → **Create Application**:
-   - Application Root: `public_html/eximerasupply` (aynı klasör — dosya seti ortak)
-   - Application Startup File: `scripts/start-admin.mjs`
-   - Node 24 (diğer app ile aynı)
-2. Environment Variables (admin app'e):
-   ```
-   ADMIN_MODE=true
-   ADMIN_SESSION_COOKIE=eximera_admin_session
-   ADMIN_RP_ID=mustafakadiradmin.eximerasupply.com
-   ADMIN_ORIGIN=https://mustafakadiradmin.eximerasupply.com
-   ADMIN_ALLOWED_HOSTS=mustafakadiradmin.eximerasupply.com
-   ADMIN_PASSKEY_REQUIRED=true
-   ```
-   (DB_ENGINE / SQLITE_PATH ana app ile aynı — ortak veritabanı)
-3. **Subdomain**: cPanel → Domains → `admin.alanadiniz.com` → Document Root yukarıdaki
-   app klasörüne işaret etsin; DNS kaydı eklenir. SSL'i Let's Encrypt ile ver.
-4. **IP kısıtı (önerilir)**: `public_html/eximerasupply/.htaccess` — admin app'in
-   Passenger girişine YALNIZ izin verilen IP'ler için:
-   ```apache
-   # Ek: admin subdomain'i dışarıya kapalı (ana domain etkilenmez)
-   <If "%{HTTP_HOST} == 'mustafakadiradmin.eximerasupply.com' && !(%{REMOTE_ADDR} =~ m#^X\.X\.X\.X#)">
-     Require all denied
-   </If>
-   ```
-   (veya cPanel → Directory Privacy ile admin yolu parola korumasına al)
-5. Restart: `mkdir -p tmp && touch tmp/restart.txt`
+> Aynı zip İKİ klasöre açılır: `public_html/eximerasupply` (ana, public) ve
+> `public_html/mustafakadiradmin` (admin). İki Setup Node.js App farklı startup
+> dosyasıyla aynı kodu farklı modda çalıştırır. Veritabanı TEK: admin klasöründeki
+> `data/`, ana klasördeki canlı `data/`'ya symlink'lenir (SQLite WAL çok-süreç erişimi
+> destekler — busy_timeout zaten açık). Disk maliyeti ~600-700 MB (ikinci node_modules).
+
+**Terminalde (sırayla):**
+
+```bash
+# 1) Node ortamı + subdomain klasörüne gir (klasör subdomain ile birlikte oluştu)
+source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
+cd /home/eximeras/public_html/mustafakadiradmin
+
+# 2) Parçaları indir + birleştir + sha doğrula (AŞAMA A'daki zip ile BİREBİR AYNI)
+BR=arena/34638b0c-eximerasupplyv2
+BASE=https://raw.githubusercontent.com/mka198745/eximerasupplyV2/$BR/hosting/parts
+mkdir -p ~/eximera-parts
+for p in 00 01 02; do wget -q -O ~/eximera-parts/eximera.part-$p $BASE/eximera.part-$p; done
+cat ~/eximera-parts/eximera.part-00 ~/eximera-parts/eximera.part-01 ~/eximera-parts/eximera.part-02 > ~/eximera-prebuilt.zip
+sha256sum ~/eximera-prebuilt.zip   # BIRLESTIRME.txt'deki sha ile birebir aynı olmalı
+
+# 3) Yeni klasörü boşalt (subdomain klasöründe varsayılan index.html/cPanel simgeleri olabilir)
+find . -mindepth 1 -maxdepth 1 ! -name '.well-known' -exec rm -rf {} +
+
+# 4) Paketi aç — data/ HARIÇ (admin kendi boş veritabanını KURMAZ, ana app'inki paylaşılır)
+unzip -q ~/eximera-prebuilt.zip -x "data/*"
+
+# 5) Veri paylaşımı: data/ → ana app'in canlı verilerine symlink
+ln -s /home/eximeras/public_html/eximerasupply/data data
+ls -la data/   # → eximera.sqlite wxm.sqlite portal.sqlite uploads (ana app'inkiler görünmeli)
+
+# 6) Startup dosyası yerinde mi:
+ls scripts/start-admin.mjs
+```
+
+**cPanel → Setup Node.js App → Create Application:**
+
+| Alan | Değer |
+|---|---|
+| Node.js version | 24 (ana app ile aynı) |
+| Application mode | Production |
+| Application root | `public_html/mustafakadiradmin` |
+| Application URL | `mustafakadiradmin.eximerasupply.com` |
+| Application startup file | `scripts/start-admin.mjs` |
+
+**Environment Variables (admin app'e tek tek ekle):**
+
+```
+ADMIN_MODE=true
+ADMIN_SESSION_COOKIE=eximera_admin_session
+ADMIN_RP_ID=mustafakadiradmin.eximerasupply.com
+ADMIN_ORIGIN=https://mustafakadiradmin.eximerasupply.com
+ADMIN_ALLOWED_HOSTS=mustafakadiradmin.eximerasupply.com
+ADMIN_PASSKEY_REQUIRED=true
+DB_ENGINE=sqlite
+SQLITE_PATH=./data/eximera.sqlite
+```
+
+⚠️ **"Run NPM Install" TIKLAMA** (node_modules pakette hazır). Create/Start sonrası
+panel Restart yeterlidir; `tmp/restart.txt` bu app için gerekmez.
+
+**Doğrulama (terminal):**
+
+```bash
+curl -s https://mustafakadiradmin.eximerasupply.com/api/storage/passkey/status
+#   → {"adminMode":true,"passkeyEnforced":true,"anyAdminHasPasskey":false}
+curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://mustafakadiradmin.eximerasupply.com/
+#   → 302 https://mustafakadiradmin.eximerasupply.com/wxm
+curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/wxm
+#   → 200
+```
 
 ### 8b) İlk passkey kaydı (admin subdomain tarayıcısında)
 

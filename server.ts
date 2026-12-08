@@ -61,6 +61,13 @@ async function start() {
     const isAsset = pathname.startsWith('/_next/') || pathname.startsWith('/api/') || pathname.startsWith('/php/')
       || pathname === '/favicon.ico' || pathname === '/robots.txt' || pathname.startsWith('/eximera')
       || /\.(png|jpg|jpeg|svg|ico|webp|txt|xml|json|css|js|map|woff|woff2|ttf|otf)$/.test(pathname);
+    // ADMIN kurulum: yalnız izinli host adları (env: virgüllü liste). Passkey RP ID
+    // tutarlılığı için subdomain dışı host'lardan gelen istekler 404 döner.
+    if (ADMIN_MODE && process.env.ADMIN_ALLOWED_HOSTS) {
+      const allowed = process.env.ADMIN_ALLOWED_HOSTS.split(',').map(h => h.trim().toLowerCase()).filter(Boolean);
+      const host = String(req.headers.host || '').toLowerCase();
+      if (allowed.length && !allowed.includes(host)) { res.writeHead(404); return res.end(); }
+    }
     if (ADMIN_MODE) {
       if (!isAsset && !pathname.startsWith('/wxm')) { res.writeHead(302, { Location: '/wxm' }); return res.end(); }
     } else if (PUBLIC_BLOCKS_ADMIN && (pathname.startsWith('/wxm') || pathname === '/admin')) {

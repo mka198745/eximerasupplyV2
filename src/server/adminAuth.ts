@@ -95,22 +95,24 @@ type ChallengeEntry = {
   username?: string;
   expiresAt: number;
 };
-const challenges = new Map<string, ChallengeEntry>();
+// Challenge deposu: SQLite (Passenger çok-süreçli çalışabilir — kayıt/doğrulama
+// istekleri farklı süreçlere düşse de challenge tutarlıdır).
 function storeChallenge(kind: ChallengeEntry['kind'], data: Omit<ChallengeEntry, 'expiresAt' | 'kind'>): string {
   const id = randomBytes(16).toString('hex');
-  challenges.set(id, { ...data, kind, expiresAt: Date.now() + CHALLENGE_TTL_MS });
-  if (challenges.size > 1000) {
-    const now = Date.now();
-    for (const [k, v] of challenges) if (v.expiresAt < now) challenges.delete(k);
-  }
+  const db = getMainStore().db;
+  db.prepare('DELETE FROM passkey_challenges WHERE expires_at<?').run(Date.now());
+  db.prepare('INSERT INTO passkey_challenges(id,kind,challenge,user_id,username,expires_at) VALUES(?,?,?,?,?,?)')
+    .run(id, kind, data.challenge, data.userId ?? null, data.username ?? null, Date.now() + CHALLENGE_TTL_MS);
   return id;
 }
 function takeChallenge(id: string, kind: ChallengeEntry['kind'], match?: { userId?: string }): ChallengeEntry | null {
-  const entry = challenges.get(id);
-  if (!entry || entry.kind !== kind || entry.expiresAt < Date.now()) { challenges.delete(id); return null; }
-  if (match?.userId && entry.userId !== match.userId) return null;
-  challenges.delete(id); // tek kullanım
-  return entry;
+  const db = getMainStore().db;
+  const row = db.prepare('SELECT * FROM passkey_challenges WHERE id=?').get(id) as
+    { id: string; kind: string; challenge: string; user_id: string | null; username: string | null; expires_at: number } | undefined;
+  if (row) db.prepare('DELETE FROM passkey_challenges WHERE id=?').run(id); // tek kullanım
+  if (!row || row.kind !== kind || row.expires_at < Date.now()) return null;
+  if (match?.userId && row.user_id !== match.userId) return null;
+  return { challenge: row.challenge, kind: row.kind as ChallengeEntry['kind'], userId: row.user_id ?? undefined, username: row.username ?? undefined, expiresAt: row.expires_at };
 }
 
 // ── admin_sessions katmanı ───────────────────────────────────────────────────

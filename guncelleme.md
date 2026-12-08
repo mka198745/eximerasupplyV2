@@ -181,8 +181,9 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
    ```
    ADMIN_MODE=true
    ADMIN_SESSION_COOKIE=eximera_admin_session
-   ADMIN_RP_ID=admin.alanadiniz.com
-   ADMIN_ORIGIN=https://admin.alanadiniz.com
+   ADMIN_RP_ID=mustafakadiradmin.eximerasupply.com
+   ADMIN_ORIGIN=https://mustafakadiradmin.eximerasupply.com
+   ADMIN_ALLOWED_HOSTS=mustafakadiradmin.eximerasupply.com
    ADMIN_PASSKEY_REQUIRED=true
    ```
    (DB_ENGINE / SQLITE_PATH ana app ile aynı — ortak veritabanı)
@@ -192,7 +193,7 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
    Passenger girişine YALNIZ izin verilen IP'ler için:
    ```apache
    # Ek: admin subdomain'i dışarıya kapalı (ana domain etkilenmez)
-   <If "%{HTTP_HOST} == 'admin.alanadiniz.com' && !(%{REMOTE_ADDR} =~ m#^X\.X\.X\.X#)">
+   <If "%{HTTP_HOST} == 'mustafakadiradmin.eximerasupply.com' && !(%{REMOTE_ADDR} =~ m#^X\.X\.X\.X#)">
      Require all denied
    </If>
    ```
@@ -201,7 +202,7 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 
 ### 8b) İlk passkey kaydı (admin subdomain tarayıcısında)
 
-1. `https://admin.alanadiniz.com` → `/wxm` login → parola ile giriş (hiç passkey
+1. `https://mustafakadiradmin.eximerasupply.com` → `/wxm` login → parola ile giriş (hiç passkey
    yokken tek istisna olarak açılır, `passkeySetupPending` ile panel kayıt ister)
 2. Sağ üst → profil → **Güvenlik Anahtarları (Passkey)** → "Anahtar Kaydet"
    → tarayıcı biyometrik/PIN doğrulaması → kayıt tamamlanır
@@ -270,7 +271,8 @@ mkdir -p tmp && touch tmp/restart.txt
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v12 (güncel)** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `5d1e46fcf367` |
+| **v13 (güncel)** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `811fb15914f9` |
+| **v12** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `5d1e46fcf367` |
 | v11 | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `2f39321e0c92` |
 | v10 | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `4ea94555cf93` |
 | v9 | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + demo kaldırma | `652fa2a9ce65` |

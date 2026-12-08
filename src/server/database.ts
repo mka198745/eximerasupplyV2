@@ -99,6 +99,7 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS admin_sessions_user ON admin_sessions(user_id);
         CREATE TABLE IF NOT EXISTS passkey_credentials(id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, credential_id TEXT UNIQUE NOT NULL, public_key TEXT NOT NULL, counter INTEGER NOT NULL DEFAULT 0, transports TEXT, device_type TEXT, backed_up INTEGER NOT NULL DEFAULT 0, label TEXT, created_at TEXT NOT NULL, last_used_at TEXT);
         CREATE INDEX IF NOT EXISTS passkey_user ON passkey_credentials(user_id);
+        CREATE TABLE IF NOT EXISTS passkey_challenges(id TEXT PRIMARY KEY, kind TEXT NOT NULL, challenge TEXT NOT NULL, user_id TEXT, username TEXT, expires_at INTEGER NOT NULL);
         INSERT OR IGNORE INTO schema_migrations VALUES(10,datetime('now'));
       `);
     }

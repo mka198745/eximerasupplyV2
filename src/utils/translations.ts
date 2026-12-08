@@ -305,7 +305,7 @@ export const translations: Record<string, string> = {
   'A named account manager and specialist team — not a ticket system — for every client.': 'Siparişten teslimata kadar sizi tanıyan tek müşteri temsilcinizle çalışırsınız.',
   'Trusted by businesses in': 'Sektöründe güvenen ülkeler:',
   'Countries that trust us in product procurement:': 'Ürün tedariğinde sektöründe bize güvenen ülkeler:',
-  'Focus on developing your products, growing your market, and engaging with your customers. Leave the quiet but vital supply chain orchestra behind it to us.': 'Lojistik, kalite kontrol, sigorta, gözetim ve gümrük süreçleriyle zaman kaybetmeyin. İhtiyacınız olan ürünleri doğrudan Eximera Trade\'den satın alın. Siparişinizden teslimata kadar tüm süreç tek sorumluluk anlayışıyla çözüm ortaklarımızla tarafımızdan yönetilir.',
+  'Focus on developing your products, growing your market, and engaging with your customers. Leave the quiet but vital supply chain orchestra behind it to us.': 'Lojistik, kalite kontrol, sigorta, gözetim ve gümrük süreçleriyle zaman kaybetmeyin. İhtiyacınız olan ürünleri doğrudan Eximera Tedarik Zinciri\'nden satın alın. Siparişinizden teslimata kadar tüm süreç tek sorumluluk anlayışıyla çözüm ortaklarımızla tarafımızdan yönetilir.',
   'Single contractor, single solution, single address.': 'Tek yüklenici, tek çözüm, tek adres.',
   'USA': 'ABD',
   'UK': 'İngiltere',

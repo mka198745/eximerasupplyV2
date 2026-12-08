@@ -389,7 +389,8 @@ mkdir -p tmp && touch tmp/restart.txt
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v13 (güncel)** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `811fb15914f9` |
+| **v14 (güncel)** | Admin panel kök adreste yayınlanır (app/wxm/page.tsx gerçek route — hydrate'te anasayfa düşme bug fix); /wxm köke kanonik | `4bde5361f553` |
+| **v13** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `811fb15914f9` |
 | **v12** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `5d1e46fcf367` |
 | v11 | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `2f39321e0c92` |
 | v10 | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `4ea94555cf93` |

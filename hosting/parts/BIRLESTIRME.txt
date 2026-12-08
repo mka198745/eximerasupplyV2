@@ -1,15 +1,15 @@
-Bu klasördeki parçalar PREBUILT ZIP v13'ün 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v14'ün 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik (v13): v12'nin tamamı + admin portal ayrı kurulum (ADMIN_MODE,
-scripts/start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları
-(göç v10) + mustafakadiradmin.eximerasupply.com sabitleri. guncelleme.md 8a/8b/8c.
+İçerik (v14): v13'ün tamamı + admin panel kök adreste yayınlanır
+(app/wxm/page.tsx gerçek Next route'u — hydrate'te anasayfaya düşme hatası giderildi;
+/wxm köke kanonik 302). guncelleme.md 8a/8b/8c/8d geçerli.
 
 Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  811fb15914f94821ba18f29099bddc1dfcfcf60a7f4b1053b4c48e3fa969f714
+  4bde5361f5535805dff774611f2c65ebace1d9c1b5e6cd711c0cf9f26acb9446
 
 Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)

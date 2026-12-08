@@ -60,7 +60,7 @@ const industryLinksTr = ['Tekstil', 'Otomotiv', 'Çelik', 'Makine', 'Mobilya', '
 
 const companyLinks = [
   { label: 'About Us',         href: '#about' },
-  { label: 'Contact',          href: '#contact' },
+  { label: 'Contact',          href: '/iletisim' },
   { label: 'Privacy Policy',   href: '/gizlilik-politikasi' },
   { label: 'Terms of Service', href: '/kullanim-kosullari' },
   { label: 'Cookie Policy',    href: '/cerez-politikasi' },
@@ -68,7 +68,7 @@ const companyLinks = [
 
 const companyLinksTr = [
   { label: 'Hakkımızda',          href: '#about' },
-  { label: 'İletişim',           href: '#contact' },
+  { label: 'İletişim',           href: '/iletisim' },
   { label: 'Gizlilik Politikası',  href: '/gizlilik-politikasi' },
   { label: 'Kullanım Koşulları', href: '/kullanim-kosullari' },
   { label: 'Çerez Politikası',    href: '/cerez-politikasi' },

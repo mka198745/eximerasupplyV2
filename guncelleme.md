@@ -239,15 +239,15 @@ panel Restart yeterlidir; `tmp/restart.txt` bu app için gerekmez.
 ```bash
 curl -s https://mustafakadiradmin.eximerasupply.com/api/storage/passkey/status
 #   → {"adminMode":true,"passkeyEnforced":true,"anyAdminHasPasskey":false}
-curl -s -o /dev/null -w "%{http_code} %{redirect_url}\n" https://mustafakadiradmin.eximerasupply.com/
-#   → 302 https://mustafakadiradmin.eximerasupply.com/wxm
+curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/
+#   → 200 — kök adres admin panelini DOĞRUDAN açar (iç rewrite, adres çubuğu temiz kalır)
 curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/wxm
-#   → 200
+#   → 200 — eski rota da çalışmaya devam eder
 ```
 
 ### 8b) İlk passkey kaydı (admin subdomain tarayıcısında)
 
-1. `https://mustafakadiradmin.eximerasupply.com` → `/wxm` login → parola ile giriş (hiç passkey
+1. `https://mustafakadiradmin.eximerasupply.com` (kök adres — panel doğrudan açılır) → parola ile giriş (hiç passkey
    yokken tek istisna olarak açılır, `passkeySetupPending` ile panel kayıt ister)
 2. Sağ üst → profil → **Güvenlik Anahtarları (Passkey)** → "Anahtar Kaydet"
    → tarayıcı biyometrik/PIN doğrulaması → kayıt tamamlanır

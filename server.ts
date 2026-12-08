@@ -69,7 +69,11 @@ async function start() {
       if (allowed.length && !allowed.includes(host)) { res.writeHead(404); return res.end(); }
     }
     if (ADMIN_MODE) {
-      if (!isAsset && !pathname.startsWith('/wxm')) { res.writeHead(302, { Location: '/wxm' }); return res.end(); }
+      // Kök adres ve diğer sayfa yolları → WXM admin paneli İÇ rewrite ile render edilir:
+      // adres çubuğu temiz kalır (yönlendirme yok), panel kök adresten açılır.
+      if (!isAsset && pathname !== '/wxm' && !pathname.startsWith('/wxm/')) {
+        req.url = '/wxm' + (search ? `?${search}` : '');
+      }
     } else if (PUBLIC_BLOCKS_ADMIN && (pathname.startsWith('/wxm') || pathname === '/admin')) {
       res.writeHead(302, { Location: '/' }); return res.end();
     }

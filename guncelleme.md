@@ -304,6 +304,21 @@ Sonra **8b**'den (ilk passkey kaydı) devam et. `rm -rf data` adımı: data bir
 **symlink** ise yalnız link silinir (hedefe dokunmaz); gerçek klasörse admin'in
 kendi boş dosyaları silinir — her iki durumda ana veri güvendedir.
 
+**ANA DB de boşsa (ANA users: 0):** Ana klasörün `data/`'si de silinmiş ve ana app
+boş veritabanı yaratmış demektir (CMS/portal dosyaları da tazedir). Değerli veri
+yoksa en kısa yol admini yeniden kurmaktır — **ana klasörden**:
+
+```bash
+cd /home/eximeras/public_html/eximerasupply
+node scripts/set-admin-password.mjs "ParolaEnAz12Karakter" "admin"
+# → "Yönetici parolası güncellendi: admin" — restart gerekmez
+```
+
+Admin subdomain aynı data/'yı symlink'le paylaştığı için admin girişi de açılır.
+Not: taze wxm.sqlite ile site VARSAYILAN içerikle açılır (v13 varsayılanları tüm
+2026-12-08 revizyonlarını içerir); canlı panelde elle yapılmış ek düzenlemeler
+geri gelmez. Yedekten dönmek istersen 6b bölümünü uygula.
+
 ## Sorun giderme
 
 | Belirti | Çözüm |

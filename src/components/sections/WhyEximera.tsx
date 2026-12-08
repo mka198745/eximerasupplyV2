@@ -174,7 +174,7 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
                   {t(cms?.subtitle ?? "Don't get lost dealing with manufacturers, logistics providers, insurers, and inspectors;")}
                 </span>{' '}
                 <span className="text-slate-400 text-sm md:text-base font-normal leading-relaxed block mb-4 italic pl-4 border-l border-slate-500/30">
-                  {t("Focus on developing your products, growing your market, and engaging with your customers. Leave the quiet but vital supply chain orchestra behind it to us.")}
+                  {t("Don't lose time with logistics, quality control, insurance, supervision, and customs processes. Purchase the products you need directly from the EXIMERA Supply Chain. From your order to delivery, the entire process is managed by us together with our solution partners, under a single-point responsibility principle.")}
                 </span>{' '}
                 <span className="attention-animation text-transparent bg-clip-text bg-gradient-to-r from-amber-500 via-rose-500 to-red-600 font-black text-2xl md:text-3xl lg:text-3.5xl uppercase tracking-tight">
                   {t('LET US BE THE SINGLE CONTACT FOR THE ENTIRE PROCESS AS YOUR SUPPLIER.')}

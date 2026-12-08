@@ -484,8 +484,8 @@ export default function App() {
             if (sec.id === 'sec-process-turnkey') return <Process key={sec.id} cms={sec} />;
             if (sec.id === 'sec-industries-turnkey') return <Industries key={sec.id} cms={sec} />;
             if (sec.id === 'sec-cta-turnkey') return <LeadCTA key={sec.id} cms={sec} />;
-            if (sec.id === 'sec-products-header') return isTumSektorlerPage ? <TumSektorlerPage key={sec.id} mode="header" /> : <ProductsPage key={sec.id} mode="header" />;
-            if (sec.id === 'sec-products-grid') return isTumSektorlerPage ? <TumSektorlerPage key={sec.id} mode="grid" /> : <ProductsPage key={sec.id} mode="grid" />;
+            if (sec.id === 'sec-products-header') return isTumSektorlerPage ? <TumSektorlerPage key={sec.id} /> : <ProductsPage key={sec.id} />;
+            if (sec.id === 'sec-products-grid') return null; // sektör revizesiyle grid ana sayfada kaldırıldı — kartlar /urunlerimiz sayfasında
             if (sec.id === 'sec-supplier-hero-page') return <BecomeSupplier key={sec.id} mode="header" />;
             if (sec.id === 'sec-supplier-form-page') return <BecomeSupplier key={sec.id} mode="form" />;
             if (sec.id === 'sec-sales-hero-page') return <BecomeSalesPartner key={sec.id} mode="header" />;

@@ -612,10 +612,10 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
                     return <LeadCTA key={sec.id} />;
                   }
                   if (sec.id === 'sec-products-header') {
-                    return <ProductsPage key={sec.id} mode="header" />;
+                    return <ProductsPage key={sec.id} />;
                   }
                   if (sec.id === 'sec-products-grid') {
-                    return <ProductsPage key={sec.id} mode="grid" />;
+                    return null; // sektör revizesiyle grid kaldırıldı
                   }
                   if (sec.id === 'sec-supplier-hero-page') {
                     return <BecomeSupplier key={sec.id} mode="header" />;

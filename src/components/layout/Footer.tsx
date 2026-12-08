@@ -59,7 +59,7 @@ const industryLinks = ['Textile', 'Automotive', 'Steel', 'Machinery', 'Furniture
 const industryLinksTr = ['Tekstil', 'Otomotiv', 'Çelik', 'Makine', 'Mobilya', 'Elektronik', 'Gıda', 'Medikal'];
 
 const companyLinks = [
-  { label: 'About Us',         href: '#about' },
+  { label: 'About Us',         href: '/hakkimizda' },
   { label: 'Contact',          href: '/iletisim' },
   { label: 'Privacy Policy',   href: '/gizlilik-politikasi' },
   { label: 'Terms of Service', href: '/kullanim-kosullari' },
@@ -67,7 +67,7 @@ const companyLinks = [
 ];
 
 const companyLinksTr = [
-  { label: 'Hakkımızda',          href: '#about' },
+  { label: 'Hakkımızda',          href: '/hakkimizda' },
   { label: 'İletişim',           href: '/iletisim' },
   { label: 'Gizlilik Politikası',  href: '/gizlilik-politikasi' },
   { label: 'Kullanım Koşulları', href: '/kullanim-kosullari' },

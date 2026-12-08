@@ -1,4 +1,4 @@
-Bu klasördeki parçalar PREBUILT ZIP v16'nın 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v17'nin 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
 İçerik (v16): v15'in tamamı + profil modalı bug fix (PasskeyManager dialog içine
@@ -9,7 +9,7 @@ Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  39f41755f7105e0807a8e867fd49132e0103cf9732422d4e4817622406b5100b
+  a98f049b07d3cf15269d4734edd82f91f16efad32461fbf5496f09b29cb56218
 
 Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)

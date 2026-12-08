@@ -400,7 +400,8 @@ mkdir -p tmp && touch tmp/restart.txt
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v16 (güncel)** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |
+| **v17 (güncel)** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
+| **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |
 | **v15** | Admin panel oturumu token-trası: login/passkey yanıtı localStorage'a yazılır, her istek Bearer taşır — çerez kısıtlı ortamlarda (gizli pencere/CHIPS) arka plan senkronu oturumu düşürmez (panel→login sıçraması fix) | `891cacd0bab8` |
 | **v14** | Admin panel kök adreste yayınlanır (app/wxm/page.tsx gerçek route — hydrate'te anasayfa düşme bug fix); /wxm köke kanonik | `4bde5361f553` |
 | **v13** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `811fb15914f9` |

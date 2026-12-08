@@ -95,7 +95,7 @@ async function login(req:Request,res:Response,credentials:unknown) {
     res.status(429).json({ error: 'Çok fazla hatalı deneme. Hesap geçici olarak kilitlendi — 15 dakika sonra tekrar deneyin.' });
     return;
   }
-  const token = db.login(username,password);
+  const token = await db.login(username,password);
   if(!token) {
     // Sayaç: daha önce kilit konduysa ve o süre dolduysa sıfırla; lockedUntil=0 kilit yok demektir.
     const attemptExpired = !!attempt && attempt.lockedUntil > 0 && attempt.lockedUntil < nowMs;
@@ -107,6 +107,18 @@ async function login(req:Request,res:Response,credentials:unknown) {
     return;
   }
   loginAttempts.delete(username);
+  // PUBLIC_BLOCKS_ADMIN=true (ana app'te admin yüzeyi kapalı): admin rolündeki hesaplar
+  // ana domain'den GİRİŞ YAPAMAZ — admin kimlik bilgileri yalnız admin subdomain'de geçerli.
+  if (process.env.PUBLIC_BLOCKS_ADMIN === 'true') {
+    const sessionRow = await getMainStore().session(token);
+    const role = sessionRow?.role;
+    if (role === 'admin') {
+      getMainStore().logout(token);
+      res.clearCookie('wxm_session',{path:'/'});
+      res.status(403).json({error:'Admin girişi yalnız admin portalından yapılır.'});
+      return;
+    }
+  }
   // ADMIN_MODE: parola doğru → ya passkey challenge'ı ya doğrudan admin oturumu (adminAuth karar verir).
   if (isAdminMode()) { void handleAdminLoginAfterPassword(req,res,token); return; }
   res.cookie('wxm_session',token,sessionCookie(req));

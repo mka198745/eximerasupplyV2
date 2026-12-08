@@ -319,6 +319,22 @@ Not: taze wxm.sqlite ile site VARSAYILAN içerikle açılır (v13 varsayılanlar
 2026-12-08 revizyonlarını içerir); canlı panelde elle yapılmış ek düzenlemeler
 geri gelmez. Yedekten dönmek istersen 6b bölümünü uygula.
 
+**"bash: node: command not found" ise** terminal oturumunda Node ortamı aktive
+edilmemiş demektir. Ya aktivasyonu aynı oturumda bir kez çalıştır:
+`source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate`
+— ya da node'u TAM YOLLA çağır (aktivasyon gerekmez):
+
+```bash
+/home/eximeras/nodevenv/public_html/eximerasupply/24/bin/node scripts/set-admin-password.mjs "ParolaEnAz12Karakter" "admin"
+```
+
+**Kimlik bilgisi hangi DB'de / nereden çalışır?** `users` tablosu ANA DB'de TEK
+kopyadır (admin paneli sistemin verisini yönetir — veri ortaktır). Ancak
+`PUBLIC_BLOCKS_ADMIN=true` (Aşama D) ile ana domain'in login ucu admin rolünü
+REDDETMEYE başlar: admin kimlik bilgileri fiilen yalnız
+mustafakadiradmin.eximerasupply.com'da çalışır. Ayrı app + ayrı çerez + ayrı
+admin_sessions + passkey + bu login kısıtı birlikte tam izolasyonu kurar.
+
 ## Sorun giderme
 
 | Belirti | Çözüm |

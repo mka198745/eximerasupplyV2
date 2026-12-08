@@ -91,7 +91,7 @@ export function AboutPage() {
 
         {/* ── Değerler ── */}
         <h2 className={cn('text-xl font-bold mb-5', isLight ? 'text-slate-900' : 'text-white')}>
-          {tr ? 'Bizi Bizi Yapan Değerler' : 'The Values That Define Us'}
+          {tr ? 'Bizi Tanımlayan Değerler' : 'The Values That Define Us'}
         </h2>
         <div className="grid sm:grid-cols-2 gap-5 mb-12">
           {VALUES.map((v) => (

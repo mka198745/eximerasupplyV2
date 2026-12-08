@@ -13,6 +13,8 @@ export const translations: Record<string, string> = {
 
   /* ── Navigation ───────────────────────────────────────── */
   'Countries': 'Ülkeler',
+  'Global Sourcing Network': 'Küresel Tedarik Ağı',
+  'Continents': 'Kıta',
   'Industries': 'Sektörler',
   'Solutions': 'Çözümlerimiz',
   'Turnkey Product Sourcing': 'Anahtar Teslim Ürün Tedariği',

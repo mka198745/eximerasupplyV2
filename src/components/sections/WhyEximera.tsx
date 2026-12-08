@@ -13,6 +13,60 @@ import { Button } from '../ui/Button';
 import { cn } from '../../utils/cn';
 import { useLanguage } from '../../utils/LanguageContext';
 
+const TRUSTED_COUNTRIES = ['USA', 'Germany', 'UK', 'UAE', 'France', 'Australia', 'Canada', 'Netherlands', 'Italy', 'Spain', 'Portugal', 'Brazil', 'Japan', 'South Korea', 'Saudi Arabia', 'Qatar'];
+
+const TRUSTED_COUNTRIES_ROTATED = [...TRUSTED_COUNTRIES.slice(8), ...TRUSTED_COUNTRIES.slice(0, 8)];
+
+const COUNTRY_FLAGS: Record<string, string> = {
+  USA: '\u{1F1FA}\u{1F1F8}', Germany: '\u{1F1E9}\u{1F1EA}', UK: '\u{1F1EC}\u{1F1E7}', UAE: '\u{1F1E6}\u{1F1EA}', France: '\u{1F1EB}\u{1F1F7}',
+  Australia: '\u{1F1E6}\u{1F1FA}', Canada: '\u{1F1E8}\u{1F1E6}', Netherlands: '\u{1F1F3}\u{1F1F1}', Italy: '\u{1F1EE}\u{1F1F9}',
+  Spain: '\u{1F1EA}\u{1F1F8}', Portugal: '\u{1F1F5}\u{1F1F9}', Brazil: '\u{1F1E7}\u{1F1F7}', Japan: '\u{1F1EF}\u{1F1F5}',
+  'South Korea': '\u{1F1F0}\u{1F1F7}', 'Saudi Arabia': '\u{1F1F8}\u{1F1E6}', Qatar: '\u{1F1F6}\u{1F1E6}'
+};
+
+type MarqueeT = (s: string) => string;
+
+function CountryPill({ name, isLight, t }: { name: string; isLight: boolean; t: MarqueeT }) {
+  return (
+    <span className={cn(
+      'inline-flex items-center gap-3 px-4 sm:px-5 py-2.5 sm:py-3 rounded-2xl transition-all duration-300 cursor-default select-none',
+      isLight
+        ? 'bg-white border border-slate-200/90 text-slate-900 shadow-sm shadow-slate-200/60 hover:border-orange-500/60 hover:shadow-md hover:-translate-y-0.5'
+        : 'bg-white/[0.05] border border-white/[0.1] text-slate-100 hover:bg-white/[0.09] hover:border-orange-500/50 hover:-translate-y-0.5'
+    )}>
+      <span
+        role="img"
+        aria-label={name}
+        className={cn(
+          'w-9 h-9 rounded-xl flex items-center justify-center text-xl shrink-0',
+          isLight
+            ? 'bg-gradient-to-br from-orange-50 to-amber-100/70 border border-orange-200/60'
+            : 'bg-gradient-to-br from-orange-500/15 to-amber-500/[0.06] border border-orange-500/25'
+        )}
+      >
+        {COUNTRY_FLAGS[name] || '\u{1F310}'}
+      </span>
+      <span className="text-sm md:text-base font-bold whitespace-nowrap">{t(name)}</span>
+    </span>
+  );
+}
+
+function MarqueeRow({ items, isLight, t, reverse = false }: { items: string[]; isLight: boolean; t: MarqueeT; reverse?: boolean }) {
+  return (
+    <div className="relative w-full overflow-hidden py-0.5 [mask-image:linear-gradient(to_right,transparent,white_6%,white_94%,transparent)] md:[mask-image:linear-gradient(to_right,transparent,white_10%,white_90%,transparent)]">
+      <div className={cn('flex whitespace-nowrap', reverse ? 'animate-marquee-reverse' : 'animate-marquee')}>
+        {[0, 1].map((dup) => (
+          <div key={dup} className="flex items-center gap-3 sm:gap-4 pr-3 sm:pr-4 shrink-0" aria-hidden={dup === 1}>
+            {items.map((c) => (
+              <CountryPill key={dup === 1 ? `${c}-clone` : c} name={c} isLight={isLight} t={t} />
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 const reasons = [
   {
     icon: Globe2,
@@ -395,79 +449,67 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
           </div>
         </div>
 
-        {/* FULL WIDTH — Countries that trust us marquee */}
+        {/* FULL WIDTH — Countries that trust us (dual counter-scrolling marquee) */}
         <AnimatedSection direction="up" delay={500}>
           <div className={cn(
-            "mt-14 md:mt-20 pt-8 md:pt-12 border-t w-full overflow-hidden transition-colors duration-300",
+            "relative mt-14 md:mt-20 pt-10 md:pt-12 border-t w-full overflow-hidden transition-colors duration-300 marquee-zone",
             isLight ? "border-slate-200" : "border-white/10"
           )}>
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-5 sm:mb-6 gap-2">
-              <p className={cn(
-                "text-xs sm:text-sm font-bold uppercase tracking-widest transition-colors duration-300",
-                isLight ? "text-slate-800" : "text-slate-300"
-              )}>
-                {t('Countries that trust us in product procurement:')}
-              </p>
-              <div className={cn(
-                "hidden sm:flex items-center gap-2 text-xs font-semibold transition-colors duration-300",
-                isLight ? "text-slate-600" : "text-slate-400"
-              )}>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <span>Global Sourcing Network</span>
+            {/* Ambient glow */}
+            <div aria-hidden className={cn(
+              "pointer-events-none absolute -top-28 -left-28 w-[26rem] h-[26rem] rounded-full blur-3xl",
+              isLight ? "bg-orange-300/20" : "bg-orange-500/[0.07]"
+            )} />
+            <div aria-hidden className={cn(
+              "pointer-events-none absolute -bottom-32 -right-24 w-[24rem] h-[24rem] rounded-full blur-3xl",
+              isLight ? "bg-sky-300/20" : "bg-sky-500/[0.06]"
+            )} />
+
+            {/* Header */}
+            <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5 lg:gap-8 mb-7 md:mb-9 px-0.5">
+              <div>
+                <div className={cn(
+                  "inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border transition-colors duration-300",
+                  isLight ? "bg-white border-slate-200 shadow-sm" : "bg-white/[0.05] border-white/[0.1]"
+                )}>
+                  <span className="relative flex h-2 w-2">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                  </span>
+                  <Globe2 size={13} className={isLight ? "text-orange-600" : "text-orange-400"} aria-hidden />
+                  <span className={cn(
+                    "text-[11px] font-bold uppercase tracking-[0.18em]",
+                    isLight ? "text-slate-700" : "text-slate-300"
+                  )}>
+                    {t('Global Sourcing Network')}
+                  </span>
+                </div>
+                <h3 className={cn(
+                  "mt-4 text-xl sm:text-2xl font-extrabold tracking-tight flex items-start gap-3 transition-colors duration-300",
+                  isLight ? "text-slate-950" : "text-white"
+                )}>
+                  <span aria-hidden className="hidden sm:block mt-1 h-7 w-1.5 rounded-full bg-gradient-to-b from-orange-500 to-amber-500 shrink-0" />
+                  {t('Countries that trust us in product procurement:')}
+                </h3>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                {[['16', 'Countries'], ['5', 'Continents']].map(([num, label]) => (
+                  <div key={label} className={cn(
+                    "px-4 py-2.5 rounded-2xl border flex items-baseline gap-2 transition-colors duration-300",
+                    isLight ? "bg-white border-slate-200 shadow-sm" : "bg-white/[0.05] border-white/[0.1]"
+                  )}>
+                    <span className="text-2xl font-extrabold bg-gradient-to-r from-orange-500 to-amber-400 bg-clip-text text-transparent leading-none">{num}</span>
+                    <span className={cn("text-xs font-semibold", isLight ? "text-slate-500" : "text-slate-400")}>{t(label)}</span>
+                  </div>
+                ))}
               </div>
             </div>
 
-            <div className="relative w-full overflow-hidden py-2 [mask-image:linear-gradient(to_right,transparent,white_5%,white_95%,transparent)] md:[mask-image:linear-gradient(to_right,transparent,white_10%,white_90%,transparent)]">
-              <div className="flex animate-marquee whitespace-nowrap">
-                {/* First instance */}
-                <div className="flex items-center gap-3.5 sm:gap-4 pr-3.5 sm:pr-4 shrink-0">
-                  {['USA', 'Germany', 'UK', 'UAE', 'France', 'Australia', 'Canada', 'Netherlands', 'Italy', 'Spain', 'Portugal', 'Brazil', 'Japan', 'South Korea', 'Saudi Arabia', 'Qatar'].map((c) => (
-                    <span 
-                      key={c} 
-                      className={cn(
-                        "inline-flex items-center gap-2 sm:gap-2.5 px-4 sm:px-4.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm md:text-base transition-all duration-300 shadow-sm cursor-default",
-                        isLight 
-                          ? "bg-white border border-slate-300/90 text-slate-900 font-bold hover:bg-slate-100 hover:text-slate-950 hover:border-orange-500/60 shadow-slate-200/50" 
-                          : "bg-white/[0.04] border border-white/[0.09] text-slate-200 font-semibold hover:bg-white/[0.1] hover:text-white hover:border-orange-500/40"
-                      )}
-                    >
-                      <span className="text-base sm:text-lg md:text-xl" role="img" aria-label={c}>
-                        {{
-                          USA: '🇺🇸', Germany: '🇩🇪', UK: '🇬🇧', UAE: '🇦🇪', France: '🇫🇷',
-                          Australia: '🇦🇺', Canada: '🇨🇦', Netherlands: '🇳🇱', Italy: '🇮🇹',
-                          Spain: '🇪🇸', Portugal: '🇵🇹', Brazil: '🇧🇷', Japan: '🇯🇵',
-                          'South Korea': '🇰🇷', 'Saudi Arabia': '🇸🇦', Qatar: '🇶🇦'
-                        }[c] || '🌐'}
-                      </span>
-                      <span>{t(c)}</span>
-                    </span>
-                  ))}
-                </div>
-                {/* Second instance for seamless continuous animation */}
-                <div className="flex items-center gap-3.5 sm:gap-4 pr-3.5 sm:pr-4 shrink-0" aria-hidden="true">
-                  {['USA', 'Germany', 'UK', 'UAE', 'France', 'Australia', 'Canada', 'Netherlands', 'Italy', 'Spain', 'Portugal', 'Brazil', 'Japan', 'South Korea', 'Saudi Arabia', 'Qatar'].map((c) => (
-                    <span 
-                      key={`${c}-clone`} 
-                      className={cn(
-                        "inline-flex items-center gap-2 sm:gap-2.5 px-4 sm:px-4.5 py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm md:text-base transition-all duration-300 shadow-sm cursor-default",
-                        isLight 
-                          ? "bg-white border border-slate-300/90 text-slate-900 font-bold hover:bg-slate-100 hover:text-slate-950 hover:border-orange-500/60 shadow-slate-200/50" 
-                          : "bg-white/[0.04] border border-white/[0.09] text-slate-200 font-semibold hover:bg-white/[0.1] hover:text-white hover:border-orange-500/40"
-                      )}
-                    >
-                      <span className="text-base sm:text-lg md:text-xl" role="img" aria-label={c}>
-                        {{
-                          USA: '🇺🇸', Germany: '🇩🇪', UK: '🇬🇧', UAE: '🇦🇪', France: '🇫🇷',
-                          Australia: '🇦🇺', Canada: '🇨🇦', Netherlands: '🇳🇱', Italy: '🇮🇹',
-                          Spain: '🇪🇸', Portugal: '🇵🇹', Brazil: '🇧🇷', Japan: '🇯🇵',
-                          'South Korea': '🇰🇷', 'Saudi Arabia': '🇸🇦', Qatar: '🇶🇦'
-                        }[c] || '🌐'}
-                      </span>
-                      <span>{t(c)}</span>
-                    </span>
-                  ))}
-                </div>
-              </div>
+            {/* Counter-scrolling rows */}
+            <div className="relative flex flex-col gap-3 sm:gap-4">
+              <MarqueeRow items={TRUSTED_COUNTRIES} isLight={isLight} t={t} />
+              <MarqueeRow items={TRUSTED_COUNTRIES_ROTATED} isLight={isLight} t={t} reverse />
             </div>
           </div>
         </AnimatedSection>

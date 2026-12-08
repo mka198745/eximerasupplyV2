@@ -24,10 +24,11 @@ export const HOME_SECTOR_NAMES = ['Textile & Garment', 'Steel & Metal', 'Machine
 
 // Only replace known factory copy from the previous editor revision. Never reset
 // a saved page wholesale: custom text, order, visibility and empty lists survive.
-const LEGACY_HOME_COPY: Record<string, { title?: string; subtitle?: string; tagline?: string; sectors?: string[] }> = {
+const LEGACY_HOME_COPY: Record<string, { title?: string; subtitle?: string; tagline?: string; sectors?: string[]; cards?: Array<{ id?: string; title?: string; desc?: string }> }> = {
   'sec-why-turnkey': {
     subtitle: "Don't get lost dealing with manufacturers, logistics providers, insurers, and inspectors — Focus on your products; leave the supply chain to us. LET US BE THE SINGLE CONTACT FOR THE ENTIRE PROCESS AS YOUR SUPPLIER.",
-    tagline: 'WHY PARTNER WITH EXIMERA'
+    tagline: 'WHY PARTNER WITH EXIMERA',
+    cards: [{ id: 'c-1', title: 'Local Expert, Global Network' }]
   },
   'sec-process-turnkey': { tagline: 'İŞ AKIŞI PROTOKOLÜ' },
   'sec-industries-turnkey': {
@@ -58,6 +59,16 @@ export function upgradeHomepageCopy(
     if (legacy[field] !== undefined && JSON.stringify(section.content?.[field]) === JSON.stringify(legacy[field])) {
       updated.content[field] = defaults.content[field];
     }
+  }
+  // Kart başlıkları: eski (bayat) başlıklı kartlar varsayılan içeriğinkilerle güncellenir;
+  // kullanıcı tarafından düzenlenmiş başlıklar dokunulmaz.
+  if (Array.isArray(legacy.cards) && Array.isArray(section.content?.cards) && Array.isArray(defaults.content?.cards)) {
+    updated.content.cards = section.content.cards.map((card: { id?: string; title?: string; desc?: string }, i: number) => {
+      const stale = legacy.cards?.find((lc) => lc.title === card.title);
+      if (!stale) return card;
+      const fresh = defaults.content.cards[i % defaults.content.cards.length];
+      return fresh ? { ...card, title: fresh.title ?? card.title } : card;
+    });
   }
   return updated;
 }

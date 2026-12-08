@@ -99,9 +99,9 @@ export const ALL_SYSTEM_PAGES: PageConfig[] = [
           animationStyle: 'slide-up'
         },
         content: {
-          tagline: 'Why EXIMERA TRADE',
+          tagline: 'Why EXIMERA SUPPLY CHAIN',
           cards: [
-            { id: 'c-1', title: 'Local Expert, Global Network', desc: 'With our network of agents in Turkey, Vietnam, Indonesia, Thailand, Malaysia, and new representatives joining us every day, we eliminate language, cultural, and regulatory barriers in manufacturing countries.' },
+            { id: 'c-1', title: 'Global Sourcing, EXIMERA Supply Chain Assurance', desc: 'With our network of agents in Turkey, Vietnam, Indonesia, Thailand, Malaysia, and new representatives joining us every day, we eliminate language, cultural, and regulatory barriers in manufacturing countries.' },
             { id: 'c-2', title: '500+ Verified Manufacturers', desc: 'Pre-audited manufacturers across Asia & Europe, ready to match your product requirements.' },
             { id: 'c-3', title: 'Speed & Efficiency', desc: 'Optimized workflows that reduce lead times by up to 30% versus managing supply chains in-house.' },
             { id: 'c-4', title: 'International Independent Audit Guarantee & Transparent Reporting', desc: 'Real-time dashboard with full cost breakdown, inspection reports, and shipment tracking.' },

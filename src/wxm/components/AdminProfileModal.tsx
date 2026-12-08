@@ -88,14 +88,16 @@ export function AdminProfileModal({ isOpen, onClose }: AdminProfileModalProps) {
   return (
     <div
       className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={onClose}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
       role="presentation"
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Admin profili"
-        className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-7 space-y-6"
+        className="w-full max-w-lg max-h-[92vh] overflow-y-auto rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-7 space-y-6"
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex items-start justify-between gap-4">
@@ -227,8 +229,8 @@ export function AdminProfileModal({ isOpen, onClose }: AdminProfileModalProps) {
             {isSaving ? 'Güncelleniyor...' : 'Şifreyi Güncelle'}
           </button>
         </form>
+        <PasskeyManager />
       </div>
-      <PasskeyManager />
     </div>
   );
 }

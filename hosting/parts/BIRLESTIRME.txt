@@ -1,15 +1,15 @@
-Bu klasördeki parçalar PREBUILT ZIP v15'in 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v16'nın 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik (v15): v14'ün tamamı + admin oturum token-trası (login/passkey yanıtı
-localStorage'a yazılır; her apiRequest Bearer taşır — çerez kısıtlı ortamlarda
-10sn'lik arka plan senkronu oturumu düşürmez). guncelleme.md 8a/8b/8c/8d geçerli.
+İçerik (v16): v15'in tamamı + profil modalı bug fix (PasskeyManager dialog içine
+taşındı; backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable).
+guncelleme.md 8a'da .htaccess sabit eşleme adımı var — unzip sonrası mutlaka uygula.
 
 Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  891cacd0bab8aaa24ad4da031f7f74dfee063ad745e114e6628e9dc4388231aa
+  39f41755f7105e0807a8e867fd49132e0103cf9732422d4e4817622406b5100b
 
 Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)

@@ -112,7 +112,7 @@ export function AboutPage() {
           <p className={cn('text-sm font-semibold text-center sm:text-left', isLight ? 'text-slate-800' : 'text-slate-200')}>
             {tr
               ? 'Tedarik hikâyenizi birlikte yazalım — ürün talebinizi bugün iletin.'
-              : 'Let\\'s write your sourcing story together — send us your product request today.'}
+              : 'Let us write your sourcing story together — send us your product request today.'}
           </p>
           <div className="flex gap-3 flex-shrink-0">
             <a

@@ -362,7 +362,7 @@ export function Header() {
   };
 
   const navLinkClass = cn(
-    'flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold tracking-wide rounded-full border whitespace-nowrap',
+    'flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold tracking-wide rounded-full border whitespace-nowrap',
     theme === 'light'
       ? 'border-slate-200/90 bg-white/60 text-slate-700 hover:text-blue-700 hover:border-blue-300 hover:bg-blue-50/80 hover:shadow-sm'
       : 'border-white/10 bg-white/[0.04] text-slate-300 hover:text-white hover:border-white/25 hover:bg-white/[0.08]',
@@ -582,7 +582,7 @@ export function Header() {
                           setIsProductsHovered(prev => !prev);
                         }}
                         className={cn(
-                          "flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-semibold rounded-full border whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] cursor-pointer",
+                          "flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] cursor-pointer",
                           (isProductsActive || isProductsHovered)
                             ? theme === 'light'
                               ? "bg-gradient-to-r from-emerald-600 to-teal-600 border-transparent text-white shadow-md shadow-emerald-600/30"
@@ -603,7 +603,7 @@ export function Header() {
                     <a
                       href={headerConfig?.buyerPortalHref || "/portal"}
                       className={cn(
-                        "flex items-center gap-1.5 px-3.5 py-2 text-[13px] font-bold rounded-full whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] hover:brightness-110",
+                        "flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] hover:brightness-110",
                         theme === 'light'
                           ? "bg-gradient-to-r from-[#0B1F3A] via-[#123055] to-blue-800 text-white border border-blue-900/20 shadow-lg shadow-[#0B1F3A]/30 hover:shadow-blue-700/40"
                           : "bg-gradient-to-r from-blue-600 to-blue-500 text-white border border-blue-400/30 shadow-lg shadow-blue-600/30 hover:shadow-blue-500/50"

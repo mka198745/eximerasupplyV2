@@ -63,7 +63,7 @@ const companyLinks = [
   { label: 'Contact',          href: '#contact' },
   { label: 'Privacy Policy',   href: '/gizlilik-politikasi' },
   { label: 'Terms of Service', href: '/kullanim-kosullari' },
-  { label: 'Cookie Policy',    href: '#' },
+  { label: 'Cookie Policy',    href: '/cerez-politikasi' },
 ];
 
 const companyLinksTr = [
@@ -71,7 +71,7 @@ const companyLinksTr = [
   { label: 'İletişim',           href: '#contact' },
   { label: 'Gizlilik Politikası',  href: '/gizlilik-politikasi' },
   { label: 'Kullanım Koşulları', href: '/kullanim-kosullari' },
-  { label: 'Çerez Politikası',    href: '#' },
+  { label: 'Çerez Politikası',    href: '/cerez-politikasi' },
 ];
 
 export function Footer() {

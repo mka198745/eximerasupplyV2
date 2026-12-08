@@ -184,7 +184,7 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
 
             <AnimatedSection direction="left" delay={200}>
               <p className="text-sm text-slate-400 leading-relaxed mb-4 whitespace-pre-line">
-                {t('EXIMERA TRADE is your strategic supply chain partner, combining on-the-ground expertise, proprietary technology, and deep manufacturer relationships to give you a sourcing advantage in purchasing and raw material procurement.')}
+                {t('What matters to us is not merely selling products; it is delivering quality, consistency, and trust with every order. That is why we select our products meticulously, source them in line with our quality standards, and deliver them on time.\nEXIMERA SUPPLY CHAIN is your strategic supply chain partner, combining on-the-ground expertise, proprietary technology, and deep manufacturer relationships to give you a sourcing advantage in purchasing and raw material procurement.')}
               </p>
               <div className="mb-6">
                 <span className="attention-orange font-extrabold text-orange-600 dark:text-orange-500 text-lg md:text-xl uppercase tracking-wider">

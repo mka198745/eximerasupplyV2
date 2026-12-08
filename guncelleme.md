@@ -214,7 +214,8 @@ mkdir -p tmp && touch tmp/restart.txt
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v11 (güncel)** | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `2f39321e0c92` |
+| **v12 (güncel)** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `5d1e46fcf367` |
+| v11 | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `2f39321e0c92` |
 | v10 | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `4ea94555cf93` |
 | v9 | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + demo kaldırma | `652fa2a9ce65` |
 | v8 | + hero: emblem küçültme, SUPPLY CHAIN okunurluğu | `91c08efc1bb2` |

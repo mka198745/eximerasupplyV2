@@ -166,35 +166,6 @@ export function LeadCTA({ cms }: { cms?: Partial<SectionInstance> } = {}) {
 
           {/* LEFT — Value proposition */}
           <div>
-            <AnimatedSection direction="left">
-              <div className="inline-flex flex-wrap items-center gap-3 mb-8">
-                <div 
-                  className={cn(
-                    "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border shadow-sm transition-all duration-300",
-                    isLight 
-                      ? "bg-orange-50 border-orange-200/80 shadow-orange-100/20 text-orange-600 font-bold" 
-                      : "bg-orange-500/10 border-orange-500/20 shadow-orange-500/5 text-orange-400"
-                  )}
-                >
-                  <span className="text-xs font-bold uppercase tracking-widest">{t(cms?.content?.tagline ?? 'Free Consultation')}</span>
-                </div>
-                <div 
-                  className={cn(
-                    "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border shadow-sm transition-all duration-300",
-                    isLight 
-                      ? "bg-emerald-50 border-emerald-200/80 shadow-emerald-100/20 text-emerald-600 font-bold" 
-                      : "bg-emerald-500/10 border-emerald-500/20 shadow-emerald-500/5 text-emerald-400"
-                  )}
-                >
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </span>
-                  <span className="text-xs font-bold uppercase tracking-widest">{t('● Experts Online')}</span>
-                </div>
-              </div>
-            </AnimatedSection>
-
             <AnimatedSection direction="left" delay={100}>
               <div className="relative inline-block mb-6">
                 <h2 

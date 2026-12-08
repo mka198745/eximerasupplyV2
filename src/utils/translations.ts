@@ -699,8 +699,6 @@ export const translations: Record<string, string> = {
   'Send Spontaneous Application': 'Genel Başvuru Yapın',
 
   /* ── Section: Lead CTA ────────────────────────────────── */
-  '● Experts Online': '● Uzmanlar Çevrimiçi',
-  'Free Consultation': 'Ücretsiz Danışmanlık',
   'Ready to Work with a Reliable Supplier?': 'Güvenilir Bir Tedarikçiyle Çalışmaya Hazır mısınız?',
   'Source the products you need from a single point with quality and delivery assurance. Instead of meeting with multiple manufacturers, collecting quotes, and managing operations, we take over your entire procurement process as your single supplier.': 'İhtiyacınız olan ürünleri, kalite ve teslimat güvencesiyle tek noktadan temin edin. Birden fazla üreticiyle görüşmek, fiyat toplamak ve operasyon yönetmek yerine, tüm satın alma sürecinizi tek tedarikçiniz olarak biz üstleniyoruz.',
   'What We Offer': 'Neler Sunuyoruz?',

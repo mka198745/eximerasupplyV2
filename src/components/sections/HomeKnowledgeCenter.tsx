@@ -282,31 +282,11 @@ export function HomeKnowledgeCenter({ cms }: { cms?: Partial<SectionInstance> } 
                       </p>
                     </div>
 
-                    {/* Author info & Read More Link */}
+                    {/* Read More Link */}
                     <div className={cn(
-                      "pt-3 border-t flex items-center justify-between text-xs",
+                      "pt-3 border-t flex items-center justify-end text-xs",
                       theme === 'light' ? "border-slate-100" : "border-white/5"
                     )}>
-                      <div className="flex items-center gap-2">
-                        {post.authorAvatar ? (
-                          <img
-                            src={post.authorAvatar}
-                            alt={post.author}
-                            className="w-6 h-6 rounded-full object-cover border border-slate-300/40"
-                          />
-                        ) : (
-                          <div className="w-6 h-6 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center text-[10px]">
-                            {post.author.charAt(0)}
-                          </div>
-                        )}
-                        <span className={cn(
-                          "font-bold truncate max-w-[110px]",
-                          theme === 'light' ? "text-slate-700" : "text-slate-300"
-                        )}>
-                          {post.author}
-                        </span>
-                      </div>
-
                       <span className="inline-flex items-center gap-1 font-bold text-blue-600 dark:text-blue-400 group-hover:underline">
                         <span>{language === 'tr' ? 'Oku' : 'Read'}</span>
                         <ArrowUpRight size={14} className="transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />

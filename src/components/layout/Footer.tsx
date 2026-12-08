@@ -52,18 +52,6 @@ const Twitter = ({ size = 16, ...props }: SocialIconProps) => (
   </svg>
 );
 
-const serviceLinks = [
-  'Supplier Verification', 'Factory Audit', 'Procurement Management',
-  'Quality Inspection', 'Loading Supervision', 'Cargo Insurance',
-  'Logistics Management', 'Customs Clearance', 'Warehouse Management', 'Full Supply Chain',
-];
-
-const serviceLinksTr = [
-  'Tedarikçi Doğrulama', 'Fabrika Denetimi', 'Satınalma Yönetimi',
-  'Kalite Kontrolü', 'Yükleme Gözetimi', 'Kargo Sigortası',
-  'Lojistik Yönetimi', 'Gümrük İşlemleri', 'Depo Yönetimi', 'Tüm Tedarik Zinciri',
-];
-
 const countryLinks = ['Turkey', 'Vietnam', 'Poland', 'Indonesia', 'Malaysia', 'Thailand', 'Egypt'];
 const countryLinksTr = ['Türkiye', 'Vietnam', 'Polonya', 'Endonezya', 'Malezya', 'Tayland', 'Mısır'];
 
@@ -91,7 +79,6 @@ export function Footer() {
   const [subscribed, setSubscribed] = useState(false);
   const { language } = useLanguage();
 
-  const services = language === 'tr' ? serviceLinksTr : serviceLinks;
   const countries = language === 'tr' ? countryLinksTr : countryLinks;
   const industries = language === 'tr' ? industryLinksTr : industryLinks;
   const companies = language === 'tr' ? companyLinksTr : companyLinks;
@@ -200,22 +187,6 @@ export function Footer() {
                   })}
                 </div>
               )}
-            </AnimatedSection>
-          </div>
-
-          {/* Services */}
-          <div>
-            <AnimatedSection delay={100}>
-              <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4">
-                {language === 'tr' ? 'Hizmetler' : 'Services'}
-              </h4>
-              <ul className="space-y-2">
-                {services.map((s) => (
-                  <li key={s}>
-                    <a href="#process" className="text-xs text-slate-600 hover:text-slate-300 transition-colors">{s}</a>
-                  </li>
-                ))}
-              </ul>
             </AnimatedSection>
           </div>
 

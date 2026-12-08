@@ -145,7 +145,7 @@ export const translations: Record<string, string> = {
   'Watch Overview': 'Tanıtımı İzleyin',
   'Scroll': 'Aşağı Kaydır',
   'Single Invoice & Single Contact': 'Tek Fatura & Tek Muhatap',
-  'Independent Pre-Shipment Inspection': 'SGS / Bağımsız Kalite Denetimli',
+  'Independent Pre-Shipment Inspection': 'Bağımsız Kalite Denetimli',
   'Insured & Customs-Cleared Delivery': 'Sigortalı & Gümrüklü Kapı Teslimi',
   'Verified Partner Factories': 'Doğrulanmış Üretici Fabrika',
   'Door-to-Door Supply Countries': 'Kapı Teslimi Tedarik Ülkesi',

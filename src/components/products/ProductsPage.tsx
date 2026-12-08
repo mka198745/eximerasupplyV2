@@ -5,7 +5,7 @@
  * Hero istatistikleri + akreditasyon şeridi korunur; tema-duyarlı, çift dilli.
  */
 import { motion } from 'framer-motion';
-import { Sparkles, ShieldCheck, ArrowRight, Boxes, Sprout, Flame, FlaskConical, Layers, Wheat, Database, Trees, Mountain, Scissors } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Boxes, Sprout, Flame, FlaskConical, Layers, Wheat, Database, Trees, Mountain, Scissors } from 'lucide-react';
 import { useLanguage } from '../../utils/LanguageContext';
 import { cn } from '../../utils/cn';
 import { useEffect, useState } from 'react';
@@ -247,19 +247,6 @@ export default function ProductsPage() {
 
         {/* ── Header ── */}
         <div className="text-center space-y-6 max-w-3xl mx-auto">
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6 }}
-            className={cn(
-              'inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border text-xs font-bold uppercase tracking-widest transition-all duration-300',
-              isLight ? 'bg-emerald-50 border-emerald-200 text-emerald-600' : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
-            )}
-          >
-            <Sparkles size={13} className="animate-pulse" />
-            <span>EXIMERA GLOBAL CATALOG — 2026</span>
-          </motion.div>
-
           <motion.h1
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
@@ -301,7 +288,6 @@ export default function ProductsPage() {
           className="space-y-6 pt-2"
         >
           <div className="text-center space-y-2">
-            <span className="text-[10px] font-black text-emerald-400 uppercase tracking-widest font-mono">SUPPLY CHAIN COMPLIANCE RATINGS</span>
             <h2 className={cn(
               'text-xl md:text-2xl font-black font-sans transition-colors duration-300',
               isLight ? 'text-slate-900' : 'text-white'

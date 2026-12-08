@@ -263,12 +263,54 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply
 - `ADMIN_RP_ID` / `ADMIN_ORIGIN` env'leri subdomain kesinleşince MUTLAKA sabitlenmeli
   (aksi halde Host başlığından türetilir)
 
+### 8d) Admin veri bağlantısı düzeltme ("Yönetici henüz oluşturulmamış")
+
+**Belirti:** `mustafakadiradmin` girişinde "Yönetici henüz oluşturulmamış. Sunucuda
+npm run admin:create komutunu çalıştırın." — Admin app kendi `data/` klasöründe BOŞ
+bir eximera.sqlite yaratmış demektir (symlink kurulmadan başlamış). Ana app'in
+verisi **ayrı klasörde** olduğu için etkilenmemiştir.
+
+**v13+ startup koruması:** `scripts/start-admin.mjs` artık users tablosu boşsa
+başlatmayı REDDER ve düzeltme komutlarını log'a yazar (fail-fast).
+
+**Terminalde (sırayla):**
+
+```bash
+# 1) Ana veri SAĞLAM mı (ANA app'in klasöründe users >= 1 olmalı):
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('/home/eximeras/public_html/eximerasupply/data/eximera.sqlite');console.log('ANA users:',db.prepare('SELECT COUNT(*) c FROM users').get().c);db.close();"
+
+# 2) Admin klasöründeki data gerçek klasör mü?
+ls -la /home/eximeras/public_html/mustafakadiradmin/ | grep data
+#   → 'd' ile başlıyorsa (lrwxrwxrwx DEĞİL) gerçek klasör — symlink kurulmamış.
+
+# 3) Admin'in yarattığı BOŞ veritabanını sil (ANA veri ayrı yerde — güvenli):
+cd /home/eximeras/public_html/mustafakadiradmin
+rm -rf data
+
+# 4) Doğru symlink'i kur:
+ln -s /home/eximeras/public_html/eximerasupply/data data
+ls -la data/
+#   → eximera/wxm/portal.sqlite (ANA app'inkiler — büyük ve eski tarihli) görünmeli.
+
+# 5) Admin app'i Restart: cPanel → Setup Node.js App → (admin app) → Restart
+#    (veya: mkdir -p tmp && touch tmp/restart.txt)
+
+# 6) Doğrula:
+curl -s https://mustafakadiradmin.eximerasupply.com/api/storage/passkey/status
+#   → {"adminMode":true,"passkeyEnforced":true,"anyAdminHasPasskey":false}
+```
+
+Sonra **8b**'den (ilk passkey kaydı) devam et. `rm -rf data` adımı: data bir
+**symlink** ise yalnız link silinir (hedefe dokunmaz); gerçek klasörse admin'in
+kendi boş dosyaları silinir — her iki durumda ana veri güvendedir.
+
 ## Sorun giderme
 
 | Belirti | Çözüm |
 |---|---|
 | Sayfa 502/503 | Panel → Setup Node.js App → Restart; `~/nodevenv/.../logs` dosyasına bak |
 | sha256 eşleşmedi | Parçaları tekrar indir (`rm ~/eximera-parts/*` → 2. adım) |
+| Admin girişte "Yönetici henüz oluşturulmamış" | Admin klasöründe `data/` symlink'i kurulmamış; admin app kendi BOŞ veritabanını yaratmış → aşağıdaki **8d. Admin veri bağlantısı düzeltme** |
 | Girişte "Yönetici henüz oluşturulmamış" (503) | users tablosu boş demektir — büyük olasılıkla paket `data/` üzerine yazılmış → **6b. Kurtarma** bölümünü uygula; veri gerçekten yoksa yalnız `set-admin-password` yeter |
 | Giriş çalışmıyor (401) | Parola zorunlu (demo yok). Parolayı hatırlamıyorsan sıfırlama komutu |
 | `node: command not found` | Terminal oturumunda aktivasyon eksik → 0. adımı tekrarla |

@@ -1,14 +1,16 @@
-Bu klasördeki parçalar PREBUILT ZIP v2'nin 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v12'nin 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik: R1–R6 + M1–M7 (sevkiyat, belge merkezi v2, ödemeler & finans,
-ticket, dashboard v2 + kalite, 6 AI asistanı, raporlar + Excel/CSV).
+İçerik (v12, 2026-12-08 revizyon serisi): sektör-odaklı Ürünlerimiz sayfası,
+hero/anasayfa revizyonları, 'Eximera Tedarik Zinciri' marka hizalaması (kart başlığı
++ açıklama + kapanış paragrafı CMS göçleriyle), interaktif dünya haritası, LeadCTA
+rozet kaldırma, Bilgi Merkezi yazar kaldırma + R1–R6 + M1–M7.
 
 Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  2f39321e0c9291a41691285942f6eb5d72e8cf2536ba08b3536f490eab7766d2
+  5d1e46fcf367f982637931ffa0a9b480fac39d11f783dc0adce4d90903f91940
 
 Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)

@@ -408,14 +408,15 @@ export function Header() {
         <div className="max-w-[1440px] mx-auto px-4 md:px-6 lg:px-10">
           <div className="flex items-center justify-between gap-4 xl:gap-6">
 
-            {/* Logo */}
+            {/* Logo — krem zemin plakası (yalnız logo alanı, header'ın geri kalanı dokunulmaz) */}
             <a 
               href="/" 
               onClick={() => {
                 setMobileOpen(false);
                 setDropdown(null);
               }}
-              className="flex items-center flex-shrink-0 group cursor-pointer" 
+              className="flex items-center flex-shrink-0 group cursor-pointer rounded-xl px-3 py-1.5 -my-1.5"
+              style={{ backgroundColor: '#F5EFE2' }}
               aria-label="EXIMERA TRADE"
             >
               <Logo theme={theme} size={headerConfig?.logoSize || 42} logoUrl={headerConfig?.logoUrl} showText={true} />

@@ -24,13 +24,24 @@ export const HOME_SECTOR_NAMES = ['Textile & Garment', 'Steel & Metal', 'Machine
 
 // Only replace known factory copy from the previous editor revision. Never reset
 // a saved page wholesale: custom text, order, visibility and empty lists survive.
-const LEGACY_HOME_COPY: Record<string, { title?: string; subtitle?: string; tagline?: string; sectors?: string[]; cards?: Array<{ id?: string; title?: string; desc?: string }> }> = {
+const LEGACY_HOME_COPY: Record<string, { title?: string; subtitle?: string; tagline?: string | string[]; sectors?: string[]; paragraphs?: Array<string | null>; cards?: Array<{ id?: string; title?: string; desc?: string }> }> = {
   'sec-why-turnkey': {
     subtitle: "Don't get lost dealing with manufacturers, logistics providers, insurers, and inspectors — Focus on your products; leave the supply chain to us. LET US BE THE SINGLE CONTACT FOR THE ENTIRE PROCESS AS YOUR SUPPLIER.",
-    tagline: 'WHY PARTNER WITH EXIMERA',
+    tagline: ['WHY PARTNER WITH EXIMERA', 'Why EXIMERA TRADE'],
     cards: [
       { id: 'c-1', title: 'Local Expert, Global Network' },
       { id: 'c-2', desc: 'Pre-audited manufacturers across Asia & Europe, ready to match your product requirements.' }
+    ]
+  },
+  'sec-why-eximera-trade': {
+    paragraphs: [
+      null,
+      null,
+      null,
+      null,
+      'Eximera Trade, yalnızca ürün satın aldığınız bir firma değil; uzun vadeli tedarik güveninizi inşa eden çözüm ortağınızdır.',
+      null,
+      null
     ]
   },
   'sec-process-turnkey': { tagline: 'İŞ AKIŞI PROTOKOLÜ' },
@@ -59,9 +70,22 @@ export function upgradeHomepageCopy(
     if (legacy[field] !== undefined && section[field] === legacy[field]) updated[field] = defaults[field];
   }
   for (const field of ['tagline', 'sectors'] as const) {
-    if (legacy[field] !== undefined && JSON.stringify(section.content?.[field]) === JSON.stringify(legacy[field])) {
-      updated.content[field] = defaults.content[field];
-    }
+    const legacyValue = legacy[field];
+    const stored = section.content?.[field];
+    const matches = Array.isArray(legacyValue)
+      ? legacyValue.includes(stored as string)
+      : legacyValue !== undefined && JSON.stringify(stored) === JSON.stringify(legacyValue);
+    if (matches) updated.content[field] = defaults.content[field];
+  }
+  // Paragraflar: bayat kalıpla birebir eşleşen paragraf varsayılan yenisiyle değiştirilir
+  // (null = bu index dokunulmaz); kullanıcı düzenlemeleri korunur.
+  if (Array.isArray(legacy.paragraphs) && Array.isArray(section.content?.paragraphs) && Array.isArray(defaults.content?.paragraphs)) {
+    updated.content.paragraphs = section.content.paragraphs.map((paragraph: string, i: number) => {
+      const stale = legacy.paragraphs?.[i];
+      return stale !== null && stale !== undefined && stale === paragraph
+        ? (defaults.content.paragraphs[i] ?? paragraph)
+        : paragraph;
+    });
   }
   // Kart başlıkları: eski (bayat) başlıklı kartlar varsayılan içeriğinkilerle güncellenir;
   // kullanıcı tarafından düzenlenmiş başlıklar dokunulmaz.

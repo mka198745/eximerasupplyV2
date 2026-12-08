@@ -132,7 +132,7 @@ export function WhyEximera({ cms }: { cms?: Partial<SectionInstance> } = {}) {
           {/* LEFT — Statement */}
           <div className="lg:sticky lg:top-20 lg:pt-6">
             <AnimatedSection direction="left">
-              <Badge variant="blue" className="mb-2 font-bold uppercase text-xs">{t(cms?.content?.tagline ?? 'Why EXIMERA TRADE')}</Badge>
+              <Badge variant="blue" className="mb-2 font-bold uppercase text-xs">{t(cms?.content?.tagline ?? 'Why EXIMERA SUPPLY CHAIN')}</Badge>
             </AnimatedSection>
 
             <AnimatedSection direction="left" delay={100}>

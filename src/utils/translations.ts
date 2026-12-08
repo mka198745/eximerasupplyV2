@@ -271,7 +271,7 @@ export const translations: Record<string, string> = {
   'Learn More →': 'Daha Fazla Bilgi →',
 
   /* ── Section: Why EXIMERA ─────────────────────────────── */
-  'Why EXIMERA TRADE': 'Neden EXIMERA TRADE',
+  'Why EXIMERA SUPPLY CHAIN': 'Neden Eximera Tedarik Zinciri',
   'SINGLE CONTACT, FULL CONTROL.': 'TEK MUHATAP. TAM GÜVEN. KESİNTİSİZ TEDARİK.',
   "Don't get lost dealing with manufacturers, logistics providers, insurers, and inspectors;": 'Üretici ile alım görüşmeleri,Lojistikçi, sigortacı, denetçi derken kaybolmayın;',
   'LET US BE THE SINGLE CONTACT FOR THE ENTIRE PROCESS AS YOUR SUPPLIER.': 'TEDARİKÇİNİZ OLARAK TÜM SÜRECİN TEK MUHATTABI BİZ OLALIM.',

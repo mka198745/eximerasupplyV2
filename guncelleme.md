@@ -266,6 +266,16 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply
 4. Bir sonraki revizyonda ANA app env'ine `PUBLIC_BLOCKS_ADMIN=true` eklenir →
    ana domain'deki `/wxm` kapanır; admin yalnız subdomain'den erişilir
 
+**Kayıt seçenekleri notu (Chrome):** "Anahtar Kaydet" → Chrome üç yol sunar:
+- **Google Şifre Yöneticisi** → anahtar PC'de saklanır (ANA YÖNTEM; UV tercihli
+  olduğundan 'ekran kilidi ile kaydet' kapalıysa bile kayıt tamamlanır).
+  Biyometrik katman için: chrome://password-manager/settings → ekran kilidi AÇIK.
+- **Harici güvenlik anahtarı** → YubiKey (USB) — yedek anahtar olarak önerilir.
+- **Telefon veya tablet kullanın (QR)** → yalnız telefonun NATİVE kamera uygulamasıyla,
+  Android 9+ (Play Services güncel) veya iOS 16+, Bluetooth iki cihazda da açıkken
+  çalışır; aksi halde kamera QR içeriğini DÜZ METİN gösterir (işlenemez — beklenen
+  davranış, hata değil). Bu yol opsiyoneldir; anahtar telefonda saklanır.
+
 ### 8c) Notlar
 
 - `ADMIN_PASSKEY_REQUIRED=false` → passkey isteğe bağlı (tek adımlı parola girişi)

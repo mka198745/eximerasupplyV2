@@ -276,6 +276,10 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply
   olduğundan 'ekran kilidi ile kaydet' kapalıysa bile kayıt tamamlanır).
   Biyometrik katman için: chrome://password-manager/settings → ekran kilidi AÇIK.
 - **Harici güvenlik anahtarı** → YubiKey (USB) — yedek anahtar olarak önerilir.
+  ⚠️ Bu seçenek yalnız **FIDO2 sertifikalı** fiziksel anahtarları görür (YubiKey 5,
+  SoloKey, Feitian ePass vb.) — sıradan bir **USB bellek/flash disk GÖRÜNMEZ**
+  (bellek, FIDO2 kimlik doğrulayıcı değildir; "USB bağlantı noktasına yerleştirin"
+  ekranı gerçek bir anahtar takılana kadar bekler — beklenen davranış, hata değil).
 - **Telefon veya tablet kullanın (QR)** → yalnız telefonun NATİVE kamera uygulamasıyla,
   Android 9+ (Play Services güncel) veya iOS 16+, Bluetooth iki cihazda da açıkken
   çalışır; aksi halde kamera QR içeriğini DÜZ METİN gösterir (işlenemez — beklenen

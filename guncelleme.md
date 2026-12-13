@@ -301,6 +301,12 @@ Telefon kendi başına bir WebAuthn kimlik doğrulayıcıdır — iki yerleşik 
   tablet kullan" yolunu sunarsa QR → telefonun KAMERA uygulamasıyla oku → telefon
   onaylar (Yol 2 — koşullar aşağıda).
 
+**PC'den de giriş (aynı anahtarla):** GPM'e kaydedilen passkey, aynı Google
+hesabıyla oturum açılmış **Chrome'da (PC dahil) da sunulur** — Chrome profili
+Google hesabına bağlı + senkron açık olmalı. Edge/Firefox GPM'e erişemez; o
+tarayıcılarda giriş için PC'de ayrı bir passkey kaydet (aynı dialogdan ikinci
+kayıt) veya QR cross-device yolunu kullan.
+
 **Yol 2 — PC'de QR cross-device (telefonu PC'nin anahtarı yapar):**
 Koşullar (8b notundaki QR koşullarıyla aynı): telefonun NATİVE kamera uygulaması,
 Android 9+ (Play Services güncel) veya iOS 16+, Bluetooth iki cihazda da açık.

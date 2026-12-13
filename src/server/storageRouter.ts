@@ -3,7 +3,8 @@ import { randomUUID, createHash } from 'node:crypto';
 import { temporaryAccessConfig } from './temporaryAccess';
 import { passwordlessAdminConfig } from './passwordlessAccess';
 import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore } from './database';
-import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints } from './adminAuth';
+import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints, hasUserPasskeys, startLoginChallenge, takeChallenge, verifyPasskeyAssertion } from './adminAuth';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 
 export const storageRouter = Router();
 export function cookie(req: Request, name: string): string { return (req.headers.cookie || '').split(';').map(x => x.trim()).find(x => x.startsWith(name+'='))?.slice(name.length+1) || ''; }
@@ -121,6 +122,16 @@ async function login(req:Request,res:Response,credentials:unknown) {
   }
   // ADMIN_MODE: parola doğru → ya passkey challenge'ı ya doğrudan admin oturumu (adminAuth karar verir).
   if (isAdminMode()) { void handleAdminLoginAfterPassword(req,res,token); return; }
+  // Portal 2FA: passkey kayıtlı kullanıcı (alıcı portalı rolleri dahil) doğrudan oturum açmaz;
+  // WebAuthn doğrulaması zorunlu — challenge yanıtı /passkey/portal-verify ucunda oturuma dönüşür.
+  const portalSessionRow = await getMainStore().session(token);
+  if (portalSessionRow && hasUserPasskeys(portalSessionRow.id)) {
+    getMainStore().logout(token);
+    const { challengeId, options } = await startLoginChallenge('portal', req, { id: portalSessionRow.id, username: portalSessionRow.username });
+    res.clearCookie('wxm_session',{path:'/'});
+    res.json({ok:true, passkeyRequired:true, challengeId, options});
+    return;
+  }
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true, token, expiresAt: Date.now()+86400000});
 }
@@ -154,6 +165,21 @@ storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken
 
 // ── Admin portal uçları: ADMIN_MODE oturum katmanı + WebAuthn passkey ──
 registerAdminAuthEndpoints(storageRouter);
+
+// Portal passkey 2FA: /login'in döndürdüğü challenge'ı doğrular → alıcı portalı oturumu açar.
+storageRouter.post('/passkey/portal-verify',writeGuard,rateLimit,(req,res)=>{
+  void (async()=>{
+    const {challengeId, assertion} = (req.body||{}) as {challengeId?:unknown;assertion?:AuthenticationResponseJSON};
+    const entry = takeChallenge(String(challengeId||''), 'auth-portal');
+    if(!entry?.userId||!assertion) {res.status(400).json({error:'Giriş oturumu geçersiz veya süresi doldu.'});return;}
+    const result = await verifyPasskeyAssertion(req,assertion,entry);
+    if(!result.ok) {res.status(401).json({error:result.error||'Güvenlik anahtarı doğrulanamadı.'});return;}
+    const sessionToken=getMainStore().createSession(entry.userId,86400000);
+    if(!sessionToken){res.status(500).json({error:'Oturum oluşturulamadı.'});return;}
+    res.cookie('wxm_session',sessionToken,sessionCookie(req));
+    res.json({ok:true, token:sessionToken, expiresAt:Date.now()+86400000});
+  })();
+});
 storageRouter.patch('/state',writeGuard,(req,res) => {
   const changes = req.body?.changes;
   if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getPortalStore, hashPassword, tokenHash } from './database';
+import { registerPortalPasskeyEndpoints } from './adminAuth';
 import { sendCompanyMail, normalizeEmail } from './mailer';
 import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
 
@@ -2034,3 +2035,6 @@ portalRouter.patch('/companies/:id', ((req: any, res: any, next: any) => { void 
 
 // Oluşturulan token yardımcısı (ilerideki token-based uçuşlar için)
 export function newPortalToken(): string { return randomBytes(32).toString('hex'); }
+
+// ── Passkey (güvenlik anahtarı) uçları — adminAuth altyapısı yeniden kullanılır ──
+registerPortalPasskeyEndpoints(portalRouter, requirePortalSession);

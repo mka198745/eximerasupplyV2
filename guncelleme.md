@@ -406,11 +406,78 @@ mkdir -p tmp && touch tmp/restart.txt
 
 ---
 
+## 9) v18 — Passkey genişletmesi: alıcı portalı + ikinci anahtar (Talep 26)
+
+v18'te ne var:
+- **Alıcı portalı passkey 2FA:** portal kullanıcısı anahtar kaydeder; anahtarı olan
+  kullanıcı paroladan sonra WebAuthn doğrulaması yapmadan oturum açamaz.
+- **Passkey yönetim paneli:** portal üst çubuğundaki 🖐 (parmak izi) ikonu → kayıt,
+  listeleme, kaldırma; ikinci (yedek) anahtar kaydı destekli.
+- **Admin UV düzeltmesi kaynakla hizalandı:** v17 zip'inde canlıda olan 'preferred'
+  düzeltmesi bu sürümde kaynak kodda da var (davranış değişikliği yok — GPM uyumlu).
+- `.env.admin.example` + `.env.example` belgelendi (`ADMIN_PASSKEY_UV`).
+
+### 9a) Canlıya alma — ANA app (standart adımlar)
+
+BÖLÜM 0–6 adımları aynen uygulanır (yedek → parçalar → temizle → `unzip -x "data/*"`
+→ **8a'daki .htaccess sabit eşleme bloğu yeniden eklenir** → restart → doğrulama).
+v18'e özel ek adım YOK; yalnız parça sürümü v18'dir (sha: `hosting/parts/BIRLESTIRME.txt`).
+
+```bash
+# Doğrulamaya ek (ANA app):
+curl -s https://eximerasupply.com/api/health | head -c 60          # → {"ok":true,...
+# Passkey uçları yerinde mi (authsiz 401 dönmeli):
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/api/portal/passkey -H 'X-WXM-Request: 1'
+# → 401 beklenir
+```
+
+### 9b) Alıcı portalı kullanıcılarına passkey kaydı (kod gerekmez)
+
+1. Portal hesabıyla giriş yap (passkey yoksa parola yeterli — geçiş kademeli).
+2. Üst çubuğun sağındaki **parmak izi ikonuna** tıkla ("Güvenlik Anahtarları").
+3. "Anahtar Adı" gir (örn. "İş laptopu") → **Yeni Anahtar Kaydet** → tarayıcı istemi:
+   Google Şifre Yöneticisi / Touch ID / Windows Hello / USB anahtar.
+4. Liste görünür; "Kaldır" ile silinebilir.
+
+Bundan sonra o kullanıcının girişi: **parola → passkey istemi** (2 adım).
+Passkey'i olmayan kullanıcılar tek adımla girer; kayıt kullanıcıya ait — zorlamaz.
+
+### 9c) YubiKey / ikinci anahtar kaydı (kod gerekmez — hem admin hem portal)
+
+**Admin portalında:**
+1. Panel → sağ üst kullanıcı menüsü → Profil → **Passkey** bölümü.
+2. "Anahtar Kaydet" → istem penceresinde güvenlik anahtarı seçeneğini seç
+   → YubiKey'i USB'ye tak → dokun.
+3. Ad ver (örn. "YubiKey-1"). Aynı diyalogdan ikinci YubiKey de kaydedilir
+   (mevcut anahtarlar listede dışlanır — aynı anahtar iki kez eklenemez).
+
+**Alıcı portalında:** aynı işlem — Güvenlik Anahtarları panelinde "Yeni Anahtar Kaydet"
+→ istemde USB güvenlik anahtarı seç → dokun.
+
+ÖNEMLİ — alan adı bağı: passkey kaydedildiği alan adına bağlıdır.
+- Admin subdomain'de kaydedilen anahtar yalnız admin panelinde çalışır.
+- Ana domain'de kaydedilen portal anahtarı yalnız portalda çalışır.
+- YubiKey fiziksel olarak İKİ alanda da kullanılabilir: her alanda ayrı kayıt yapılır
+  (aynı YubiKey, iki farklı kayıt) — kayıt sırasında aynı anahtar iki kez eklenmez.
+
+### 9d) Davranış notları + sıkılaştırma
+
+- Challenge TTL 120 sn, tek kullanımlık; paroladan sonraki istem penceresi kapanırsa
+  tekrar "Giriş yap" yeterli.
+- Portal 2FA yalnız passkey kayıtlı hesapları etkiler (kilitlenme riski yok: anahtar
+  silinirse hesap parola ile girer).
+- Sıkılaştırma (opsiyonel): her iki kurulumun .env'ine `ADMIN_PASSKEY_UV=required`
+  eklenir → kayıt ve doğrulamada biyometri/PIN/anahtar dokunuşu ZORUNLU olur.
+  Default 'preferred' GPM ile uyumludur (değiştirmeyin, kullanıcı kayıt alamayabilir).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v17 (güncel)** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
+| **v18 (güncel)** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
+| **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
 | **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |
 | **v15** | Admin panel oturumu token-trası: login/passkey yanıtı localStorage'a yazılır, her istek Bearer taşır — çerez kısıtlı ortamlarda (gizli pencere/CHIPS) arka plan senkronu oturumu düşürmez (panel→login sıçraması fix) | `891cacd0bab8` |
 | **v14** | Admin panel kök adreste yayınlanır (app/wxm/page.tsx gerçek route — hydrate'te anasayfa düşme bug fix); /wxm köke kanonik | `4bde5361f553` |

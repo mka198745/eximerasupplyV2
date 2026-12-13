@@ -1,32 +1,34 @@
-Bu klasördeki parçalar PREBUILT ZIP v17'nin 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v18'in 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik (v17): v16'nın tamamı + WebAuthn UV 'preferred' (Chrome Google Şifre
-Yöneticisi passkey kayıtlarıyla uyumlu; ADMIN_PASSKEY_UV=required ile sıkılaştırılır).
-guncelleme.md 8a'da .htaccess sabit eşleme adımı var — unzip sonrası mutlaka uygula.
+İçerik (v18): v17'nin tamamı (UV preferred) + Alıcı portalı passkey 2FA
+(parola sonrası WebAuthn ikinci adım) + portal passkey yönetim paneli
+(kayıt/liste/kaldırma, ikinci yedek anahtar destekli) + .env.admin.example
++ ADMIN_PASSKEY_UV belgeleri. Ayrıntı: guncelleme.md BÖLÜM 9.
+guncelleme.md 8a'daki .htaccess sabit eşleme adımı unzip sonrası MUTLAKA
+yeniden eklenir (unzip .htaccess'i siler).
 
 Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  a98f049b07d3cf15269d4734edd82f91f16efad32461fbf5496f09b29cb56218
+  dce05c9cd764096bcd42898bf8a8ccff6660d323a786ef05ecc6717cbde17acf
 
-Ardından: unzip -q eximerasupply-prebuilt.zip  (mevcut dosyaların üzerine yazılır)
+Ardından: unzip -q eximerasupply-prebuilt.zip -x "data/*"  (canlı veriyi korur)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)
 
 ÖNEMLİ — host'ta ASLA yapma:
   * "Run NPM Install" TIKLAMA (node_modules zip içinde hazır)
   * npm install / npm run build ÇALIŞTIRMA
-  * Startup file: scripts/start-standalone.mjs (değişmedi)
+  * Startup file: scripts/start-standalone.mjs (ANA) / scripts/start-admin.mjs (ADMIN)
 
 ⚠️ GÜNCELLEME UYARISI (canlıda zaten kuruluysa):
-  Zip içindeki data/eximera.sqlite paket CMS veritabanıdır — canlı
-  veritabanınızın ÜZERİNE YAZAR! Extract'ten ÖNCE yedekleyin:
-    cp data/eximera.sqlite ~/eximera-yedek-$(date +%F).sqlite
-  VEYA extract'te data/ klasörünü hariç tutun:
+  Zip içindeki data/*.sqlite paket CMS veritabanıdır — canlı veritabanınızın
+  ÜZERİNE YAZAR! Extract'te data/ klasörünü hariç tutun:
     unzip -q eximerasupply-prebuilt.zip -x "data/*"
-  (zip'teki .next/node_modules vs. güncellenir, canlı veriniz korunur.)
+  VEYA önce yedekleyin:
+    cp data/*.sqlite ~/eximera-yedek-2026-12-13.sqlite
 
-Canlıda ilk açılışta veritabanı göçleri otomatik çalışır (schema v1→v9);
+Canlıda ilk açılışta veritabanı göçleri otomatik çalışır (schema v1→v10);
 eski order_documents kayıtları documents'a taşınır;
 data/uploads/ dizini ilk belge yüklemesinde otomatik oluşur.

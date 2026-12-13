@@ -87,10 +87,22 @@ function requestRpId(req: Request): string {
   return host;
 }
 
+/**
+ * User verification politikası: Google Şifre Yöneticisi ('ekran kilidi ile kaydet'
+ * kapalıyken) UV=false döndürebildiği için default 'preferred'; ADMIN_PASSKEY_UV=required
+ * ile sıkılaştırılabilir. Kayıt seçenekleri ve tüm doğrulamalar bu tek fonksiyona bağlı.
+ */
+export function userVerification(): UserVerificationRequirement {
+  const v = String(process.env.ADMIN_PASSKEY_UV || 'preferred').toLowerCase();
+  return v === 'required' ? 'required' : 'preferred';
+}
+
 // ── Challenge deposu (bellek içi, tek süreç) ─────────────────────────────────
+export type PasskeyScope = 'admin' | 'portal';
+
 type ChallengeEntry = {
   challenge: string;
-  kind: 'register' | 'auth';
+  kind: 'register-admin' | 'register-portal' | 'auth-admin' | 'auth-portal';
   userId?: string;
   username?: string;
   expiresAt: number;
@@ -105,7 +117,7 @@ function storeChallenge(kind: ChallengeEntry['kind'], data: Omit<ChallengeEntry,
     .run(id, kind, data.challenge, data.userId ?? null, data.username ?? null, Date.now() + CHALLENGE_TTL_MS);
   return id;
 }
-function takeChallenge(id: string, kind: ChallengeEntry['kind'], match?: { userId?: string }): ChallengeEntry | null {
+export function takeChallenge(id: string, kind: ChallengeEntry['kind'], match?: { userId?: string }): ChallengeEntry | null {
   const db = getMainStore().db;
   const row = db.prepare('SELECT * FROM passkey_challenges WHERE id=?').get(id) as
     { id: string; kind: string; challenge: string; user_id: string | null; username: string | null; expires_at: number } | undefined;
@@ -200,6 +212,24 @@ function requireAdminUser(req: Request, res: Response, next: NextFunction): void
   next();
 }
 
+/** Kullanıcının kayıtlı passkey'i var mı? (login akışı kararını verir) */
+export function hasUserPasskeys(userId: string): boolean {
+  const row = getMainStore().db.prepare('SELECT COUNT(*) c FROM passkey_credentials WHERE user_id=?').get(userId) as { c: number };
+  return row.c > 0;
+}
+
+/** Giriş challenge'ı üret — admin ve portal login akışları ortak kullanır. */
+export async function startLoginChallenge(scope: PasskeyScope, req: Request, user: { id: string; username: string }): Promise<{ challengeId: string; options: Awaited<ReturnType<typeof generateAuthenticationOptions>> }> {
+  const passkeys = listPasskeys(user.id);
+  const options = await generateAuthenticationOptions({
+    rpID: requestRpId(req),
+    allowCredentials: passkeys.map((p) => ({ id: p.credential_id, transports: p.transports ? (JSON.parse(p.transports) as AuthenticatorTransportFuture[]) : undefined })),
+    userVerification: userVerification(),
+  });
+  const challengeId = storeChallenge(`auth-${scope}`, { challenge: options.challenge, userId: user.id, username: user.username });
+  return { challengeId, options };
+}
+
 /**
  * ADMIN_MODE login akışı: parola doğrulandıktan sonra çağrılır.
  *  - Hiçbir admin'in passkey'i yoksa → oturum açılır (kilitlenme koruması;
@@ -228,12 +258,7 @@ export async function handleAdminLoginAfterPassword(req: Request, res: Response,
     return true;
   }
 
-  const options = await generateAuthenticationOptions({
-    rpID: requestRpId(req),
-    allowCredentials: passkeys.map((p) => ({ id: p.credential_id, transports: p.transports ? (JSON.parse(p.transports) as AuthenticatorTransportFuture[]) : undefined })),
-    userVerification: 'required',
-  });
-  const challengeId = storeChallenge('auth', { challenge: options.challenge, userId: user.id, username: user.username });
+  const { challengeId, options } = await startLoginChallenge('admin', req, user);
   res.json({ ok: true, passkeyRequired: true, challengeId, options });
   return true;
 }
@@ -258,8 +283,9 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
       userName: user.username,
       userDisplayName: `EXIMERA İç Birim · ${user.username}`,
       excludeCredentials: listPasskeys(user.id).map((p) => ({ id: p.credential_id, transports: p.transports ? (JSON.parse(p.transports) as AuthenticatorTransportFuture[]) : undefined })),
+      authenticatorSelection: { userVerification: userVerification(), residentKey: 'preferred' },
     });
-    const challengeId = storeChallenge('register', { challenge: options.challenge, userId: user.id, username: user.username });
+    const challengeId = storeChallenge('register-admin', { challenge: options.challenge, userId: user.id, username: user.username });
     res.json({ challengeId, options });
   });
 
@@ -269,7 +295,7 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
     const { challengeId, label, credential } = (req.body || {}) as {
       challengeId?: string; label?: string; credential?: RegistrationResponseJSON;
     };
-    const entry = takeChallenge(String(challengeId || ''), 'register', { userId: user.id });
+    const entry = takeChallenge(String(challengeId || ''), 'register-admin', { userId: user.id });
     if (!entry || !credential) { res.status(400).json({ error: 'Kayıt oturumu geçersiz veya süresi doldu.' }); return; }
     try {
       const verification = await verifyRegistrationResponse({
@@ -277,7 +303,7 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
         expectedChallenge: entry.challenge,
         expectedOrigin: requestOrigin(req),
         expectedRPID: requestRpId(req),
-        requireUserVerification: true,
+        requireUserVerification: userVerification() === 'required',
       });
       if (!verification.verified || !verification.registrationInfo) { res.status(400).json({ error: 'Passkey doğrulaması başarısız.' }); return; }
       const info = verification.registrationInfo;
@@ -321,12 +347,7 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
     const user = (res.locals as { adminUser?: AdminSessionUser }).adminUser!;
     const passkeys = listPasskeys(user.id);
     if (passkeys.length === 0) { res.status(400).json({ error: 'Kayıtlı passkey yok.' }); return; }
-    const options = await generateAuthenticationOptions({
-      rpID: requestRpId(req),
-      allowCredentials: passkeys.map((p) => ({ id: p.credential_id, transports: p.transports ? (JSON.parse(p.transports) as AuthenticatorTransportFuture[]) : undefined })),
-      userVerification: 'required',
-    });
-    const challengeId = storeChallenge('auth', { challenge: options.challenge, userId: user.id, username: user.username });
+    const { challengeId, options } = await startLoginChallenge('admin', req, user);
     res.json({ challengeId, options });
   });
 
@@ -334,7 +355,7 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
   storageRouter.post('/passkey/auth-verify', (req, res, next) => {
     void (async () => {
       const { challengeId, assertion } = (req.body || {}) as { challengeId?: string; assertion?: AuthenticationResponseJSON };
-      const entry = takeChallenge(String(challengeId || ''), 'auth');
+      const entry = takeChallenge(String(challengeId || ''), 'auth-admin');
       if (!entry?.userId || !assertion) { res.status(400).json({ error: 'Giriş oturumu geçersiz veya süresi doldu.' }); return; }
       const passkey = findPasskeyByCredentialId(assertion.id);
       if (!passkey || passkey.user_id !== entry.userId) { res.status(401).json({ error: 'Güvenlik anahtarı tanınmadı.' }); return; }
@@ -344,7 +365,7 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
           expectedChallenge: entry.challenge,
           expectedOrigin: requestOrigin(req),
           expectedRPID: requestRpId(req),
-          requireUserVerification: true,
+          requireUserVerification: userVerification() === 'required',
           credential: {
             id: passkey.credential_id,
             publicKey: new Uint8Array(Buffer.from(passkey.public_key, 'base64')),
@@ -364,5 +385,122 @@ export function registerAdminAuthEndpoints(storageRouter: Router): void {
         res.status(401).json({ error: err instanceof Error ? err.message : 'Güvenlik anahtarı doğrulanamadı.' });
       }
     })();
+  });
+}
+
+// ── Alıcı portalı passkey uçları (ADMIN_MODE olmayan ana kurulum; Talep 26) ──
+/**
+ * WebAuthn assertion doğrulama çekirdeği: passkey'i arar, kullanıcı eşleşmesini
+ * denetler, imzayı doğrular ve sayaç/son-kullanım alanlarını günceller.
+ * Admin akışı kendi ucunda, portal akışı /passkey/portal-verify'da kullanır.
+ */
+export async function verifyPasskeyAssertion(
+  req: Request,
+  assertion: AuthenticationResponseJSON,
+  entry: ChallengeEntry,
+): Promise<{ ok: boolean; error?: string }> {
+  const passkey = findPasskeyByCredentialId(assertion.id);
+  if (!passkey || !entry.userId || passkey.user_id !== entry.userId) return { ok: false, error: 'Güvenlik anahtarı tanınmadı.' };
+  try {
+    const verification = await verifyAuthenticationResponse({
+      response: assertion,
+      expectedChallenge: entry.challenge,
+      expectedOrigin: requestOrigin(req),
+      expectedRPID: requestRpId(req),
+      requireUserVerification: userVerification() === 'required',
+      credential: {
+        id: passkey.credential_id,
+        publicKey: new Uint8Array(Buffer.from(passkey.public_key, 'base64')),
+        counter: passkey.counter,
+      },
+    });
+    if (!verification.verified) return { ok: false, error: 'Güvenlik anahtarı doğrulanamadı.' };
+    const newCounter = verification.authenticationInfo.newCounter;
+    getMainStore().db.prepare('UPDATE passkey_credentials SET counter=?, last_used_at=? WHERE id=?')
+      .run(newCounter > 0 ? newCounter : passkey.counter, new Date().toISOString(), passkey.id);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Güvenlik anahtarı doğrulanamadı.' };
+  }
+}
+
+type PortalSessionUser = { id: string; username: string; role: string; companyId: string | null };
+
+/**
+ * Portal passkey yönetim uçları (portalRouter'a monte edilir):
+ *   GET    /passkey                → kullanıcının anahtarları
+ *   POST   /passkey/register-options
+ *   POST   /passkey/register-verify
+ *   DELETE /passkey/:id
+ * Aynı `passkey_credentials` tablosu kullanılır (tek DB, admin ile ortak altyapı);
+ * RP ID/origin isteğin Host'undan türetilir → anahtar kaydedildiği alan adına bağlıdır.
+ */
+export function registerPortalPasskeyEndpoints(portalRouter: Router, requirePortalSession: (req: Request, res: Response, next: NextFunction) => void): void {
+  const portalUserOf = (res: Response): PortalSessionUser =>
+    (res.locals as { portalUser?: PortalSessionUser }).portalUser!;
+
+  portalRouter.get('/passkey', (req, res, next) => { void requirePortalSession(req, res, next); }, (req, res) => {
+    res.json({ passkeys: publicPasskeyList(portalUserOf(res).id) });
+  });
+
+  portalRouter.post('/passkey/register-options', (req, res, next) => { void requirePortalSession(req, res, next); }, async (req, res) => {
+    const user = portalUserOf(res);
+    try {
+      const options = await generateRegistrationOptions({
+        rpName: process.env.ADMIN_RP_NAME || 'EXIMERA Alıcı Portalı',
+        rpID: requestRpId(req),
+        userName: user.username,
+        userDisplayName: `EXIMERA Alıcı Portalı · ${user.username}`,
+        excludeCredentials: listPasskeys(user.id).map((p) => ({ id: p.credential_id, transports: p.transports ? (JSON.parse(p.transports) as AuthenticatorTransportFuture[]) : undefined })),
+        authenticatorSelection: { userVerification: userVerification(), residentKey: 'preferred' },
+      });
+      const challengeId = storeChallenge('register-portal', { challenge: options.challenge, userId: user.id, username: user.username });
+      res.json({ challengeId, options });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Kayıt seçenekleri oluşturulamadı.' });
+    }
+  });
+
+  portalRouter.post('/passkey/register-verify', (req, res, next) => { void requirePortalSession(req, res, next); }, async (req, res) => {
+    const user = portalUserOf(res);
+    const { challengeId, label, credential } = (req.body || {}) as {
+      challengeId?: string; label?: string; credential?: RegistrationResponseJSON;
+    };
+    const entry = takeChallenge(String(challengeId || ''), 'register-portal', { userId: user.id });
+    if (!entry || !credential) { res.status(400).json({ error: 'Kayıt oturumu geçersiz veya süresi doldu.' }); return; }
+    try {
+      const verification = await verifyRegistrationResponse({
+        response: credential,
+        expectedChallenge: entry.challenge,
+        expectedOrigin: requestOrigin(req),
+        expectedRPID: requestRpId(req),
+        requireUserVerification: userVerification() === 'required',
+      });
+      if (!verification.verified || !verification.registrationInfo) { res.status(400).json({ error: 'Passkey doğrulaması başarısız.' }); return; }
+      const info = verification.registrationInfo;
+      const db = getMainStore().db;
+      if (findPasskeyByCredentialId(info.credential.id)) { res.status(409).json({ error: 'Bu güvenlik anahtarı zaten kayıtlı.' }); return; }
+      db.prepare(
+        `INSERT INTO passkey_credentials(id,user_id,credential_id,public_key,counter,transports,device_type,backed_up,label,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`
+      ).run(
+        randomUUID(), user.id, info.credential.id, Buffer.from(info.credential.publicKey).toString('base64'),
+        info.credential.counter, JSON.stringify(info.credential.transports || []), info.credentialDeviceType || null,
+        info.credentialBackedUp ? 1 : 0, (typeof label === 'string' && label.trim() ? label.trim() : 'Anahtar').slice(0, 60),
+        new Date().toISOString()
+      );
+      res.json({ ok: true, passkeys: publicPasskeyList(user.id) });
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Kayıt doğrulanamadı.' });
+    }
+  });
+
+  portalRouter.delete('/passkey/:id', (req, res, next) => { void requirePortalSession(req, res, next); }, (req, res) => {
+    const user = portalUserOf(res);
+    const db = getMainStore().db;
+    const row = db.prepare('SELECT user_id FROM passkey_credentials WHERE id=?').get(String(req.params.id || '')) as { user_id: string } | undefined;
+    if (!row || row.user_id !== user.id) { res.status(404).json({ error: 'Passkey bulunamadı.' }); return; }
+    db.prepare('DELETE FROM passkey_credentials WHERE id=?').run(String(req.params.id));
+    res.json({ ok: true, passkeys: publicPasskeyList(user.id) });
   });
 }

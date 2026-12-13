@@ -510,6 +510,54 @@ NOT: Alıcı kullanıcılar portalı yalnız ana app'ten kullanmaya devam eder
 
 ---
 
+## 11) Passkey kaybı / bilgisayar formatı kurtarma
+
+**Temel mantık:** Passkey cihazda yaşar; sunucudaki kaydı `passkey_credentials`
+tablosunda kalır. Format / telefon değişimi → cihazdaki anahtar gider ama sunucu
+kaydı durur → hesap paroladan sonra 2FA'da takılır ("ölü anahtar"). Çözüm:
+ölü kaydı sil, yeniden kaydet.
+
+**ALTIN KURAL:** Her hesapta ikinci anahtar olarak bir YubiKey kayıtlı tutulsun.
+YubiKey fizikseldir — format/telefon değişiminden etkilenmez; onunla girip ölü
+anahtarı panelden silmek her zaman mümkündür.
+
+### Kurtarma A — ikinci anahtar kayıtlıysa
+1. Parola + YubiKey ile giriş yap.
+2. Admin: Profil → Passkey / Portal: sağ üst parmak izi ikonu.
+3. Ölü anahtarı "Kaldır" → yeni cihazda yeniden kaydet.
+
+### Kurtarma B — ikinci anahtar yoksa (terminal)
+
+```bash
+cd /home/eximeras/public_html/eximerasupply
+NODE=/home/eximeras/nodevenv/public_html/eximerasupply/24/bin/node
+
+# Kimin kayıtlı anahtarı var:
+$NODE -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');console.table(db.prepare(\"SELECT u.username, pc.label, pc.created_at FROM passkey_credentials pc JOIN users u ON u.id=pc.user_id\").all());db.close()"
+
+# Bir kullanıcının tüm passkey'lerini temizle (admin veya herhangi portal kullanıcısı):
+$NODE -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');const r=db.prepare(\"DELETE FROM passkey_credentials WHERE user_id=(SELECT id FROM users WHERE username=?)\").run('admin');console.log('silinen anahtar:',r.changes);db.close()"
+```
+
+Restart gerekmez. Sonraki girişte hesap kurulum yoluna döner (parola yeter) →
+yeni passkey kaydedilir. Portal kullanıcısının mevcut oturumları etkilenmez.
+
+### Google Şifre Yöneticisi notu
+
+GPM'e kaydedilen passkey'ler Google hesabı senkronludur — format sonrası Chrome'da
+aynı Google hesabıyla girilirse anahtar geri gelebilir ("başka cihazdan passkey
+kullan"). Windows Hello / Touch ID'ye kaydedilen cihaz-bağlı anahtarlar formatla
+geri gelmez.
+
+### Format sonrası yapılacaklar (yeni cihazda)
+
+1. Admin panele gir (kurulum yolu) → yeni passkey kaydet.
+2. Hemen ardından YubiKey'i ikinci anahtar olarak kaydet.
+3. Portal kullanıcıları: yeni cihazlarında ilk girişte passkey kaydettir
+   (gerekirse Kurtarma B komutuyla önce eski kayıt temizlenir).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |

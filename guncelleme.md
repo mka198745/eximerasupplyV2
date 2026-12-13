@@ -231,6 +231,11 @@ cat .htaccess
 
 **Environment Variables (admin app'e tek tek ekle):**
 
+⚠️ **ADMIN app'e `PUBLIC_BLOCKS_ADMIN` EKLEME** — yalnız ANA app env listesindedir.
+Admin app'te kalırsa panel kendi subdomain'inde de "Admin girişi yalnız admin
+portalından yapılır" 403'ü verir. (start-admin.mjs artık bu yanlış yapılandırmada
+boot'u reddeder — bir sonraki zip'te geçerli.)
+
 ```
 ADMIN_MODE=true
 ADMIN_SESSION_COOKIE=eximera_admin_session

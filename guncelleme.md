@@ -285,7 +285,41 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply
   çalışır; aksi halde kamera QR içeriğini DÜZ METİN gösterir (işlenemez — beklenen
   davranış, hata değil). Bu yol opsiyoneldir; anahtar telefonda saklanır.
 
-### 8c) Notlar
+### 8c) Telefonu anahtar olarak kullanma (YubiKey yerine — kod gerekmez)
+
+Telefon kendi başına bir WebAuthn kimlik doğrulayıcıdır — iki yerleşik yol:
+
+**Yol 1 — Passkey'i DOĞRUDAN telefona kaydet (önerilen):**
+- **Android:** Chrome ile `mustafakadiradmin.eximerasupply.com`'u aç → giriş yap
+  → Profil → Passkey → "Anahtar Kaydet" → **Google Şifre Yöneticisi'ne kaydet**
+  → parmak izi/yüz doğrulaması. Anahtar telefonda GPM'de yaşar; Google hesabı
+  senkronlar (telefon değişse de aynı hesapla geri gelir).
+- **iPhone/iPad:** Safari ile aynı adımlar → **iCloud Anahtarlığı**'na kaydet
+  → Face ID / şifre. Tüm Apple cihazlarına senkron.
+- Bu anahtarla telefondan giriş: parola → telefonun biyometrisi (2 adım).
+- PC'den girişte de kullanılabilir: giriş ekranında PC tarayıcısı "Telefon veya
+  tablet kullan" yolunu sunarsa QR → telefonun KAMERA uygulamasıyla oku → telefon
+  onaylar (Yol 2 — koşullar aşağıda).
+
+**Yol 2 — PC'de QR cross-device (telefonu PC'nin anahtarı yapar):**
+Koşullar (8b notundaki QR koşullarıyla aynı): telefonun NATİVE kamera uygulaması,
+Android 9+ (Play Services güncel) veya iOS 16+, Bluetooth iki cihazda da açık.
+Koşul sağlanmıyorsa kamera QR'ı düz metin gösterir — beklenen davranış, hata değil;
+bu durumda Yol 1'i kullan (telefonda kaydet, telefonda giriş yap) veya FIDO2
+fiziksel anahtar.
+
+**Güvenlik karşılaştırması:** telefon passkey'i YubiKey ile aynı phishing korumasını
+sağlar (alan adına bağlı, biyometri korumalı). Fark: GPM/iCloud senkronu sayesinde
+telefon kaybı veri kaybı demek DEĞİL (YubiKey'de fiziksel kayıp = anahtar kaybı;
+ikinci anahtar kuralı hâlâ geçerli).
+
+**Kendi passkey uygulaması geliştirme notu:** Android 14+ Credential Manager ve
+iOS 18 Credential Provider API'si üçüncü taraf passkey sağlayıcılarına izin verir
+(1Password modeli) — teknik olarak mümkündür ancak OS'un GPM/iCloud desteği aynı
+işlevi ücretsiz ve bakımsız zaten verir; iç araç için kendi sağlayıcı uygulaması
+geliştirmek önerilmez.
+
+### 8d) Notlar
 
 - `ADMIN_PASSKEY_REQUIRED=false` → passkey isteğe bağlı (tek adımlı parola girişi)
 - ADMIN_MODE kurulumda temporary-login / passwordless-login **kapalıdır**

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getPortalStore, hashPassword, tokenHash } from './database';
-import { registerPortalPasskeyEndpoints } from './adminAuth';
+import { registerPortalPasskeyEndpoints, isAdminMode, resolveAdminSession } from './adminAuth';
 import { sendCompanyMail, normalizeEmail } from './mailer';
 import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
 
@@ -31,7 +31,15 @@ async function portalSession(req: Request): Promise<PortalSession | null> {
   const headerToken = typeof req.headers['x-auth-token'] === 'string' ? (req.headers['x-auth-token'] as string).trim() : '';
   const token = bearer || headerToken || cookie(req, 'wxm_session');
   const session = await store.session(token);
-  if (!session) return null;
+  if (!session) {
+    // ADMIN kurulumu (ayrı admin portalı): admin_sessions oturumu alıcı portalı
+    // yönetimine yetkilidir — EXIMERA iç birimi (role='admin', companyId null) olarak çözülür.
+    if (isAdminMode()) {
+      const adminUser = resolveAdminSession(req);
+      if (adminUser) return { id: adminUser.id, username: adminUser.username, role: 'admin', companyId: null };
+    }
+    return null;
+  }
   // EXIMERA iç birimi: company_id NULL olan admin — şirket izolasyonu olmadan iç panel.
   if (session.role === 'admin') return { ...session, companyId: null };
   const companyRow = await getMainStore().db.prepare('SELECT company_id FROM users WHERE id=?').get(session.id) as { company_id: string | null } | undefined;
@@ -157,17 +165,37 @@ portalRouter.post('/company', ((req: any, res: any, next: any) => { void require
 });
 
 // ── FAZ 1: Kullanıcı yönetimi ──────────────────────────────────────────────
+/**
+ * Kullanıcı yönetimi firma çözümleyicisi: EXIMERA iç birimi (admin) companyId
+ * parametre/bodysinde belirttiği HERHANGİ bir firmanın kullanıcılarını yönetebilir;
+ * firma yöneticisi (company_owner) yalnız kendi firmasını. Yanıt yazıldıysa null döner.
+ */
+async function resolveManagedCompanyId(session: PortalSession, requested: unknown, res: Response): Promise<string | null> {
+  if (session.role === 'admin') {
+    const companyId = String(requested || '');
+    if (!companyId) { res.status(400).json({ error: 'companyId zorunlu.' }); return null; }
+    const company = await getPortalStore().db.prepare('SELECT id FROM companies WHERE id=? AND deleted_at IS NULL').get(companyId) as { id: string } | undefined;
+    if (!company) { res.status(404).json({ error: 'Firma bulunamadı.' }); return null; }
+    return companyId;
+  }
+  if (session.role === 'company_owner' && session.companyId) return session.companyId;
+  res.status(403).json({ error: 'Firma kullanıcı yönetimi yalnızca firma yöneticisi veya EXIMERA iç birimi için açılır.' });
+  return null;
+}
+
 portalRouter.get('/company-users', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
-  if (session.role !== 'company_owner') { res.status(403).json({ error: 'Firma kullanıcı yönetimi yalnızca firma yöneticisi için açılır.' }); return; }
+  const companyId = await resolveManagedCompanyId(session, req.query.companyId, res);
+  if (!companyId) return;
   const db = getPortalStore();
-  const rows = await getMainStore().db.prepare('SELECT id,username,role,active,email,created_at FROM users WHERE company_id=? ORDER BY created_at').all(session.companyId) as { id: string; username: string; role: string; active: number; email: string | null; created_at: string }[];
+  const rows = await getMainStore().db.prepare('SELECT id,username,role,active,email,created_at FROM users WHERE company_id=? ORDER BY created_at').all(companyId) as { id: string; username: string; role: string; active: number; email: string | null; created_at: string }[];
   res.json({ users: rows.map(r => ({ id: r.id, username: r.username, role: r.role, roleLabel: ROLE_LABELS[r.role] || r.role, active: Number(r.active) === 1, email: r.email || null, createdAt: r.created_at })) });
 });
 
 portalRouter.post('/company-users', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
-  if (session.role !== 'company_owner') { res.status(403).json({ error: 'Kullanıcı ekleme yetkiniz yok.' }); return; }
+  const managedCompanyId = await resolveManagedCompanyId(session, req.body?.companyId, res);
+  if (!managedCompanyId) return;
   try {
     const username = str(req.body?.username, 100, true)!;
     if (!/^[a-zA-Z0-9_@.\-]{3,100}$/.test(username)) throw new Error('Kullanıcı adı en az 3 karakter, harf/rakam/_/@/./- içermeli.');
@@ -186,18 +214,19 @@ portalRouter.post('/company-users', ((req: any, res: any, next: any) => { void r
       if (emailTaken) throw new Error('Bu e-posta başka bir kullanıcıda kayıtlı.');
     }
     // Kullanıcı ANA DB'de, audit PORTAL DB'de (çapraz-DB atomiklik yok)
-    await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(id, username, hashPassword(password), role, email, now, session.companyId);
-    audit('user.created', { by: session.username, userId: id, username, role }, session.companyId as string);
+    await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(id, username, hashPassword(password), role, email, now, managedCompanyId);
+    audit('user.created', { by: session.username, userId: id, username, role }, managedCompanyId);
     res.status(201).json({ ok: true, user: { id, username, role, roleLabel: ROLE_LABELS[role], email } });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Kullanıcı oluşturulamadı.' }); return; }
 });
 
 portalRouter.patch('/company-users/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
-  if (session.role !== 'company_owner') { res.status(403).json({ error: 'Kullanıcı düzenleme yetkiniz yok.' }); return; }
+  const managedCompanyId = await resolveManagedCompanyId(session, req.body?.companyId, res);
+  if (!managedCompanyId) return;
   const targetId = String(String(req.params.id));
   const db = getPortalStore();
-  const target = await getMainStore().db.prepare('SELECT id,username,role,active FROM users WHERE id=? AND company_id=?').get(targetId, session.companyId) as { id: string; username: string; role: string; active: number } | undefined;
+  const target = await getMainStore().db.prepare('SELECT id,username,role,active FROM users WHERE id=? AND company_id=?').get(targetId, managedCompanyId) as { id: string; username: string; role: string; active: number } | undefined;
   if (!target) { res.status(404).json({ error: 'Kullanıcı bulunamadı.' }); return; }
   try {
     const role = req.body?.role !== undefined ? str(req.body.role, 50, true)! : target.role;
@@ -207,7 +236,7 @@ portalRouter.patch('/company-users/:id', ((req: any, res: any, next: any) => { v
       active = req.body.active ? 1 : 0;
       if (!active && target.id === session.id) throw new Error('Kendi hesabınızı pasifleştiremezsiniz.');
       if (!active && target.role === 'company_owner') {
-        const ownerCount = await getMainStore().db.prepare("SELECT COUNT(*) c FROM users WHERE company_id=? AND role='company_owner' AND active=1").get(session.companyId) as { c: number };
+        const ownerCount = await getMainStore().db.prepare("SELECT COUNT(*) c FROM users WHERE company_id=? AND role='company_owner' AND active=1").get(managedCompanyId) as { c: number };
         if (Number(ownerCount.c) <= 1) throw new Error('Son aktif firma yöneticisi pasifleştirilemez.');
       }
     }
@@ -236,7 +265,7 @@ portalRouter.patch('/company-users/:id', ((req: any, res: any, next: any) => { v
     if (newEmail !== undefined) await mainDb.db.prepare('UPDATE users SET email=? WHERE id=?').run(newEmail, targetId);
     await mainDb.db.prepare('UPDATE users SET role=?, active=? WHERE id=?').run(role, active, targetId);
     if (!active) await mainDb.db.prepare('DELETE FROM sessions WHERE user_id=?').run(targetId);
-    audit('user.updated', { by: session.username, userId: targetId, username: target.username, role, active, passwordReset: !!newPasswordHash, emailUpdated: newEmail !== undefined }, session.companyId as string);
+    audit('user.updated', { by: session.username, userId: targetId, username: target.username, role, active, passwordReset: !!newPasswordHash, emailUpdated: newEmail !== undefined }, managedCompanyId);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncelleme başarısız.' }); return; }
 });
@@ -1960,11 +1989,13 @@ portalRouter.get('/companies', ((req: any, res: any, next: any) => { void requir
   const db = getPortalStore();
   const { page, pageSize, offset, q } = pageParams(req);
   const likeQ = q ? like(q) : null;
-  const filter = `WHERE c.deleted_at IS NULL${likeQ ? " AND (c.name LIKE ? ESCAPE '\\' OR c.tax_id LIKE ? ESCAPE '\\')" : ''}`;
+  // includeInactive=1: pasifleştirilmiş firmalar da listelenir (admin yönetimi için)
+  const includeInactive = req.query.includeInactive === '1';
+  const filter = `WHERE ${includeInactive ? '1=1' : 'c.deleted_at IS NULL'}${likeQ ? " AND (c.name LIKE ? ESCAPE '\\' OR c.tax_id LIKE ? ESCAPE '\\')" : ''}`;
   const filterParams: any[] = likeQ ? [likeQ, likeQ] : [];
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM companies c ${filter}`).get(...filterParams) as { c: number }).c) || 0;
   // users sayımı ANA DB'den (users ana modülde), kalan sayımlar PORTAL DB'den
-  const rows = await db.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.created_at,
+  const rows = await db.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.created_at,c.deleted_at,
     (SELECT COUNT(*) FROM quotation_requests qr WHERE qr.company_id=c.id AND qr.deleted_at IS NULL) AS requests,
     (SELECT COUNT(*) FROM orders o WHERE o.company_id=c.id AND o.deleted_at IS NULL) AS orders
     FROM companies c ${filter} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`).all(...filterParams, pageSize, offset) as Record<string, unknown>[];
@@ -1972,6 +2003,7 @@ portalRouter.get('/companies', ((req: any, res: any, next: any) => { void requir
   res.json({
     companies: rows.map(r => ({
       id: r.id, name: r.name, taxId: r.tax_id, country: r.country, currency: r.currency, createdAt: r.created_at,
+      active: r.deleted_at === null,
       users: userCounts.get(String(r.id)) || 0, requests: Number(r.requests) || 0, orders: Number(r.orders) || 0,
     })),
     total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
@@ -2031,6 +2063,26 @@ portalRouter.patch('/companies/:id', ((req: any, res: any, next: any) => { void 
   }
   audit('company.updated', { by: session.username, companyId: row.id, name: row.name, active }, row.id);
   res.json({ ok: true });
+});
+
+// EXIMERA iç birimi: alıcı portalı faaliyet günlüğü (portal_audit) — son kayıtlar.
+portalRouter.get('/audit', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Faaliyet günlüğü yalnızca EXIMERA iç birimi içindir.' }); return; }
+  const db = getPortalStore();
+  const limit = Math.max(1, Math.min(500, Number(req.query.limit) || 100));
+  const companyId = typeof req.query.companyId === 'string' && req.query.companyId ? req.query.companyId : '';
+  const rows = (companyId
+    ? await db.db.prepare("SELECT r.payload, r.owner, r.created_at FROM records r WHERE r.collection='portal_audit' AND r.owner=? ORDER BY r.created_at DESC LIMIT ?").all(companyId, limit)
+    : await db.db.prepare("SELECT r.payload, r.owner, r.created_at FROM records r WHERE r.collection='portal_audit' ORDER BY r.created_at DESC LIMIT ?").all(limit)) as { payload: string; owner: string; created_at: string }[];
+  const companyNames = new Map<string, string>(((await db.db.prepare('SELECT id,name FROM companies').all()) as { id: string; name: string }[]).map(r => [r.id, r.name]));
+  const entries = rows.map(r => {
+    let payload: Record<string, unknown> = {};
+    try { payload = JSON.parse(r.payload); } catch { /* bozuk kayıt yoksayılır */ }
+    const { id: entryId, action, ...rest } = payload as { id?: string; action?: string };
+    return { id: entryId || r.created_at, action: action || 'bilinmeyen', payload: rest, companyId: r.owner, companyName: companyNames.get(r.owner) || null, createdAt: r.created_at };
+  });
+  res.json({ entries, limit });
 });
 
 // Oluşturulan token yardımcısı (ilerideki token-based uçuşlar için)

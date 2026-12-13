@@ -1,10 +1,11 @@
-Bu klasördeki parçalar PREBUILT ZIP v18'in 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v19'un 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik (v18): v17'nin tamamı (UV preferred) + Alıcı portalı passkey 2FA
-(parola sonrası WebAuthn ikinci adım) + portal passkey yönetim paneli
-(kayıt/liste/kaldırma, ikinci yedek anahtar destekli) + .env.admin.example
-+ ADMIN_PASSKEY_UV belgeleri. Ayrıntı: guncelleme.md BÖLÜM 9.
+İçerik (v19): v18'in tamamı (portal passkey 2FA + UV preferred) + Alıcı
+portalının admin portalına bağlanması: admin panelinde "Alıcı Portalı" bölümü
+(firma/kullanıcı yönetimi, talep-sipariş izleme, faaliyet günlüğü) + admin
+oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda). Ayrıntı:
+guncelleme.md BÖLÜM 9 (passkey) + BÖLÜM 10 (portal bağlantısı).
 guncelleme.md 8a'daki .htaccess sabit eşleme adımı unzip sonrası MUTLAKA
 yeniden eklenir (unzip .htaccess'i siler).
 
@@ -12,7 +13,7 @@ Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  dce05c9cd764096bcd42898bf8a8ccff6660d323a786ef05ecc6717cbde17acf
+  bd8d8c545acb6e726a35a073e2ab9660188a74d11e26c828440b5bb62532c94e
 
 Ardından: unzip -q eximerasupply-prebuilt.zip -x "data/*"  (canlı veriyi korur)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)

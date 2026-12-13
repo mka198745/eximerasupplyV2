@@ -13,6 +13,7 @@ import { PerformanceDashboardView } from './views/PerformanceDashboardView';
 import { SecurityLogsView } from './views/SecurityLogsView';
 import { CustomScriptsView } from './views/CustomScriptsView';
 import { DatabaseModuleView } from './views/DatabaseModuleView';
+import { BuyerPortalView } from './views/BuyerPortalView';
 import { ApiZeroTrustView } from './views/ApiZeroTrustView';
 import { IconLibraryView } from './views/IconLibraryView';
 import { SystemReportModal } from './components/SystemReportModal';
@@ -355,6 +356,9 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         <main className="flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto">
           {activeView === 'dashboard' && (
             <DashboardView logs={logs} onQuickAction={setActiveView} />
+          )}
+          {activeView === 'buyer_portal' && (
+            <BuyerPortalView />
           )}
           {activeView === 'performance' && (
             <PerformanceDashboardView pages={pages} />

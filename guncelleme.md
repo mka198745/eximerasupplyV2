@@ -472,11 +472,50 @@ Passkey'i olmayan kullanıcılar tek adımla girer; kayıt kullanıcıya ait —
 
 ---
 
+## 10) v19 — Alıcı portalı admin portalına bağlandı (Talep 27)
+
+v19'te ne var:
+- **Admin portalında "Alıcı Portalı" bölümü** (sol menü, "Yönetim" rozeti): admin
+  alıcı firmaları GÖRÜR ve yönetir — firma açma, pasifleştirme/yeniden açma,
+  firma kullanıcıları (ekle/rol/aktif-pasif/parola sıfırlama).
+- **İşlem izleme:** tüm firmaların teklif talepleri ve siparişleri (firma adıyla,
+  aramalı); alıcı portalında yapılan işlemlerin faaliyet günlüğü (portal_audit).
+- **Oturum köprüsü:** ADMIN kurulumda admin oturumu (eximera_admin_session) portal
+  yönetim uçlarına EXIMERA iç birimi olarak yetkilidir. Ana app'te davranış değişmedi:
+  admin uygulamasının token'ı ana app'te portal AÇMAZ (401 — kaynak ayrımı korundu).
+- Firma kullanıcı yönetimi uçları iç birim için açıldı (companyId parametreli);
+  firma yöneticisi hâlâ yalnız kendi firmasını görür (spoof denemesi kendi
+  firmasından öteye geçmez).
+
+### 10a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6) + admin klasörü (BÖLÜM 8a) — her İKİ kurulum v19 zip'iyle
+güncellenir; ek adım, ek env YOK. Passkey bölümleri (9b–9d) aynen geçerlidir.
+
+### 10b) Doğrulama (deploy sonrası)
+
+```bash
+# Admin paneli aç: https://mustafakadiradmin.eximerasupply.com
+# → Sol menüde "Alıcı Portalı" görünmeli (Özet/Firmalar/Teklif Talepleri/Siparişler/Faaliyetler)
+# Firmalar → "Yeni Firma" → oluştur → listede AKTİF rozeti + kullanıcı sayısı
+# Kullanıcılar → kullanıcı ekle (parola ≥12) → rol değiştir → pasifleştir/parola sıfırla
+# Faaliyetler → yaptığın işlemler listelenmeli (firma.created, user.created …)
+
+# Kaynak ayrımı kontrolü (ana app admin token'la portal açılmamalı → 401):
+#   admin oturum token'ını admin panelinden alıp ana domaine karşı /api/portal/me çağırma → 401 beklenir
+```
+
+NOT: Alıcı kullanıcılar portalı yalnız ana app'ten kullanmaya devam eder
+(admin subdomain'e alıcı hesabı giremez: "Bu hesap admin kurulumunda oturum açamaz.").
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v18 (güncel)** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
+| **v19 (güncel)** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
+| **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
 | **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
 | **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |
 | **v15** | Admin panel oturumu token-trası: login/passkey yanıtı localStorage'a yazılır, her istek Bearer taşır — çerez kısıtlı ortamlarda (gizli pencere/CHIPS) arka plan senkronu oturumu düşürmez (panel→login sıçraması fix) | `891cacd0bab8` |

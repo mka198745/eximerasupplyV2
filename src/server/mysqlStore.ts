@@ -64,7 +64,7 @@ export class MySQLStore {
   /** SQLite DatabaseSync uyumlu async wrapper — router'lar db.db.prepare() kullanabilir */
   db: MySQLDbWrapper;
 
-  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' }) {
+  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' }) {
     this.pool = createPool({
       host: config.host,
       port: config.port,

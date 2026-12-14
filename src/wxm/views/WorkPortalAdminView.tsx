@@ -1,0 +1,365 @@
+/**
+ * İş Portalı Admin Görünümü (Talep 28 — P0 iskelet; BuyerPortalView deseni)
+ *
+ * Üretici ve Hizmet portalı firmalarını/işlemlerini admin panelinden yönetir:
+ * Özet istatistikleri + firma listesi (sektör filtreli, aç/pasifleştir) +
+ * kullanıcı yönetimi + faaliyet günlüğü. Veri: /api/producer | /api/service
+ * (tek doğruluk kaynağı — workPortalRouter).
+ */
+import { useState, useEffect, useCallback } from 'react';
+import { apiRequest } from '../../utils/databaseState';
+import { sectorsOfGroup, GROUP_LABELS, adminTitleOf, type PortalGroup } from '../../lib/sectorProfiles';
+import {
+  Building2, Plus, RefreshCw, Users, Activity, Search, X, Check,
+  ChevronLeft, ChevronRight, KeyRound, AlertTriangle,
+} from 'lucide-react';
+
+interface CompanyRow { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
+interface PortalUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
+interface AuditEntry { id: string; action: string; payload: Record<string, unknown>; companyId: string; companyName: string | null; createdAt: string; }
+
+/** Rol listesi — workPortalRouter WORK_ROLE_LABELS ile senkron (P0 sabit) */
+const ADMIN_WORK_ROLES: Record<PortalGroup, [string, string][]> = {
+  uretici: [
+    ['producer_owner', 'Üretici Firma Yöneticisi'], ['producer_admin', 'Üretici Firma Administratörü'],
+    ['producer_production', 'Üretim Sorumlusu'], ['producer_quality', 'Kalite Kontrol Sorumlusu'],
+    ['producer_logistics', 'Sevkiyat Sorumlusu'], ['producer_finance', 'Finans Sorumlusu'], ['producer_viewer', 'İzleyici'],
+  ],
+  hizmet: [
+    ['service_owner', 'Hizmet Firma Yöneticisi'], ['service_admin', 'Hizmet Firma Administratörü'],
+    ['sp_forwarder_ops', 'Forwarder Operasyon'], ['sp_insurance_ops', 'Sigorta Operasyon'],
+    ['sp_inspection_ops', 'Gözetim Operasyon'], ['sp_transport_ops', 'İç Nakliye Operasyon'],
+    ['sp_customs_ops', 'Gümrük Operasyon'], ['sp_warehouse_ops', 'Antrepo Operasyon'], ['service_viewer', 'İzleyici'],
+  ],
+};
+
+const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
+const fmtDate = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } };
+
+function CompanyUsersModal({ apiBase, sectorLabel, company, onClose, flash, roles }: { apiBase: string; sectorLabel: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void; roles: [string, string][] }) {
+  const [users, setUsers] = useState<PortalUserRow[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ username: '', password: '', role: roles[roles.length - 1][0], email: '' });
+
+  const load = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/company-users?companyId=${company.id}`); setUsers(r.users); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Kullanıcılar alınamadı.'); }
+  }, [apiBase, company.id]);
+  useEffect(() => { load(); }, [load]);
+
+  const addUser = async () => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/company-users`, { method: 'POST', body: JSON.stringify({ companyId: company.id, username: form.username.trim(), password: form.password, role: form.role, email: form.email.trim() || undefined }) });
+      setForm({ username: '', password: '', role: roles[roles.length - 1][0], email: '' });
+      await load(); flash(`${company.name}: kullanıcı eklendi.`);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kullanıcı eklenemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const patchUser = async (u: PortalUserRow, body: Record<string, unknown>, msg: string) => {
+    setError('');
+    try {
+      await apiRequest(`${apiBase}/company-users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ companyId: company.id, ...body }) });
+      await load(); flash(`${u.username}: ${msg}`);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+  };
+
+  const resetPassword = (u: PortalUserRow) => {
+    const np = window.prompt(`${u.username} için yeni parola (en az 12 karakter):`);
+    if (np) patchUser(u, { newPassword: np }, 'parolası sıfırlandı.');
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Users size={16} className="text-blue-500" /> {company.name} — Kullanıcılar <span className="text-xs font-normal text-slate-400">({sectorLabel})</span></h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900"><X size={16} /></button>
+        </div>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        <div className="space-y-2">
+          {users === null ? <div className="text-sm text-slate-400">Yükleniyor…</div>
+            : users.length === 0 ? <div className="text-sm text-slate-500 dark:text-slate-400">Kullanıcı yok.</div>
+            : users.map(u => (
+              <div key={u.id} className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">{u.username}
+                    {!u.active && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400 text-[10px] font-bold">PASİF</span>}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{u.roleLabel}{u.email ? ` · ${u.email}` : ''} · {fmtDay(u.createdAt)}</div>
+                </div>
+                <select value={u.role} onChange={e => patchUser(u, { role: e.target.value }, 'rolü güncellendi.')} className="text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-slate-700 dark:text-slate-200">
+                  {roles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <button onClick={() => resetPassword(u)} title="Parola sıfırla" className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"><KeyRound size={14} /></button>
+                <button onClick={() => patchUser(u, { active: !u.active }, u.active ? 'pasifleştirildi.' : 'aktifleştirildi.')}
+                  className={`text-xs font-bold px-2 py-1 rounded-lg ${u.active ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'}`}>
+                  {u.active ? 'Pasifleştir' : 'Aktifleştir'}
+                </button>
+              </div>
+            ))}
+        </div>
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yeni Kullanıcı Ekle</div>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} placeholder="kullanıcı adı" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+            <input value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="parola (≥12)" type="password" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+            <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
+              {roles.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="e-posta (ops.)" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+          </div>
+          <button onClick={addUser} disabled={busy || !form.username.trim() || form.password.length < 12} className="w-full px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Ekleniyor…' : 'Kullanıcı Ekle'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewCompanyModal({ apiBase, sectors, onClose, onDone, flash }: { apiBase: string; sectors: Array<{ id: string; label: string }>; onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [form, setForm] = useState({ name: '', sector: sectors[0]?.id || '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '', ownerEmail: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<{ username: string; password?: string } | null>(null);
+
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/companies`, { method: 'POST', body: JSON.stringify(form) });
+      setCreated({ username: r.ownerUsername, password: r.ownerPassword });
+      flash('Firma oluşturuldu.');
+      onDone();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Firma oluşturulamadı.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Building2 size={16} className="text-blue-500" /> Yeni Firma</h3>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        {created ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 p-3 text-sm text-emerald-800 dark:text-emerald-300">Firma ve sahip hesabı oluşturuldu. Parola yalnızca bir kez gösterilir — kaydedin:</div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-sm space-y-1 font-mono">
+              <div><span className="text-slate-500">kullanıcı:</span> <b>{created.username}</b></div>
+              {created.password && <div><span className="text-slate-500">parola:</span> <b>{created.password}</b></div>}
+            </div>
+            <button onClick={onClose} className="w-full px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Tamam</button>
+          </div>
+        ) : (
+          <>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Firma Adı *</span>
+              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" autoFocus /></label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Sektör *</span>
+                <select value={form.sector} onChange={e => setForm({ ...form, sector: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
+                  {sectors.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+                </select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Para Birimi</span>
+                <select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
+                  <option>USD</option><option>EUR</option><option>TRY</option>
+                </select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Vergi No</span>
+                <input value={form.taxId} onChange={e => setForm({ ...form, taxId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ülke</span>
+                <input value={form.country} onChange={e => setForm({ ...form, country: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
+            </div>
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sahip Hesabı</div>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Kullanıcı Adı *</span>
+                <input value={form.ownerUsername} onChange={e => setForm({ ...form, ownerUsername: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Parola <span className="font-normal">(boşsa üretilir)</span></span>
+                <input value={form.ownerPassword} onChange={e => setForm({ ...form, ownerPassword: e.target.value })} type="password" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">E-posta</span>
+                <input value={form.ownerEmail} onChange={e => setForm({ ...form, ownerEmail: e.target.value })} type="email" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
+              <button onClick={submit} disabled={busy || !form.name.trim() || !form.ownerUsername.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Oluşturuluyor…' : 'Firma Oluştur'}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
+  const apiBase = group === 'uretici' ? '/api/producer' : '/api/service';
+  const sectors = sectorsOfGroup(group);
+  const roles = ADMIN_WORK_ROLES[group];
+  const sectorLabel = (id: string) => sectors.find(s => s.id === id)?.label || id;
+
+  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'faaliyetler'>('ozet');
+  const [stats, setStats] = useState<{ companiesTotal: number; portalUsers: number } | null>(null);
+  const [error, setError] = useState('');
+  const [flashMsg, setFlashMsg] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const [companies, setCompanies] = useState<CompanyRow[]>([]);
+  const [cPage, setCPage] = useState(1);
+  const [cTotalPages, setCTotalPages] = useState(1);
+  const [cQuery, setCQuery] = useState('');
+  const [cSector, setCSector] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [usersCompany, setUsersCompany] = useState<CompanyRow | null>(null);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+
+  const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
+
+  const loadStats = useCallback(async () => {
+    try { const d = await apiRequest(`${apiBase}/me`); setStats({ companiesTotal: d.stats?.companiesTotal || 0, portalUsers: d.stats?.portalUsers || 0 }); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'İstatistikler alınamadı.'); }
+  }, [apiBase]);
+  const loadCompanies = useCallback(async (page = 1) => {
+    setLoading(true);
+    try {
+      const sp = new URLSearchParams({ page: String(page), pageSize: '10', includeInactive: '1' });
+      if (cQuery.trim()) sp.set('q', cQuery.trim());
+      if (cSector) sp.set('sector', cSector);
+      const r = await apiRequest(`${apiBase}/companies?` + sp.toString());
+      setCompanies(r.companies || []); setCTotalPages(r.totalPages || 1); setCPage(r.page || page); setError('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Firmalar alınamadı.'); }
+    finally { setLoading(false); }
+  }, [apiBase, cQuery, cSector]);
+  const loadAudit = useCallback(async () => {
+    setLoading(true);
+    try { const r = await apiRequest(`${apiBase}/audit?limit=150`); setAudit(r.entries || []); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Faaliyetler alınamadı.'); }
+    finally { setLoading(false); }
+  }, [apiBase]);
+
+  useEffect(() => { loadStats(); }, [loadStats]);
+  useEffect(() => {
+    if (tab === 'firmalar') loadCompanies(1);
+    else if (tab === 'faaliyetler') loadAudit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
+
+  const toggleCompany = async (c: CompanyRow) => {
+    try {
+      await apiRequest(`${apiBase}/companies/${c.id}`, { method: 'PATCH', body: JSON.stringify({ active: c.active === false }) });
+      await loadCompanies(); flash(c.active ? `${c.name} pasifleştirildi.` : `${c.name} yeniden açıldı.`);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
+  };
+
+  return (
+    <div className="space-y-6 select-none">
+      <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 border border-slate-800 text-white shadow-xl shadow-black/30">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl" />
+        <div className="relative z-10 space-y-2 max-w-xl">
+          <span className="text-xs font-bold text-blue-400 tracking-[0.2em] uppercase">{adminTitleOf(group)} Yönetimi</span>
+          <h1 className="text-2xl font-extrabold tracking-tight">Firmalar · Kullanıcılar · İşlemler</h1>
+          <p className="text-sm text-slate-300">{GROUP_LABELS[group]}: 10 sektörlü iş portalı ağı — firma açın, kullanıcıları yönetin, faaliyetleri izleyin.</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {([['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['faaliyetler', 'Faaliyetler', Users]] as const).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
+      {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}
+
+      {tab === 'ozet' && (
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"><div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Firmalar</div><div className="mt-1 text-3xl font-extrabold text-blue-500">{stats?.companiesTotal ?? '…'}</div></div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"><div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Portal Kullanıcıları</div><div className="mt-1 text-3xl font-extrabold text-violet-500">{stats?.portalUsers ?? '…'}</div></div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"><div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sektörler</div><div className="mt-1 text-3xl font-extrabold text-amber-500">{sectors.length}</div></div>
+        </div>
+      )}
+
+      {tab === 'firmalar' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input value={cQuery} onChange={e => setCQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') loadCompanies(1); }}
+                placeholder="Firma adı / vergi no ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+            </div>
+            <select value={cSector} onChange={e => { setCSector(e.target.value); }} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
+              <option value="">Tüm sektörler</option>
+              {sectors.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+            <button onClick={() => loadCompanies(1)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+            <button onClick={() => setShowNew(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni Firma</button>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <tr><th className="px-4 py-3">Firma</th><th className="px-4 py-3">Sektör</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Kullanıcı</th><th className="px-4 py-3">Açılış</th><th className="px-4 py-3 text-right">İşlemler</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+                {companies.length === 0 && !loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Firma yok — "Yeni Firma" ile açın.</td></tr>}
+                {companies.map(c => (
+                  <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                    <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div></td>
+                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{sectorLabel(c.sector)}</td>
+                    <td className="px-4 py-3">{c.active
+                      ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">Aktif</span>
+                      : <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">Pasif</span>}</td>
+                    <td className="px-4 py-3 font-mono">{c.users}</td>
+                    <td className="px-4 py-3 text-slate-500">{fmtDay(c.createdAt)}</td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center justify-end gap-2">
+                        <button onClick={() => setUsersCompany(c)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><Users size={13} /> Kullanıcılar</button>
+                        <button onClick={() => toggleCompany(c)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${c.active ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'}`}>
+                          {c.active ? 'Pasifleştir' : 'Yeniden Aç'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {cTotalPages > 1 && (
+            <div className="flex items-center gap-2 justify-end">
+              <button disabled={cPage <= 1} onClick={() => loadCompanies(cPage - 1)} className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40"><ChevronLeft size={14} /></button>
+              <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Sayfa {cPage}/{cTotalPages}</span>
+              <button disabled={cPage >= cTotalPages} onClick={() => loadCompanies(cPage + 1)} className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40"><ChevronRight size={14} /></button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'faaliyetler' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-slate-500 dark:text-slate-400">{GROUP_LABELS[group]} faaliyet günlüğü (en yeni 150 kayıt).</p>
+            <button onClick={loadAudit} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+          </div>
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+            {audit.length === 0 && !loading && <div className="px-4 py-8 text-center text-slate-400">Kayıt yok.</div>}
+            {audit.map(a => (
+              <div key={a.id + a.createdAt} className="flex items-start gap-3 px-4 py-3">
+                <Activity size={15} className="text-blue-500 mt-0.5 flex-shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{a.action}
+                    {a.companyName && <span className="ml-2 text-xs font-normal text-slate-500">· {a.companyName}</span>}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">{Object.entries(a.payload).filter(([, v]) => v !== undefined && v !== null).slice(0, 6).map(([k, v]) => `${k}=${String(v).slice(0, 40)}`).join(' · ')}</div>
+                </div>
+                <span className="text-xs text-slate-400 whitespace-nowrap">{fmtDate(a.createdAt)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showNew && <NewCompanyModal apiBase={apiBase} sectors={sectors.map(s => ({ id: s.id, label: s.label }))} onClose={() => setShowNew(false)} onDone={() => { loadCompanies(1); loadStats(); }} flash={flash} />}
+      {usersCompany && <CompanyUsersModal apiBase={apiBase} sectorLabel={sectorLabel(usersCompany.sector)} company={usersCompany} onClose={() => setUsersCompany(null)} flash={flash} roles={roles} />}
+    </div>
+  );
+}
+
+/** Admin panel sekmeleri (Sidebar + index.tsx bu iki bileşeni kullanır) */
+export function ProducerPortalView() { return <WorkPortalAdminView group="uretici" />; }
+export function ServicePortalView() { return <WorkPortalAdminView group="hizmet" />; }

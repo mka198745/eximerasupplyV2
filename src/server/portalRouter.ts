@@ -5,6 +5,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getPortalStore, hashPassword, tokenHash } from './database';
 import { registerPortalPasskeyEndpoints, isAdminMode, resolveAdminSession } from './adminAuth';
+import { isWorkPortalRole } from './workPortalRouter';
 import { sendCompanyMail, normalizeEmail } from './mailer';
 import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
 
@@ -40,6 +41,10 @@ async function portalSession(req: Request): Promise<PortalSession | null> {
     }
     return null;
   }
+  // Portal türü kilidi (Talep 28): üretici/hizmet rolleri alıcı portalı VERİ uçlarına giremez
+  // (kendi router'ları: /api/producer/*, /api/service/*). Kullanıcı-düzeyi paylaşılan uçlar
+  // (passkey, parola) aşağıdaki requireAnyPortalUser ile açık kalır.
+  if (isWorkPortalRole(session.role)) return null;
   // EXIMERA iç birimi: company_id NULL olan admin — şirket izolasyonu olmadan iç panel.
   if (session.role === 'admin') return { ...session, companyId: null };
   const companyRow = await getMainStore().db.prepare('SELECT company_id FROM users WHERE id=?').get(session.id) as { company_id: string | null } | undefined;
@@ -50,6 +55,25 @@ async function requirePortalSession(req: Request, res: Response, next: NextFunct
   const session = await portalSession(req);
   if (!session) { res.status(401).json({ error: 'Alıcı portalı oturumu gerekli.' }); return; }
   res.locals.portalUser = session;
+  next();
+}
+
+/** Kullanıcı-düzeyi paylaşılan uçlar (passkey/parola): HER portal türünün oturumuna açık.
+ *  Veri uçları requirePortalSession ile kilidini korur; burada yalnız oturum varlığı aranır. */
+async function requireAnyPortalUser(req: Request, res: Response, next: NextFunction) {
+  const store = getMainStore();
+  const authHeader = req.headers.authorization;
+  const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  const headerToken = typeof req.headers['x-auth-token'] === 'string' ? (req.headers['x-auth-token'] as string).trim() : '';
+  const token = bearer || headerToken || cookie(req, 'wxm_session');
+  const session = await store.session(token);
+  if (!session && isAdminMode()) {
+    const adminUser = resolveAdminSession(req);
+    if (adminUser) { res.locals.portalUser = { id: adminUser.id, username: adminUser.username, role: 'admin', companyId: null }; next(); return; }
+  }
+  if (!session) { res.status(401).json({ error: 'Portal oturumu gerekli.' }); return; }
+  const companyRow = await getMainStore().db.prepare('SELECT company_id FROM users WHERE id=?').get(session.id) as { company_id: string | null } | undefined;
+  res.locals.portalUser = { ...session, companyId: companyRow?.company_id || null };
   next();
 }
 
@@ -1948,7 +1972,7 @@ async function notify(companyId: string, orderId: string | null, title: string, 
 }
 
 // ── R5: Kullanıcı kendi e-postasını günceller (bildirim e-postaları için) ──
-portalRouter.post('/me/email', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/me/email', ((req: any, res: any, next: any) => { void requireAnyPortalUser(req as Request, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   try {
     const email = normalizeEmail(req.body?.email);
@@ -1964,7 +1988,7 @@ portalRouter.post('/me/email', ((req: any, res: any, next: any) => { void requir
 });
 
 // ── R3: Kullanıcı kendi parolasını değiştirir ─────────────────────────────
-portalRouter.post('/me/password', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/me/password', ((req: any, res: any, next: any) => { void requireAnyPortalUser(req as Request, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   try {
     const currentPassword = String(req.body?.currentPassword || '');
@@ -2089,4 +2113,4 @@ portalRouter.get('/audit', ((req: any, res: any, next: any) => { void requirePor
 export function newPortalToken(): string { return randomBytes(32).toString('hex'); }
 
 // ── Passkey (güvenlik anahtarı) uçları — adminAuth altyapısı yeniden kullanılır ──
-registerPortalPasskeyEndpoints(portalRouter, requirePortalSession);
+registerPortalPasskeyEndpoints(portalRouter, requireAnyPortalUser);

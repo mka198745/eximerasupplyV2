@@ -50,6 +50,7 @@ import { CookiePolicy } from './components/sections/CookiePolicy';
 import { ContactPage } from './components/sections/ContactPage';
 import { AboutPage } from './components/sections/AboutPage';
 import { BuyerPortal } from './components/portal/BuyerPortal';
+import { WorkPortal, parseWorkPortalPath } from './components/portal/WorkPortal';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
 import { DEFAULT_PAGES } from './wxm/data/defaultConfig';
@@ -403,6 +404,9 @@ export default function App() {
                        decodeURIComponent(pathname) === '/portal' ||
                        decodeURIComponent(pathname) === '/portal/';
 
+  // İş portalları (Talep 28 — P0): /uretici/:sektor? ve /hizmet/:sektor?
+  const workPortalRoute = parseWorkPortalPath(pathname);
+
   const activePageId = isBlogPage
     ? 'page-blog'
     : isSupplierPage
@@ -459,6 +463,8 @@ export default function App() {
     <>
       {isPortalPage ? (
         <BuyerPortal />
+      ) : workPortalRoute ? (
+        <WorkPortal group={workPortalRoute.group} sector={workPortalRoute.sector} />
       ) : (
       <>
       {/* Skip to main content — accessibility */}

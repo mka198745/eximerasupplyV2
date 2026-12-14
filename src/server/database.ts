@@ -32,7 +32,7 @@ import { ALL_SYSTEM_PAGES } from '../wxm/data/allSystemPages';
 import { DEFAULT_BLOG_POSTS, DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOG_TAGS } from '../wxm/data/defaultBlog';
 import { DEFAULT_ICON_LIBRARY } from '../wxm/data/defaultIconLibrary';
 
-export type StoreRole = 'main' | 'wxm' | 'portal';
+export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet';
 
 export const PUBLIC_KEYS = new Set(['wxm_header','wxm_footer','wxm_themes','wxm_active_theme_id','wxm_pages','wxm_media','wxm_icon_library','wxm_blog_posts','wxm_blog_categories','wxm_blog_tags','wxm_blog_comments','wxm_blog_enabled']);
 export const PREF_KEYS = new Set(['eximera_theme','eximera_lang']);
@@ -56,6 +56,8 @@ export function sqlitePathFor(role: StoreRole): string {
   if (role === 'main') return mainPath;
   const dir = path.dirname(mainPath);
   if (role === 'wxm') return process.env.SQLITE_WXM_PATH || path.join(dir, 'wxm.sqlite');
+  if (role === 'uretici') return process.env.SQLITE_URETICI_PATH || path.join(dir, 'uretici.sqlite');
+  if (role === 'hizmet') return process.env.SQLITE_HIZMET_PATH || path.join(dir, 'hizmet.sqlite');
   return process.env.SQLITE_PORTAL_PATH || path.join(dir, 'portal.sqlite');
 }
 
@@ -63,6 +65,8 @@ export function mysqlDatabaseFor(role: StoreRole): string {
   const base = process.env.MYSQL_DATABASE || 'eximera';
   if (role === 'main') return base;
   if (role === 'wxm') return process.env.MYSQL_DATABASE_WXM || `${base}_wxm`;
+  if (role === 'uretici') return process.env.MYSQL_DATABASE_URETICI || `${base}_uretici`;
+  if (role === 'hizmet') return process.env.MYSQL_DATABASE_HIZMET || `${base}_hizmet`;
   return process.env.MYSQL_DATABASE_PORTAL || `${base}_portal`;
 }
 
@@ -106,6 +110,16 @@ export class SQLiteStore {
     if (this.role === 'wxm') {
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS app_state(scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, PRIMARY KEY(scope,key));
+        INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
+      `);
+    }
+    if (this.role === 'uretici' || this.role === 'hizmet') {
+      // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
+      // Sektör-bazlı iş tabloları P1/P2 göçleriyle eklenir (her DB kendi schema_migrations'ını tutar).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', sector TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, collection TEXT NOT NULL, owner TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS records_collection ON records(collection,owner,created_at);
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
       `);
     }
@@ -453,6 +467,8 @@ function getStoreSync(role: StoreRole): DBStore {
 export function getMainStore(): DBStore { return getStoreSync('main'); }
 export function getWxmStore(): DBStore { return getStoreSync('wxm'); }
 export function getPortalStore(): DBStore { return getStoreSync('portal'); }
+/** İş portalı depoları (Talep 28 P0): getWorkStore('uretici') → uretici.sqlite, ('hizmet') → hizmet.sqlite */
+export function getWorkStore(kind: 'uretici' | 'hizmet'): DBStore { return getStoreSync(kind); }
 /** Geriye dönük uyumluluk: getStore() = ana depo (users/sessions/audit/ürünler). */
 export function getStore(): DBStore { return getStoreSync('main'); }
 
@@ -463,7 +479,7 @@ export function recordsStoreFor(collection: string): DBStore {
 
 /** MySQL için async initialization — server.ts boot aşamasında çağrılır. Üç modülü de başlatır. */
 export async function initStore(): Promise<DBStore> {
-  for (const role of ['main', 'wxm', 'portal'] as StoreRole[]) {
+  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet'] as StoreRole[]) {
     if (initDone.has(role)) continue;
     if (isMySQL()) {
       const { MySQLStore } = await import('./mysqlStore');

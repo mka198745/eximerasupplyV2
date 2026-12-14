@@ -14,6 +14,7 @@ import { SecurityLogsView } from './views/SecurityLogsView';
 import { CustomScriptsView } from './views/CustomScriptsView';
 import { DatabaseModuleView } from './views/DatabaseModuleView';
 import { BuyerPortalView } from './views/BuyerPortalView';
+import { ProducerPortalView, ServicePortalView } from './views/WorkPortalAdminView';
 import { ApiZeroTrustView } from './views/ApiZeroTrustView';
 import { IconLibraryView } from './views/IconLibraryView';
 import { SystemReportModal } from './components/SystemReportModal';
@@ -359,6 +360,12 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
           )}
           {activeView === 'buyer_portal' && (
             <BuyerPortalView />
+          )}
+          {activeView === 'producer_portal' && (
+            <ProducerPortalView />
+          )}
+          {activeView === 'service_portal' && (
+            <ServicePortalView />
           )}
           {activeView === 'performance' && (
             <PerformanceDashboardView pages={pages} />

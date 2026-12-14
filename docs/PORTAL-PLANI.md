@@ -124,6 +124,17 @@ Admin görünümleri veriyı kendi portal router'ının uçlarından okur (tek v
 **Önerilen sıra:** P0 → (master prompt) → P1 → P2. P0 ile 10 portalların kemikleri
 canlıya iner; master prompt işi bu kemiğe etini et işi olarak biner.
 
+> **P0 DURUMU: TAMAMLANDI** (v20). Uygulananlar: StoreRole registry
+> ('uretici'/'hizmet' — uretici.sqlite/hizmet.sqlite otomatik kurulur, şema v1:
+> companies+records), workPortalRouter (/api/producer/*, /api/service/* — me,
+> companies CRUD, company-users CRUD, audit), rol→portal türü kilidi (üretici rolü
+> alıcı/hizmet verisine giremez), paylaşımlı passkey (requireAnyPortalUser),
+> sektör profili registry (src/lib/sectorProfiles.ts), WorkPortal bileşeni
+> (/uretici, /hizmet route'ları + sektör seçim + giriş + iskelet panel),
+> admin WorkPortalAdminView (Üretici/Hizmet sekmeleri) + noindex başlıkları.
+> Test edildi: firma/kullanıcı CRUD, kilitler, paylaşımlı passkey, 2FA intercept
+> (rol bağımsız), audit iki DB'de, sektör doğrulama.
+
 ---
 
 ## 4. Master Prompt'tan beklenenler (üretici — kontrol listesi)

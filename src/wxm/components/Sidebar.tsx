@@ -27,7 +27,9 @@ import {
   Settings,
   FileCheck,
   Smile,
-  Building2
+  Building2,
+  Factory,
+  Truck
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -63,6 +65,8 @@ export function Sidebar({
   const menuItems = [
     { id: 'dashboard', label: 'Panel Kontrolü', icon: LayoutDashboard },
     { id: 'buyer_portal', label: 'Alıcı Portalı', icon: Building2, badge: 'Yönetim' },
+    { id: 'producer_portal', label: 'Üretici Portalı', icon: Factory, badge: 'P0' },
+    { id: 'service_portal', label: 'Hizmet Portalı', icon: Truck, badge: 'P0' },
     { id: 'performance', label: 'Performans & Core Web Vitals', icon: Gauge },
     { id: 'header-footer', label: 'Üst & Alt Bilgi (Header/Footer)', icon: LayoutGrid },
     { id: 'icon_library', label: 'İkon & Emoji Kütüphanesi', icon: Smile, badge: 'Yeni' },

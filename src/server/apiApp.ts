@@ -15,6 +15,7 @@ import { randomUUID } from "node:crypto";
 import { getMainStore, getWxmStore, getPortalStore } from "./database";
 import { storageRouter, requireAdmin, adminSession, cookie } from "./storageRouter";
 import { portalRouter } from "./portalRouter";
+import { createWorkPortalRouter } from "./workPortalRouter";
 import { apiV1Router } from "../api/v1/router";
 import {
   analyzeTheme,
@@ -45,6 +46,8 @@ export function createApiApp(): Express {
 
   // ── Router mount'lar ───────────────────────────────────────────────
   app.use("/api/storage", storageRouter);
+  app.use("/api/producer", createWorkPortalRouter("uretici"));
+  app.use("/api/service", createWorkPortalRouter("hizmet"));
   app.use("/api/portal", portalRouter);
   app.use("/api/v1", apiV1Router);
 

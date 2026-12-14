@@ -607,11 +607,60 @@ geri gelmez.
 
 ---
 
+## 12) v20 — İş portalları iskeleti P0 (Talep 28)
+
+Üretici (4 sektör) + Hizmet sağlayıcı (6 sektör) portallarının KEMİKLERİ canlıya
+indi. Alıcı portalı DEĞİŞMEDİ (aynı çalışır).
+
+- **Yeni route'lar (ANA app):** `/uretici` (sektör seçim ekranı), `/uretici/fabrika`
+  vb. (doğrudan sektör girişi), `/hizmet` + `/hizmet/forwarder` vb. — hepsi noindex.
+- **Yeni DB dosyaları** (ilk boot'ta OTOMATİK oluşur; yedek adımına ekleyin):
+  `data/uretici.sqlite`, `data/hizmet.sqlite` (companies+records şema v1).
+- **Yeni API:** `/api/producer/*`, `/api/service/*` (me/companies/company-users/audit).
+- **Rol → portal kilidi:** üretici rolü alıcı portalı verisine giremez (401) ve tersi;
+  passkey + parola uçları TÜM portal kullanıcılarıyla paylaşımlıdır.
+- **Admin paneli:** sol menüde "Üretici Portalı" ve "Hizmet Portalı" sekmeleri
+  (firmalar — sektör filtreli, kullanıcı yönetimi, faaliyet günlüğü).
+- Passkey 2FA (v18) iş portalı kullanıcılarına da otomatik uygulanır (rol bağımsız).
+
+### 12a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a admin klasörü; HER İKİ kurulum v20 zip'iyle) —
+ek adım yok. Yedek adımı artık şunu da kapsasın (yeni DB'ler boş gelir, ileride dolduğunda kritik):
+
+```bash
+ls data/*.sqlite   # → eximera + wxm + portal + uretici + hizmet (hepsi yedeğe girer)
+```
+
+### 12b) Doğrulama
+
+```bash
+# Route'lar açılıyor mu (200):
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/uretici
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/hizmet/forwarder
+# noindex başlığı:
+curl -sI https://eximerasupply.com/uretici | grep -i x-robots-tag
+# Authsiz API → 401:
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/api/producer/me
+```
+
+Tarayıcı: `/uretici` → 4 sektör kartı (küçük işletme/orta ölçek/kooperatif/fabrika)
+→ birini seç → sektör girişi → admin panelinden "Üretici Portalı → Yeni Firma" ile
+firma aç, verilen hesapla porta giriş yap.
+
+### 12c) Bir sonraki faz
+
+**P1 — Üretici portalı içerik** kullanıcının Üretici Master Prompt'u ile kurulur
+(gap analizi → şema göçleri → modüller; 4 sektör profili içerikle doldurulur).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v19 (güncel)** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
+| **v20 (güncel)** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
+| **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
 | **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
 | **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
 | **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |

@@ -130,3 +130,29 @@ const nmMB = (execSync(`du -sm ${path.join(staging, "node_modules")}`).toString(
 console.log(`\n✓ ${zipName} üretildi (${sizeMB} MB)`);
 console.log(`  node_modules (prod): ${nmMB} MB · .next cache'siz · data/eximera.sqlite dahil`);
 console.log(`  Staging: ${staging} (temizlemek için: rm -rf .build-staging)`);
+
+// 6) parçalara böl (GitHub 100MB blob limiti — hosting/parts/)
+//    ⚠️ v21 dersi: parçalar elle bölünüyordu, zip yenilenince bayat kalıyordu
+//    (kullanıcı v20 parçalarını indirip sha uyuşmazlığıyla karşılaştı). Artık otomatik.
+const PART_SIZE = 80 * 1024 * 1024; // 80MB
+const partsDir = path.join(root, "hosting", "parts");
+rmSync(path.join(partsDir, "BIRLESTIRME.txt"), { force: true });
+for (const f of execSync(`ls ${partsDir}`).toString().trim().split("\n")) {
+  if (f.startsWith("eximera.part-")) rmSync(path.join(partsDir, f), { force: true });
+}
+const zipBuf = statSync(path.join(root, zipName)).size;
+let idx = 0;
+const { openSync, readSync, writeSync, closeSync } = await import("node:fs");
+const srcFd = openSync(path.join(root, zipName), "r");
+const buf = Buffer.alloc(PART_SIZE);
+while (true) {
+  const n = readSync(srcFd, buf, 0, PART_SIZE, idx * PART_SIZE);
+  if (n <= 0) break;
+  const outFd = openSync(path.join(partsDir, `eximera.part-${String(idx).padStart(2, "0")}`), "w");
+  writeSync(outFd, buf, 0, n);
+  closeSync(outFd);
+  idx++;
+  if (n < PART_SIZE) break;
+}
+closeSync(srcFd);
+console.log(`  Parçalar: hosting/parts/eximera.part-00…${String(idx - 1).padStart(2, "0")} (${idx} parça × ≤80MB) — BIRLESTIRME.txt sha'ını ELLE güncelle!`);

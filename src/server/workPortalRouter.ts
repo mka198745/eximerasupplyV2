@@ -386,7 +386,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const db = getWorkStore(kind).db;
     const b = req.body || {};
     const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
-    const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100000000 ? Number(v) : null;
+    const N = (v: unknown) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 100000000 ? n : null; };
     try {
       const statusReq = typeof b.status === 'string' && ['taslak', 'incelemede', 'revizyon', 'denetim_bekliyor', 'onaylandi', 'kosullu', 'reddedildi', 'askida'].includes(b.status) ? b.status : null;
       if (statusReq && session.role !== 'admin') throw new Error('Onboarding durumu yalnız EXIMERA iç birimi tarafından değiştirilir.');
@@ -438,7 +438,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       const id = randomUUID();
       const now = new Date().toISOString();
       const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
-      const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+      const N = (v: unknown) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
       await db.prepare(`INSERT INTO manufacturer_factories(id,company_id,name,country,city,address,production_area_m2,product_groups,monthly_capacity,annual_capacity,capacity_unit,shift_count,working_calendar,maintenance_note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(id, companyId, name, str(req.body?.country, 80), str(req.body?.city, 80), str(req.body?.address, 400), N(req.body?.productionAreaM2), J(req.body?.productGroups), N(req.body?.monthlyCapacity), N(req.body?.annualCapacity), str(req.body?.capacityUnit, 20) || 'adet', N(req.body?.shiftCount), str(req.body?.workingCalendar, 400), str(req.body?.maintenanceNote, 300), now, now);
       if (N(req.body?.monthlyCapacity) !== null || N(req.body?.annualCapacity) !== null) {
@@ -459,7 +459,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     if (!row) { res.status(404).json({ error: 'Fabrika bulunamadı.' }); return; }
     const b = req.body || {};
     const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
-    const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+    const N = (v: unknown) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
     const now = new Date().toISOString();
     const newMonthly = b.monthlyCapacity !== undefined ? N(b.monthlyCapacity) : row.monthly_capacity;
     const newAnnual = b.annualCapacity !== undefined ? N(b.annualCapacity) : row.annual_capacity;
@@ -498,7 +498,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       const name = str(req.body?.name, 120, true)!;
       const id = randomUUID();
       const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
-      const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+      const N = (v: unknown) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : null; };
       await db.prepare('INSERT INTO factory_production_lines(id,factory_id,name,product_groups,monthly_capacity,status,created_at) VALUES(?,?,?,?,?,?,?)')
         .run(id, factory.id, name, J(req.body?.productGroups), N(req.body?.monthlyCapacity), 'aktif', new Date().toISOString());
       res.status(201).json({ ok: true, id });

@@ -158,8 +158,10 @@ function WorkUsersModal({ apiBase, companyId, onClose, flash, roles }: { apiBase
 const WORK_ROLES: Record<PortalGroup, [string, string][]> = {
   uretici: [
     ['producer_owner', 'Üretici Firma Yöneticisi'], ['producer_admin', 'Üretici Firma Administratörü'],
-    ['producer_production', 'Üretim Sorumlusu'], ['producer_quality', 'Kalite Kontrol Sorumlusu'],
-    ['producer_logistics', 'Sevkiyat Sorumlusu'], ['producer_finance', 'Finans Sorumlusu'], ['producer_viewer', 'İzleyici'],
+    ['producer_sales', 'Satış Sorumlusu'], ['producer_production', 'Üretim Sorumlusu'],
+    ['producer_quality', 'Kalite Kontrol Sorumlusu'], ['producer_warehouse', 'Depo Sorumlusu'],
+    ['producer_logistics', 'Sevkiyat Sorumlusu'], ['producer_finance', 'Finans Sorumlusu'],
+    ['producer_documents', 'Belge Sorumlusu'], ['producer_employee', 'Üretici Çalışanı'], ['producer_viewer', 'İzleyici'],
   ],
   hizmet: [
     ['service_owner', 'Hizmet Firma Yöneticisi'], ['service_admin', 'Hizmet Firma Administratörü'],
@@ -302,7 +304,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
     ] : [
       { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2, show: true },
     ]),
-    ...((isOwner || isInternal) ? [{ id: 'users', label: profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
+    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
   ].filter(n => n.show);
   const roleOptions = WORK_ROLES[group];
 
@@ -394,7 +396,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
 
           {activeNav === 'users' && (
             <div className="space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[2]?.label || 'Kullanıcılar'}</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcılar'}</h2>
               {me.company ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
                   <button onClick={() => setUsersOpen(true)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Kullanıcı Yönetimini Aç</button>

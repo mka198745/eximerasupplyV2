@@ -81,7 +81,7 @@ export class SQLiteStore {
     this.db = new DatabaseSync(filename);
     // main: users.company_id portal DB'deki companies'e işaret eder (çapraz-DB FK uygulanamaz)
     // → ana DB'de FK zorlaması kapalı; portal DB kendi iç FK'larını uygular.
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${this.role === 'portal' ? 'ON' : 'OFF'};`);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet'].includes(this.role) ? 'ON' : 'OFF'};`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`);
     if (this.role === 'main') {
       this.db.exec(`

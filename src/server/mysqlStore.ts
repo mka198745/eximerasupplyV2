@@ -95,7 +95,167 @@ export class MySQLStore {
     if (this.config.role === 'main') await this.ensureMainSchema();
     if (this.config.role === 'wxm') await this.ensureWxmSchema();
     if (this.config.role === 'portal') await this.ensurePortalSchema();
+    if (this.config.role === 'uretici' || this.config.role === 'hizmet') await this.ensureWorkSchema();
     await this.pool.query('SET FOREIGN_KEY_CHECKS=1');
+  }
+
+  /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */
+  private async ensureWorkSchema() {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS companies (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(200) NOT NULL,
+        tax_id VARCHAR(60) NULL,
+        country VARCHAR(80) NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        sector VARCHAR(50) NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS records (
+        id VARCHAR(64) PRIMARY KEY,
+        collection VARCHAR(100) NOT NULL,
+        owner VARCHAR(100) NOT NULL,
+        payload MEDIUMTEXT NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_records_collection (collection, owner, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS manufacturer_profiles (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL UNIQUE,
+        brand_name VARCHAR(150) NULL,
+        city VARCHAR(80) NULL,
+        address VARCHAR(400) NULL,
+        website VARCHAR(200) NULL,
+        founded_year INT NULL,
+        trade_registry_no VARCHAR(60) NULL,
+        company_type VARCHAR(60) NULL,
+        main_sector VARCHAR(80) NULL,
+        sub_sectors TEXT NULL,
+        export_countries TEXT NULL,
+        export_experience VARCHAR(600) NULL,
+        employee_count INT NULL,
+        facility_count INT NULL,
+        monthly_capacity_note VARCHAR(300) NULL,
+        presentation TEXT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'taslak',
+        updated_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS manufacturer_factories (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        name VARCHAR(150) NOT NULL,
+        country VARCHAR(80) NULL,
+        city VARCHAR(80) NULL,
+        address VARCHAR(400) NULL,
+        production_area_m2 INT NULL,
+        product_groups TEXT NULL,
+        monthly_capacity INT NULL,
+        annual_capacity INT NULL,
+        capacity_unit VARCHAR(20) NULL DEFAULT 'adet',
+        shift_count INT NULL,
+        working_calendar VARCHAR(400) NULL,
+        maintenance_note VARCHAR(300) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_factories_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS factory_production_lines (
+        id VARCHAR(64) PRIMARY KEY,
+        factory_id VARCHAR(64) NOT NULL,
+        name VARCHAR(120) NOT NULL,
+        product_groups TEXT NULL,
+        monthly_capacity INT NULL,
+        status VARCHAR(20) NULL DEFAULT 'aktif',
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_lines_factory (factory_id),
+        CONSTRAINT fk_lines_factory FOREIGN KEY (factory_id) REFERENCES manufacturer_factories(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS capacity_history (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        factory_id VARCHAR(64) NULL,
+        monthly_capacity INT NULL,
+        annual_capacity INT NULL,
+        note VARCHAR(200) NULL,
+        changed_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS manufacturer_documents (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        category VARCHAR(50) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        doc_no VARCHAR(100) NULL,
+        issue_date VARCHAR(10) NULL,
+        expiry_date VARCHAR(10) NULL,
+        file_path VARCHAR(400) NULL,
+        file_name VARCHAR(200) NULL,
+        mime_type VARCHAR(100) NULL,
+        file_size INT NULL,
+        version_no INT NOT NULL DEFAULT 1,
+        status VARCHAR(30) NOT NULL DEFAULT 'yuklendi',
+        uploaded_by VARCHAR(100) NULL,
+        verified_by VARCHAR(100) NULL,
+        verified_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_docs_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS document_versions (
+        id VARCHAR(64) PRIMARY KEY,
+        document_id VARCHAR(64) NOT NULL,
+        version_no INT NOT NULL,
+        file_path VARCHAR(400) NULL,
+        file_name VARCHAR(200) NULL,
+        mime_type VARCHAR(100) NULL,
+        file_size INT NULL,
+        note VARCHAR(300) NULL,
+        uploaded_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        CONSTRAINT fk_versions_document FOREIGN KEY (document_id) REFERENCES manufacturer_documents(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS certificate_expiry_events (
+        id VARCHAR(64) PRIMARY KEY,
+        document_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        kind VARCHAR(30) NOT NULL,
+        due_date VARCHAR(10) NOT NULL,
+        notified_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        CONSTRAINT fk_events_document FOREIGN KEY (document_id) REFERENCES manufacturer_documents(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS role_permissions (
+        id VARCHAR(64) PRIMARY KEY,
+        role VARCHAR(50) NOT NULL,
+        module VARCHAR(50) NOT NULL,
+        can_view TINYINT(1) NOT NULL DEFAULT 0,
+        can_edit TINYINT(1) NOT NULL DEFAULT 0,
+        UNIQUE KEY uk_role_module (role, module)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (1, NOW()), (2, NOW())`);
   }
 
   private async ensureMainSchema() {

@@ -785,6 +785,14 @@ Tarayıcı: Ana sayfa → **PORTAL** butonu → `/giris` paneli → alıcı hesa
 
 ## 15) v23 — Üretici portalı P1.2: belge yükleme + sertifika uyarıları + 25 kriter denetim + onboarding (Talep 28, Master FAZ 2)
 
+> **Denetim notu (zip yeniden üretildi — güncel sha `6a5c202eb880…`):**
+> statik/dinamik analiz + güvenlik taraması tamamlandı; 3 düzeltme girdi:
+> ① son aktif owner'ın rolü artık değiştirilemez (ikinci owner şart),
+> ② iletişim e-posta/telefon biçim doğrulaması, ③ belge yükleme isteği
+> Authorization başlığı da taşıyor. `npm audit` uyarılarının tamamı exceljs
+> zincirinden — exceljs yalnız kendi raporlarımızı yazmak için kullanılıyor
+> (kullanıcı xlsx'i hiç parse edilmiyor), kırıcı sürüm düşürme UYGULANMADI.
+
 - **Şema v3** (uretici.sqlite — ilk boot'ta v2→v3 OTOMATİK göç): profil'e
   iletişim alanları (yetkili kişi/e-posta/telefon) + `factory_audits` +
   `factory_audit_items` (25 kriter kayıtları).
@@ -842,7 +850,7 @@ Onayla → profil durumu "Onaylandı" → onboarding kartı **10/10**.
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v23 (güncel)** | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `7d829af9addc` |
+| **v23 (güncel)** | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
 | **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |

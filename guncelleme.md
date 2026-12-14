@@ -76,10 +76,13 @@ eksik/bozuk inmiş demektir; tekrar indirmeyi dene, düzelmezse çözümü bana 
 
 ```bash
 find . -mindepth 1 -maxdepth 1 ! -name 'data' ! -name '.env' -exec rm -rf {} +
-rm -f data/*.sqlite-wal data/*.sqlite-shm
 ls -la          # → yalnız data/ (+ .env varsa) kalmalı
 ls data/        # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/)
 ```
+
+> ⚠️ **data/ İÇİNDEKİ HİÇBİR DOSYAYA DOKUNMA** — özellikle `rm -f data/*.sqlite-wal`
+> ÇALIŞTIRMA: WAL dosyasında henüz ana dosyaya yazılmamış canlı kayıtlar bulunur;
+> silinmesi VERİ KAYBI demektir (v18 canlıya almada yaşandı). data/ birebir durur.
 
 ### 4) Taze paketi aç — canlı veriyi koruyarak
 

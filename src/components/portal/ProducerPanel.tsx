@@ -4,7 +4,7 @@
  * yetki kaynağı GET /api/producer/rbac (server zorunlu — menü gizleme yalnız UX).
  */
 import { useState, useEffect, useCallback } from 'react';
-import { apiRequest } from '../../utils/databaseState';
+import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
@@ -273,7 +273,8 @@ export function ProducerDocumentsSection({ apiBase, perms, internal }: { apiBase
       if (form.expiryDate) fd.set('expiryDate', form.expiryDate);
       if (internal && companyId) fd.set('companyId', companyId);
       if (!docId) { fd.set('category', form.category); fd.set('title', form.title); if (form.docNo) fd.set('docNo', form.docNo); if (form.issueDate) fd.set('issueDate', form.issueDate); }
-      const res = await fetch(`${apiBase}/documents${docId ? `/${docId}/versions` : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1' }, body: fd });
+      const tok = getStoredAuthToken();
+      const res = await fetch(`${apiBase}/documents${docId ? `/${docId}/versions` : ''}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1', ...(tok ? { 'Authorization': `Bearer ${tok}`, 'X-Auth-Token': tok } : {}) }, body: fd });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j.error || `HTTP ${res.status}`);
       setShowForm(false); setFile(null); setForm({ category: 'yasal', title: '', docNo: '', issueDate: '', expiryDate: '' });

@@ -38,6 +38,7 @@ export function setStoredAuthToken(token: string | undefined | null) {
   try { if (token) window.localStorage.setItem(AUTH_TOKEN_KEY, token); else window.localStorage.removeItem(AUTH_TOKEN_KEY); } catch { /* localStorage yok — çerez yolu çalışır */ }
 }
 export function clearStoredAuthToken() { setStoredAuthToken(null); }
+export function getStoredAuthToken(): string { return readStoredToken(); }
 
 export async function apiRequest(url:string,options:RequestInit={}){
   const stored=readStoredToken();

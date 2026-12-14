@@ -396,6 +396,11 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     try {
       const role = req.body?.role !== undefined ? str(req.body.role, 50, true)! : target.role;
       if (!(role in WORK_ROLE_LABELS[kind])) throw new Error('Geçersiz rol.');
+      if (role !== target.role && target.role.endsWith('_owner')) {
+        // Son aktif owner'ın rolü değiştirilemez (şirket yöneticisiz kalmaz — P1.2 denetim düzeltmesi)
+        const otherOwners = await getMainStore().db.prepare('SELECT COUNT(*) c FROM users WHERE company_id=? AND role=? AND active=1 AND id!=?').get(companyId, roleKeys[0], targetId) as { c: number };
+        if (Number(otherOwners.c) < 1) throw new Error('Son aktif firma yöneticisinin rolü değiştirilemez — önce ikinci bir yönetici atayın.');
+      }
       let active = target.active;
       if (req.body?.active !== undefined) {
         active = req.body.active ? 1 : 0;
@@ -463,6 +468,11 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
     const N = (v: unknown) => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 100000000 ? n : null; };
     try {
+      // İletişim alanı doğrulaması (P1.2 denetim): doluysa biçim kontrolü
+      const emailReq = typeof b.contactEmail === 'string' && b.contactEmail.trim() ? b.contactEmail.trim() : null;
+      if (emailReq && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailReq)) throw new Error('Geçerli bir e-posta girin (örn. adi@firma.com).');
+      const phoneReq = typeof b.contactPhone === 'string' && b.contactPhone.trim() ? b.contactPhone.trim() : null;
+      if (phoneReq && !/^[+0-9\s\-()]{7,25}$/.test(phoneReq)) throw new Error('Telefon yalnız rakam/+/boşluk/(-) içerebilir (7-25 karakter).');
       const statusReq = typeof b.status === 'string' && ['taslak', 'incelemede', 'revizyon', 'denetim_bekliyor', 'onaylandi', 'kosullu', 'reddedildi', 'askida'].includes(b.status) ? b.status : null;
       if (statusReq && session.role !== 'admin') throw new Error('Onboarding durumu yalnız EXIMERA iç birimi tarafından değiştirilir.');
       const existing = await db.prepare('SELECT id FROM manufacturer_profiles WHERE company_id=?').get(companyId);

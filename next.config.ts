@@ -18,6 +18,10 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        source: "/giris(.*)",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
+      },
+      {
         source: "/portal(.*)",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" }],
       },

@@ -51,6 +51,7 @@ import { ContactPage } from './components/sections/ContactPage';
 import { AboutPage } from './components/sections/AboutPage';
 import { BuyerPortal } from './components/portal/BuyerPortal';
 import { WorkPortal, parseWorkPortalPath } from './components/portal/WorkPortal';
+import { UnifiedLogin } from './components/portal/UnifiedLogin';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
 import { DEFAULT_PAGES } from './wxm/data/defaultConfig';
@@ -404,6 +405,10 @@ export default function App() {
                        decodeURIComponent(pathname) === '/portal' ||
                        decodeURIComponent(pathname) === '/portal/';
 
+  // Birleşik portal girişi (v22 — Talep 28 revize): header "Portal" butonu buraya
+  const isGirisPage = pathname === '/giris' || pathname === '/giris/' ||
+                      decodeURIComponent(pathname) === '/giris';
+
   // İş portalları (Talep 28 — P0): /uretici/:sektor? ve /hizmet/:sektor?
   const workPortalRoute = parseWorkPortalPath(pathname);
 
@@ -461,7 +466,9 @@ export default function App() {
 
   return (
     <>
-      {isPortalPage ? (
+      {isGirisPage ? (
+        <UnifiedLogin />
+      ) : isPortalPage ? (
         <BuyerPortal />
       ) : workPortalRoute ? (
         <WorkPortal group={workPortalRoute.group} sector={workPortalRoute.sector} />

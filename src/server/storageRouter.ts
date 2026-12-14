@@ -2,7 +2,8 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { randomUUID, createHash } from 'node:crypto';
 import { temporaryAccessConfig } from './temporaryAccess';
 import { passwordlessAdminConfig } from './passwordlessAccess';
-import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore } from './database';
+import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore, getWorkStore } from './database';
+import { WORK_ROLE_LABELS, WORK_SECTORS } from './workPortalRouter';
 import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints, hasUserPasskeys, startLoginChallenge, takeChallenge, verifyPasskeyAssertion } from './adminAuth';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 
@@ -180,6 +181,41 @@ storageRouter.post('/passkey/portal-verify',writeGuard,rateLimit,(req,res)=>{
     res.json({ok:true, token:sessionToken, expiresAt:Date.now()+86400000});
   })();
 });
+// ── Birleşik portal girişi çözümleyici (v22 — Talep 28 revize): "Portal" butonundan
+// gelen tek giriş noktası, token sahibinin rolünü çözüp doğru portalın adresini döndürür.
+// Alıcılar → /portal · Üreticiler → /uretici/<sektör> · Hizmet sağlayıcılar →
+// /hizmet/<sektör> · İç birim → /wxm. (Satış Partner portalı açıldığında buraya satır
+// eklenir — rol öneki tablosu tek doğruluk kaynağı.)
+storageRouter.get('/portal-resolve', async (req,res) => {
+  const token = requestToken(req) || cookie(req,'wxm_session');
+  if (!token) { res.status(401).json({ error:'Oturum gerekli.' }); return; }
+  const session = await getMainStore().session(token);
+  if (!session) { res.status(401).json({ error:'Oturum gerekli.' }); return; }
+  const row = await getMainStore().db.prepare('SELECT role,company_id FROM users WHERE id=? AND active=1').get(session.id) as { role: string; company_id: string | null } | undefined;
+  if (!row) { res.status(401).json({ error:'Oturum gerekli.' }); return; }
+  const role = String(row.role || '');
+  if (role === 'admin') { res.json({ portal:'ic', redirect:'/wxm', label:'EXIMERA İç Birimi' }); return; }
+  if (role in WORK_ROLE_LABELS.uretici) {
+    const company = row.company_id
+      ? (await getWorkStore('uretici').db.prepare('SELECT sector FROM companies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { sector: string } | undefined)
+      : undefined;
+    const sector = company?.sector && WORK_SECTORS.uretici.has(company.sector) ? company.sector : null;
+    res.json({ portal:'uretici', sector, redirect: sector ? `/uretici/${sector}` : '/uretici', label:'Üretici Portalı' });
+    return;
+  }
+  if (role in WORK_ROLE_LABELS.hizmet) {
+    const company = row.company_id
+      ? (await getWorkStore('hizmet').db.prepare('SELECT sector FROM companies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { sector: string } | undefined)
+      : undefined;
+    const sector = company?.sector && WORK_SECTORS.hizmet.has(company.sector) ? company.sector : null;
+    res.json({ portal:'hizmet', sector, redirect: sector ? `/hizmet/${sector}` : '/hizmet', label:'Hizmet Sağlayıcı Portalı' });
+    return;
+  }
+  // Alıcı portalı: work rolleri ve admin dışındaki tüm roller alıcı portal oturumu açar
+  // (portalRouter portalSession kuralıyla birebir aynı küme).
+  res.json({ portal:'alici', redirect:'/portal', label:'Alıcı Portalı' });
+});
+
 storageRouter.patch('/state',writeGuard,(req,res) => {
   const changes = req.body?.changes;
   if(!Array.isArray(changes)||changes.length>50) {res.status(400).json({error:'Geçersiz değişiklik listesi.'});return;}

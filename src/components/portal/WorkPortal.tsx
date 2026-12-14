@@ -215,6 +215,14 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
     })();
   }, [loadMe]);
 
+  // Birleşik girişten /ureteri (sektörsüz) gelen oturumlu kullanıcı kendi
+  // sektör portalına otomatik iner (ayrı portal hissi korunur).
+  useEffect(() => {
+    if (!authed || sector || !me || me.internal) return;
+    const s0 = me.company?.sector;
+    if (s0 && SECTOR_PROFILES[s0]) { setSector(s0); window.history.replaceState(null, '', `/${group}/${s0}`); }
+  }, [authed, sector, me, group]);
+
   // Üretici portalı: RBAC yetkileri (menü filtresi + modül erişimi)
   useEffect(() => {
     if (!authed || group !== 'uretici') return;

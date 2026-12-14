@@ -31,25 +31,25 @@ export const SECTOR_PROFILES: Record<string, SectorProfile> = {
   kucuk_isletme: {
     id: 'kucuk_isletme', group: 'uretici', label: 'Küçük İşletme', icon: Wrench,
     tagline: 'Küçük işletmeler için üretim portalı',
-    nav: [{ id: 'dashboard', label: 'Panel' }, { id: 'company', label: 'Firma Profili' }, { id: 'users', label: 'Kullanıcılar' }],
+    nav: [{ id: 'dashboard', label: 'Genel Bakış' }, { id: 'profile', label: 'Firma Profilim' }, { id: 'factories', label: 'Fabrikalarım' }, { id: 'documents', label: 'Belgelerim' }, { id: 'users', label: 'Kullanıcı Yönetimi' }],
     terms: { is_emri: 'İş Emri', uretim: 'Üretim', siparis: 'Sipariş' },
   },
   orta_olcek: {
     id: 'orta_olcek', group: 'uretici', label: 'Orta Ölçekli İşletme', icon: Building,
     tagline: 'Orta ölçekli işletmeler için üretim portalı',
-    nav: [{ id: 'dashboard', label: 'Panel' }, { id: 'company', label: 'Firma Profili' }, { id: 'users', label: 'Kullanıcılar' }],
+    nav: [{ id: 'dashboard', label: 'Genel Bakış' }, { id: 'profile', label: 'Firma Profilim' }, { id: 'factories', label: 'Fabrikalarım' }, { id: 'documents', label: 'Belgelerim' }, { id: 'users', label: 'Kullanıcı Yönetimi' }],
     terms: { is_emri: 'İş Emri', uretim: 'Üretim', siparis: 'Sipariş' },
   },
   kooperatif: {
     id: 'kooperatif', group: 'uretici', label: 'Üretim Kooperatifi', icon: Handshake,
     tagline: 'Üretim kooperatifleri için üretim portalı',
-    nav: [{ id: 'dashboard', label: 'Panel' }, { id: 'company', label: 'Kooperatif Profili' }, { id: 'users', label: 'Üyeler / Kullanıcılar' }],
+    nav: [{ id: 'dashboard', label: 'Genel Bakış' }, { id: 'profile', label: 'Firma Profilim' }, { id: 'factories', label: 'Fabrikalarım' }, { id: 'documents', label: 'Belgelerim' }, { id: 'users', label: 'Kullanıcı Yönetimi' }],
     terms: { is_emri: 'İş Emri', uretim: 'Üretim', siparis: 'Sipariş', uye: 'Üye' },
   },
   fabrika: {
     id: 'fabrika', group: 'uretici', label: 'Fabrika', icon: Factory,
     tagline: 'Fabrikalar için üretim portalı',
-    nav: [{ id: 'dashboard', label: 'Panel' }, { id: 'company', label: 'Firma Profili' }, { id: 'users', label: 'Kullanıcılar' }],
+    nav: [{ id: 'dashboard', label: 'Genel Bakış' }, { id: 'profile', label: 'Firma Profilim' }, { id: 'factories', label: 'Fabrikalarım' }, { id: 'documents', label: 'Belgelerim' }, { id: 'users', label: 'Kullanıcı Yönetimi' }],
     terms: { is_emri: 'İş Emri', uretim: 'Üretim', siparis: 'Sipariş' },
   },
   // ── Grup 2: Hizmet Sağlayıcılar ──

@@ -122,6 +122,68 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS records_collection ON records(collection,owner,created_at);
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
       `);
+      // v2 — Manufacturer Portal FAZ 1 altyapısı (Master Prompt V1.0 / P1.1):
+      // profil + fabrikalar + hatlar + kapasite tarihi + belge kasası + sertifika
+      // süre olayları + modül bazlı RBAC matrisi. Alan bazlı DOĞRULAMA endpoint'te.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS manufacturer_profiles(
+          id TEXT PRIMARY KEY, company_id TEXT UNIQUE NOT NULL,
+          brand_name TEXT, city TEXT, address TEXT, website TEXT,
+          founded_year INTEGER, trade_registry_no TEXT, company_type TEXT,
+          main_sector TEXT, sub_sectors TEXT, export_countries TEXT,
+          export_experience TEXT, employee_count INTEGER, facility_count INTEGER,
+          monthly_capacity_note TEXT, presentation TEXT,
+          status TEXT NOT NULL DEFAULT 'taslak',
+          updated_by TEXT, created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS manufacturer_factories(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL,
+          name TEXT NOT NULL, country TEXT, city TEXT, address TEXT,
+          production_area_m2 INTEGER, product_groups TEXT,
+          monthly_capacity INTEGER, annual_capacity INTEGER, capacity_unit TEXT DEFAULT 'adet',
+          shift_count INTEGER, working_calendar TEXT, maintenance_note TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_factories_company ON manufacturer_factories(company_id);
+        CREATE TABLE IF NOT EXISTS factory_production_lines(
+          id TEXT PRIMARY KEY, factory_id TEXT NOT NULL REFERENCES manufacturer_factories(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, product_groups TEXT, monthly_capacity INTEGER,
+          status TEXT DEFAULT 'aktif', created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_lines_factory ON factory_production_lines(factory_id);
+        CREATE TABLE IF NOT EXISTS capacity_history(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL, factory_id TEXT,
+          monthly_capacity INTEGER, annual_capacity INTEGER, note TEXT,
+          changed_by TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS manufacturer_documents(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL,
+          category TEXT NOT NULL, title TEXT NOT NULL, doc_no TEXT,
+          issue_date TEXT, expiry_date TEXT,
+          file_path TEXT, file_name TEXT, mime_type TEXT, file_size INTEGER,
+          version_no INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'yuklendi',
+          uploaded_by TEXT, verified_by TEXT, verified_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_docs_company ON manufacturer_documents(company_id);
+        CREATE TABLE IF NOT EXISTS document_versions(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES manufacturer_documents(id) ON DELETE CASCADE,
+          version_no INTEGER NOT NULL, file_path TEXT, file_name TEXT, mime_type TEXT, file_size INTEGER,
+          note TEXT, uploaded_by TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS certificate_expiry_events(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES manufacturer_documents(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL, kind TEXT NOT NULL, due_date TEXT NOT NULL,
+          notified_at TEXT, created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS role_permissions(
+          id TEXT PRIMARY KEY, role TEXT NOT NULL, module TEXT NOT NULL,
+          can_view INTEGER NOT NULL DEFAULT 0, can_edit INTEGER NOT NULL DEFAULT 0,
+          UNIQUE(role, module)
+        );
+        INSERT OR IGNORE INTO schema_migrations VALUES(2,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

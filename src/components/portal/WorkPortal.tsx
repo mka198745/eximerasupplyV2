@@ -11,6 +11,7 @@ import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users,
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { SECTOR_PROFILES, sectorsOfGroup, GROUP_LABELS, apiBaseOf, type PortalGroup, type SectorProfile } from '../../lib/sectorProfiles';
 import { PortalPasskeyModal } from './PortalPasskeyModal';
+import { ProducerProfileSection, ProducerFactoriesSection, ProducerDocumentsSection, type ProducerPerms } from './ProducerPanel';
 import { cn } from '../../utils/cn';
 
 interface WorkMe {
@@ -182,6 +183,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
   const [activeNav, setActiveNav] = useState('dashboard');
   const [usersOpen, setUsersOpen] = useState(false);
   const [pkOpen, setPkOpen] = useState(false);
+  const [perms, setPerms] = useState<ProducerPerms | null>(null);
   const [flashMsg, setFlashMsg] = useState('');
 
   const profile: SectorProfile | null = sector ? SECTOR_PROFILES[sector] : null;
@@ -210,6 +212,14 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
       try { await loadMe(); } finally { setChecking(false); }
     })();
   }, [loadMe]);
+
+  // Üretici portalı: RBAC yetkileri (menü filtresi + modül erişimi)
+  useEffect(() => {
+    if (!authed || group !== 'uretici') return;
+    (async () => {
+      try { const r = await apiRequest(`${apiBase}/rbac`); setPerms(r.my || {}); } catch { setPerms({}); }
+    })();
+  }, [authed, group, apiBase]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -281,11 +291,19 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
   const ProfileIcon = profile!.icon;
   const isOwner = me.user.role.endsWith('_owner');
   const isInternal = me.internal;
+  const isProducer = group === 'uretici';
+  const moduleVisible = (m: string) => !isProducer || !perms || !!perms[m]?.v;
   const navItems = [
-    { id: 'dashboard', label: profile!.nav[0]?.label || 'Panel', icon: LayoutDashboard },
-    { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2 },
-    ...(isOwner || isInternal ? [{ id: 'users', label: profile!.nav[2]?.label || 'Kullanıcılar', icon: Users }] : []),
-  ];
+    { id: 'dashboard', label: profile!.nav[0]?.label || 'Genel Bakış', icon: LayoutDashboard, show: true },
+    ...(isProducer ? [
+      { id: 'profile', label: profile!.nav[1]?.label || 'Firma Profilim', icon: Building2, show: moduleVisible('profile') },
+      { id: 'factories', label: profile!.nav[2]?.label || 'Fabrikalarım', icon: Building2, show: moduleVisible('factories') },
+      { id: 'documents', label: profile!.nav[3]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
+    ] : [
+      { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2, show: true },
+    ]),
+    ...((isOwner || isInternal) ? [{ id: 'users', label: profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
+  ].filter(n => n.show);
   const roleOptions = WORK_ROLES[group];
 
   return (
@@ -329,7 +347,17 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
         <main className="p-6 max-w-6xl mx-auto space-y-5">
           {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
 
-          {activeNav === 'dashboard' && (
+          {isProducer && activeNav === 'profile' && (
+            <ProducerProfileSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+          )}
+          {isProducer && activeNav === 'factories' && (
+            <ProducerFactoriesSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+          )}
+          {isProducer && activeNav === 'documents' && (
+            <ProducerDocumentsSection apiBase={apiBase} perms={perms || {}} internal={!!isInternal} />
+          )}
+
+          {(!isProducer) && activeNav === 'company' && (
             <div className="space-y-4">
               <h2 className="text-lg font-extrabold text-slate-900">Panel</h2>
               {isInternal ? (

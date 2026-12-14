@@ -1,18 +1,19 @@
-Bu klasördeki parçalar PREBUILT ZIP v20'nin 80MB bölünmüş halidir
+Bu klasördeki parçalar PREBUILT ZIP v21'in 80MB bölünmüş halidir
 (GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
 
-İçerik (v20): v19'ün tamamı (portal bağlantısı + passkey + UV preferred) + İŞ
-PORTALLARI İSKELETİ P0: /uretici + /hizmet route ağacı (10 sektör profili),
-uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer +
-/api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet
-sekmeleri, PUBLIC_BLOCKS_ADMIN boot koruması (start-admin.mjs). Ayrıntı:
-guncelleme.md BÖLÜM 12.
+İçerik (v21): v20'nin tamamı + ÜRETİCİ PORTALI P1.1 (Master Prompt FAZ 1):
+uretici.sqlite şema v2 (manufacturer_profiles/factories/production_lines/
+capacity_history/documents/document_versions/certificate_expiry_events/
+role_permissions — ilk boot'ta v1→v2 OTOMATİK göç), 11 üretici rolü + RBAC
+(yetki backend'de zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim
+(süre durumları: 60g uyarı/30g kritik), admin üretici firma detay paneli +
+onay durumu yönetimi (8 durum). Ayrıntı: guncelleme.md BÖLÜM 13.
 
 Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  3ba49f9da380039339c67c8d5185b22d65a7367e3b12ac6b4abd7f97d64b6631
+  9cb77ad674087b3539783a34b65a55fc1d0128d693681f8d37c9f7283b9ce8cd
 
 Ardından: unzip -q eximerasupply-prebuilt.zip -x "data/*"  (canlı veriyi korur)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)
@@ -22,13 +23,13 @@ Kurulum: docs/DEPLOY-GUZELHOSTIN.md  (v2 bölümü)
   * npm install / npm run build ÇALIŞTIRMA
   * Startup file: scripts/start-standalone.mjs (ANA) / scripts/start-admin.mjs (ADMIN)
 
-⚠️ GÜNCELLEME UYARISI (canlıda zaten kuruluysa):
-  Zip içindeki data/*.sqlite paket CMS veritabanıdır — canlı veritabanınızın
-  ÜZERİNE YAZAR! Extract'te data/ klasörünü hariç tutun:
+⚠️ GÜNCELLEME UYARISI (canlı artık DOLU veri taşıyor — v21 için ZORUNLU):
+  Zip içindeki data/*.sqlite paket veritabanıdır — canlı veritabanınızın
+  ÜZERİNE YAZAR! data/ klasörünü ASLA açmayın:
     unzip -q eximerasupply-prebuilt.zip -x "data/*"
-  VEYA önce yedekleyin:
-    cp data/*.sqlite ~/eximera-yedek-2026-12-13.sqlite
+  VE/VEYA önce TAM yedek alın (BÖLÜM 13a):
+    mkdir -p ~/yedek-v21-$(date +%F) && cp data/*.sqlite ~/yedek-v21-$(date +%F)/
 
-Canlıda ilk açılışta veritabanı göçleri otomatik çalışır (schema v1→v10);
-eski order_documents kayıtları documents'a taşınır;
-data/uploads/ dizini ilk belge yüklemesinde otomatik oluşur.
+İlk açılışta veritabanı göçleri otomatik çalışır (ana şema v1→v10;
+uretici.sqlite v1→v2 — yeni iş tabloları eklenir, mevcut firmalar korunur);
+data/uploads/ dizini ilk belge yüklemesinde otomatik oluşur (P1.2'de kullanılır).

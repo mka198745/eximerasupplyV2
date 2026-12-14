@@ -135,6 +135,22 @@ canlıya iner; master prompt işi bu kemiğe etini et işi olarak biner.
 > Test edildi: firma/kullanıcı CRUD, kilitler, paylaşımlı passkey, 2FA intercept
 > (rol bağımsız), audit iki DB'de, sektör doğrulama.
 
+> **P1.1 DURUMU: TAMAMLANDI** (v21). Üretici şema v2 (manufacturer_profiles +
+> factories + factory_production_lines + capacity_history + manufacturer_documents
+> + document_versions + certificate_expiry_events + role_permissions; v1→v2
+> otomatik göç), 11 üretici rolü + RBAC çekirdeği (MANUFACTURER_MODULES +
+> DEFAULT_PRODUCER_MATRIX + canAccessModule: role_permissions override → varsayılan;
+> admin bypass; requireModule backend'de zorunlu), manufacturer uçları
+> (GET/PATCH /profile — status yalnız admin, /factories CRUD + hatlar —
+> kapasite değişimi capacity_history'ye, /documents — süre durumları
+> geçti/kritik_30/uyari_60/gecerli, /rbac), üretici paneli modülleri
+> (Profilim/Fabrikalarım/Belgelerim — rol bazlı menü), admin üretici firma
+> detay paneli + onay durumu yönetimi (8 durum). Test edildi: RBAC 403/200
+> matrisi (owner/production/employee), admin ?companyId erişimi, kapasite
+> geçmişi, org isolation, hizmet portalı regresyonu, alıcı portalı kilidi.
+> P1.2: onboarding 10 adım + belge dosya yükleme + sertifika uyarı olayları +
+> 25 kriter fabrika denetimi.
+
 ---
 
 ## 4. Master Prompt'tan beklenenler (üretici — kontrol listesi)

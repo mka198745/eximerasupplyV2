@@ -22,8 +22,10 @@ interface AuditEntry { id: string; action: string; payload: Record<string, unkno
 const ADMIN_WORK_ROLES: Record<PortalGroup, [string, string][]> = {
   uretici: [
     ['producer_owner', 'Üretici Firma Yöneticisi'], ['producer_admin', 'Üretici Firma Administratörü'],
-    ['producer_production', 'Üretim Sorumlusu'], ['producer_quality', 'Kalite Kontrol Sorumlusu'],
-    ['producer_logistics', 'Sevkiyat Sorumlusu'], ['producer_finance', 'Finans Sorumlusu'], ['producer_viewer', 'İzleyici'],
+    ['producer_sales', 'Satış Sorumlusu'], ['producer_production', 'Üretim Sorumlusu'],
+    ['producer_quality', 'Kalite Kontrol Sorumlusu'], ['producer_warehouse', 'Depo Sorumlusu'],
+    ['producer_logistics', 'Sevkiyat Sorumlusu'], ['producer_finance', 'Finans Sorumlusu'],
+    ['producer_documents', 'Belge Sorumlusu'], ['producer_employee', 'Üretici Çalışanı'], ['producer_viewer', 'İzleyici'],
   ],
   hizmet: [
     ['service_owner', 'Hizmet Firma Yöneticisi'], ['service_admin', 'Hizmet Firma Administratörü'],
@@ -111,6 +113,125 @@ function CompanyUsersModal({ apiBase, sectorLabel, company, onClose, flash, role
             <input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="e-posta (ops.)" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
           </div>
           <button onClick={addUser} disabled={busy || !form.username.trim() || form.password.length < 12} className="w-full px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Ekleniyor…' : 'Kullanıcı Ekle'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Üretici firma detayı: profil + onay durumu + fabrikalar + belgeler (P1.1) */
+const STATUS_OPTIONS: [string, string][] = [
+  ['taslak', 'Taslak'], ['incelemede', 'İncelemede'], ['revizyon', 'Revizyonda'],
+  ['denetim_bekliyor', 'Denetim Bekliyor'], ['onaylandi', 'Onaylandı'], ['kosullu', 'Koşullu Onay'],
+  ['reddedildi', 'Reddedildi'], ['askida', 'Askıda'],
+];
+const STATUS_TONE: Record<string, string> = {
+  onaylandi: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20',
+  kosullu: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20',
+  reddedildi: 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20',
+  askida: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20',
+};
+interface ProducerFactoryRow { id: string; name: string; country: string | null; city: string | null; production_area_m2: number | null; monthly_capacity: number | null; annual_capacity: number | null; capacity_unit: string; shift_count: number | null; lines: Array<{ id: string; name: string; monthly_capacity: number | null; status: string }>; }
+interface ProducerDocRow { id: string; category: string; title: string; doc_no: string | null; expiry_date: string | null; version_no: number; status: string; expiryState: string | null; file_name: string | null; }
+
+function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
+  const [status, setStatus] = useState('taslak');
+  const [factories, setFactories] = useState<ProducerFactoryRow[] | null>(null);
+  const [docs, setDocs] = useState<ProducerDocRow[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const q = `companyId=${company.id}`;
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [p, f, d] = await Promise.all([
+          apiRequest(`${apiBase}/profile?${q}`),
+          apiRequest(`${apiBase}/factories?${q}`),
+          apiRequest(`${apiBase}/documents?${q}`),
+        ]);
+        setProfile(p.profile); if (p.profile?.status) setStatus(String(p.profile.status));
+        setFactories(f.factories || []); setDocs(d.documents || []);
+      } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company.id]);
+
+  const changeStatus = async (next: string) => {
+    setBusy(true); setError('');
+    try { await apiRequest(`${apiBase}/profile?${q}`, { method: 'PATCH', body: JSON.stringify({ status: next }) }); setStatus(next); flash(`${company.name} durumu: ${STATUS_OPTIONS.find(s => s[0] === next)?.[1] || next}`); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Durum değiştirilemedi.', true); }
+    finally { setBusy(false); }
+  };
+
+  const badge = (s0: string | null) => {
+    if (!s0) return null;
+    const tone = s0 === 'gecti' ? 'bg-red-50 text-red-700 border-red-200' : s0 === 'kritik_30' ? 'bg-orange-50 text-orange-700 border-orange-200' : s0 === 'uyari_60' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    const label = s0 === 'gecti' ? 'SÜRESİ GEÇTİ' : s0 === 'kritik_30' ? 'KRİTİK ≤30g' : s0 === 'uyari_60' ? 'UYARI ≤60g' : 'Geçerli';
+    return <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${tone}`}>{label}</span>;
+  };
+  const V = ({ label, value }: { label: string; value: unknown }) => (
+    <div><div className="text-[11px] uppercase tracking-wide text-slate-400">{label}</div><div className="text-sm font-semibold text-slate-800 dark:text-slate-200">{String(value ?? '—')}</div></div>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={onClose}>
+      <div className="w-full max-w-3xl max-h-[85vh] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5" onClick={e => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-lg font-extrabold text-slate-900 dark:text-slate-100">{company.name} — Üretici Detayı</h3>
+            <p className="text-xs text-slate-500">Profil, fabrika kapasiteleri ve belge süreleri (yönetici görünümü).</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"><X size={16} /></button>
+        </div>
+        {error && <div className="text-sm text-red-600 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-slate-700 dark:text-slate-300">Onay Durumu</span>
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${STATUS_TONE[status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{STATUS_OPTIONS.find(x => x[0] === status)?.[1] || status}</span>
+            </div>
+            <select value={status} disabled={busy} onChange={e => changeStatus(e.target.value)} className="px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm font-bold">
+              {STATUS_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <V label="Ticari Marka" value={profile?.brand_name} /><V label="Şehir" value={profile?.city} />
+            <V label="Ana Sektör" value={profile?.main_sector} /><V label="Çalışan" value={profile?.employee_count} />
+            <V label="Kuruluş" value={profile?.founded_year} /><V label="Tesis" value={profile?.facility_count} />
+            <div className="sm:col-span-2"><V label="Web" value={profile?.website} /></div>
+          </div>
+          {profile?.address ? <div className="text-sm text-slate-600 dark:text-slate-300">📍 {String(profile.address)}</div> : null}
+          {profile?.presentation ? <div className="text-sm text-slate-500 whitespace-pre-wrap border-t border-slate-100 dark:border-slate-800 pt-2">{String(profile.presentation)}</div> : null}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Fabrikalar ({factories?.length ?? '…'})</div>
+          {factories !== null && factories.length === 0 && <div className="text-sm text-slate-400">Fabrika kaydı yok.</div>}
+          {(factories || []).map(f => (
+            <div key={f.id} className="rounded-lg bg-slate-50 dark:bg-slate-800/50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-bold text-slate-800 dark:text-slate-200">{f.name} <span className="font-normal text-xs text-slate-500">· {[f.city, f.country].filter(Boolean).join(', ') || '—'}</span></span>
+                <span className="text-xs text-slate-500 font-mono">aylık {f.monthly_capacity ?? '—'} {f.capacity_unit} · yıllık {f.annual_capacity ?? '—'} · {f.shift_count ?? '—'} vardiya</span>
+              </div>
+              {f.lines.length > 0 && <div className="text-xs text-slate-500 mt-1">Hatlar: {f.lines.map(l => `${l.name} (${l.monthly_capacity ?? '—'}, ${l.status})`).join(' · ')}</div>}
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Belgeler ({docs?.length ?? '…'})</div>
+          {docs !== null && docs.length === 0 && <div className="text-sm text-slate-400">Belge kaydı yok.</div>}
+          {(docs || []).map(d => (
+            <div key={d.id} className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold text-slate-800 dark:text-slate-200">{d.title}</span>
+              <span className="text-xs text-slate-500">{d.category}{d.doc_no ? ` · ${d.doc_no}` : ''} · v{d.version_no}</span>
+              <span className="text-xs text-slate-500">{d.expiry_date ? `geçerlilik: ${fmtDay(d.expiry_date)}` : 'süresiz'}</span>
+              {badge(d.expiryState)}
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -205,6 +326,7 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
   const [cSector, setCSector] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [usersCompany, setUsersCompany] = useState<CompanyRow | null>(null);
+  const [detailCompany, setDetailCompany] = useState<CompanyRow | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
 
   const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
@@ -309,6 +431,7 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
                     <td className="px-4 py-3 text-slate-500">{fmtDay(c.createdAt)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
+                        {group === 'uretici' && <button onClick={() => setDetailCompany(c)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10"><Building2 size={13} /> Detay</button>}
                         <button onClick={() => setUsersCompany(c)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><Users size={13} /> Kullanıcılar</button>
                         <button onClick={() => toggleCompany(c)}
                           className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${c.active ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'}`}>
@@ -356,6 +479,7 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
 
       {showNew && <NewCompanyModal apiBase={apiBase} sectors={sectors.map(s => ({ id: s.id, label: s.label }))} onClose={() => setShowNew(false)} onDone={() => { loadCompanies(1); loadStats(); }} flash={flash} />}
       {usersCompany && <CompanyUsersModal apiBase={apiBase} sectorLabel={sectorLabel(usersCompany.sector)} company={usersCompany} onClose={() => setUsersCompany(null)} flash={flash} roles={roles} />}
+      {detailCompany && <ProducerDetailModal apiBase={apiBase} company={detailCompany} onClose={() => setDetailCompany(null)} flash={flash} />}
     </div>
   );
 }

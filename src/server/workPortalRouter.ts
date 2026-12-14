@@ -25,10 +25,14 @@ export const WORK_ROLE_LABELS: Record<WorkPortalKind, Record<string, string>> = 
   uretici: {
     producer_owner: 'Üretici Firma Yöneticisi',
     producer_admin: 'Üretici Firma Administratörü',
-    producer_production: 'Üretim Sorumlusu',
-    producer_quality: 'Kalite Kontrol Sorumlusu',
-    producer_logistics: 'Sevkiyat Sorumlusu',
-    producer_finance: 'Finans Sorumlusu',
+    producer_sales: 'Satış Müdürü',
+    producer_production: 'Üretim Müdürü',
+    producer_quality: 'Kalite Müdürü',
+    producer_warehouse: 'Depo Müdürü',
+    producer_logistics: 'Lojistik Koordinatörü',
+    producer_finance: 'Finans Müdürü',
+    producer_documents: 'Belge Sorumlusu',
+    producer_employee: 'Çalışan',
     producer_viewer: 'İzleyici',
   },
   hizmet: {
@@ -43,6 +47,34 @@ export const WORK_ROLE_LABELS: Record<WorkPortalKind, Record<string, string>> = 
     service_viewer: 'İzleyici',
   },
 };
+
+// ── Modül bazlı RBAC (Master Prompt 5/26: yetki backend'de zorunlu) ──────────
+// Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
+// (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'documents', 'certificates', 'users'] as const;
+export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
+
+const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+};
+
+/** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
+export function canAccessModule(role: string, module: ManufacturerModule, action: 'view' | 'edit'): boolean {
+  const row = getWorkStore('uretici').db.prepare('SELECT can_view, can_edit FROM role_permissions WHERE role=? AND module=?').get(role, module) as { can_view: number; can_edit: number } | undefined;
+  const cell = row ? { v: Number(row.can_view), e: Number(row.can_edit) } : DEFAULT_PRODUCER_MATRIX[role]?.[module];
+  if (!cell) return false;
+  return action === 'edit' ? cell.e === 1 : cell.v === 1;
+}
 
 export function isWorkPortalRole(role: string): boolean {
   return role in WORK_ROLE_LABELS.uretici || role in WORK_ROLE_LABELS.hizmet;
@@ -324,6 +356,192 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       audit(kind, 'user.updated', { by: session.username, userId: targetId, username: target.username, role, active, passwordReset: !!newPasswordHash, emailUpdated: newEmail !== undefined }, companyId);
       res.json({ ok: true });
     } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncelleme başarısız.' }); }
+  });
+
+  // ══ Manufacturer Portal modülleri (yalnız kind==='uretici'; Master Prompt P1.1) ══
+  // Yalnız üretici portalına özel uçlar — hizmet router'ında BULUNMAZ (portal ayrımı).
+  const M = kind === 'uretici';
+  const requireModule = (module: ManufacturerModule, action: 'view' | 'edit') => (req: Request, res: Response, next: NextFunction) => {
+    const session = user(res);
+    if (session.role === 'admin') { next(); return; }          // iç birim her modülde tam yetkili
+    if (!M || !canAccessModule(session.role, module, action)) { res.status(403).json({ error: 'Bu modül için yetkiniz yok.' }); return; }
+    next();
+  };
+
+  // ── Firma profili (manufacturer_profiles) ──
+  router.get('/profile', guard, requireModule('profile', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId;
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli (iç birim ?companyId= kullanabilir).' }); return; }
+    const db = getWorkStore(kind).db;
+    const row = await db.prepare('SELECT * FROM manufacturer_profiles WHERE company_id=?').get(companyId) as Record<string, unknown> | undefined;
+    if (!row) { res.json({ profile: null, company: (await db.prepare('SELECT id,name,tax_id,country,currency,sector,created_at FROM companies WHERE id=?').get(companyId) as Record<string, unknown> | undefined) || null }); return; }
+    res.json({ profile: { ...row, subSectors: row.sub_sectors ? JSON.parse(row.sub_sectors as string) : [], exportCountries: row.export_countries ? JSON.parse(row.export_countries as string) : [] }, company: null });
+  });
+
+  router.patch('/profile', guard, requireModule('profile', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || String(req.body?.companyId || '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const b = req.body || {};
+    const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
+    const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100000000 ? Number(v) : null;
+    try {
+      const statusReq = typeof b.status === 'string' && ['taslak', 'incelemede', 'revizyon', 'denetim_bekliyor', 'onaylandi', 'kosullu', 'reddedildi', 'askida'].includes(b.status) ? b.status : null;
+      if (statusReq && session.role !== 'admin') throw new Error('Onboarding durumu yalnız EXIMERA iç birimi tarafından değiştirilir.');
+      const existing = await db.prepare('SELECT id FROM manufacturer_profiles WHERE company_id=?').get(companyId);
+      const now = new Date().toISOString();
+      const fields = {
+        brand_name: str(b.brandName, 150), city: str(b.city, 80), address: str(b.address, 400), website: str(b.website, 200),
+        founded_year: N(b.foundedYear), trade_registry_no: str(b.tradeRegistryNo, 60), company_type: str(b.companyType, 60),
+        main_sector: str(b.mainSector, 80), sub_sectors: J(b.subSectors), export_countries: J(b.exportCountries),
+        export_experience: str(b.exportExperience, 600), employee_count: N(b.employeeCount), facility_count: N(b.facilityCount),
+        monthly_capacity_note: str(b.monthlyCapacityNote, 300), presentation: str(b.presentation, 4000),
+        status: statusReq, updated_by: session.username, updated_at: now,
+      };
+      if (existing) {
+        await db.prepare(`UPDATE manufacturer_profiles SET brand_name=?,city=?,address=?,website=?,founded_year=?,trade_registry_no=?,company_type=?,main_sector=?,sub_sectors=?,export_countries=?,export_experience=?,employee_count=?,facility_count=?,monthly_capacity_note=?,presentation=?,status=?,updated_by=?,updated_at=? WHERE company_id=?`)
+          .run(fields.brand_name, fields.city, fields.address, fields.website, fields.founded_year, fields.trade_registry_no, fields.company_type, fields.main_sector, fields.sub_sectors, fields.export_countries, fields.export_experience, fields.employee_count, fields.facility_count, fields.monthly_capacity_note, fields.presentation, fields.status, fields.updated_by, fields.updated_at, companyId);
+      } else {
+        await db.prepare(`INSERT INTO manufacturer_profiles(id,company_id,brand_name,city,address,website,founded_year,trade_registry_no,company_type,main_sector,sub_sectors,export_countries,export_experience,employee_count,facility_count,monthly_capacity_note,presentation,status,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(randomUUID(), companyId, fields.brand_name, fields.city, fields.address, fields.website, fields.founded_year, fields.trade_registry_no, fields.company_type, fields.main_sector, fields.sub_sectors, fields.export_countries, fields.export_experience, fields.employee_count, fields.facility_count, fields.monthly_capacity_note, fields.presentation, fields.status || 'taslak', fields.updated_by, now, now);
+      }
+      audit(kind, 'profile.updated', { by: session.username, companyId, status: fields.status }, companyId);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Profil kaydedilemedi.' }); }
+  });
+
+  // ── Fabrikalar + hatlar + kapasite tarihi ──
+  const FACTORY_CAT = 'factories';
+  router.get('/factories', guard, requireModule('factories', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare('SELECT * FROM manufacturer_factories WHERE company_id=? AND deleted_at IS NULL ORDER BY created_at').all(companyId) as Record<string, unknown>[];
+    const lineRows = await db.prepare('SELECT * FROM factory_production_lines WHERE factory_id IN (SELECT id FROM manufacturer_factories WHERE company_id=?) ORDER BY created_at').all(companyId) as Record<string, unknown>[];
+    const linesBy = new Map<string, unknown[]>();
+    for (const l of lineRows) { const k = l.factory_id as string; (linesBy.get(k) || linesBy.set(k, []).get(k)!).push(l); }
+    res.json({
+      factories: rows.map(f => ({ ...f, productGroups: f.product_groups ? JSON.parse(f.product_groups as string) : [], lines: linesBy.get(f.id as string) || [] })),
+    });
+  });
+
+  router.post('/factories', guard, requireModule('factories', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || String(req.body?.companyId || '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    try {
+      const name = str(req.body?.name, 150, true)!;
+      const db = getWorkStore(kind).db;
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
+      const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+      await db.prepare(`INSERT INTO manufacturer_factories(id,company_id,name,country,city,address,production_area_m2,product_groups,monthly_capacity,annual_capacity,capacity_unit,shift_count,working_calendar,maintenance_note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, companyId, name, str(req.body?.country, 80), str(req.body?.city, 80), str(req.body?.address, 400), N(req.body?.productionAreaM2), J(req.body?.productGroups), N(req.body?.monthlyCapacity), N(req.body?.annualCapacity), str(req.body?.capacityUnit, 20) || 'adet', N(req.body?.shiftCount), str(req.body?.workingCalendar, 400), str(req.body?.maintenanceNote, 300), now, now);
+      if (N(req.body?.monthlyCapacity) !== null || N(req.body?.annualCapacity) !== null) {
+        await db.prepare('INSERT INTO capacity_history(id,company_id,factory_id,monthly_capacity,annual_capacity,note,changed_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
+          .run(randomUUID(), companyId, id, N(req.body?.monthlyCapacity), N(req.body?.annualCapacity), 'ilk kayıt', session.username, now);
+      }
+      audit(kind, 'factory.created', { by: session.username, companyId, factoryId: id, name }, companyId);
+      res.status(201).json({ ok: true, id });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fabrika kaydedilemedi.' }); }
+  });
+
+  router.patch('/factories/:id', guard, requireModule('factories', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || String(req.body?.companyId || '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const row = await db.prepare('SELECT id,monthly_capacity,annual_capacity FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string; monthly_capacity: number | null; annual_capacity: number | null } | undefined;
+    if (!row) { res.status(404).json({ error: 'Fabrika bulunamadı.' }); return; }
+    const b = req.body || {};
+    const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
+    const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+    const now = new Date().toISOString();
+    const newMonthly = b.monthlyCapacity !== undefined ? N(b.monthlyCapacity) : row.monthly_capacity;
+    const newAnnual = b.annualCapacity !== undefined ? N(b.annualCapacity) : row.annual_capacity;
+    await db.prepare(`UPDATE manufacturer_factories SET name=COALESCE(?,name),country=COALESCE(?,country),city=COALESCE(?,city),address=COALESCE(?,address),production_area_m2=COALESCE(?,production_area_m2),product_groups=COALESCE(?,product_groups),monthly_capacity=?,annual_capacity=?,capacity_unit=COALESCE(?,capacity_unit),shift_count=COALESCE(?,shift_count),working_calendar=COALESCE(?,working_calendar),maintenance_note=COALESCE(?,maintenance_note),updated_at=? WHERE id=?`)
+      .run(str(b.name, 150), str(b.country, 80), str(b.city, 80), str(b.address, 400), N(b.productionAreaM2), J(b.productGroups), newMonthly, newAnnual, str(b.capacityUnit, 20), N(b.shiftCount), str(b.workingCalendar, 400), str(b.maintenanceNote, 300), now, row.id);
+    if ((b.monthlyCapacity !== undefined && N(b.monthlyCapacity) !== row.monthly_capacity) || (b.annualCapacity !== undefined && N(b.annualCapacity) !== row.annual_capacity)) {
+      await db.prepare('INSERT INTO capacity_history(id,company_id,factory_id,monthly_capacity,annual_capacity,note,changed_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
+        .run(randomUUID(), companyId, row.id, newMonthly, newAnnual, 'kapasite güncellemesi', session.username, now);
+    }
+    audit(kind, 'factory.updated', { by: session.username, companyId, factoryId: row.id }, companyId);
+    res.json({ ok: true });
+  });
+
+  router.delete('/factories/:id', guard, requireModule('factories', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const row = await db.prepare('SELECT id,name FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string; name: string } | undefined;
+    if (!row) { res.status(404).json({ error: 'Fabrika bulunamadı.' }); return; }
+    const now = new Date().toISOString();
+    await db.prepare('UPDATE manufacturer_factories SET deleted_at=?, updated_at=? WHERE id=?').run(now, now, row.id);
+    await db.prepare('UPDATE factory_production_lines SET status=? WHERE factory_id=?').run('pasif', row.id);
+    audit(kind, 'factory.deleted', { by: session.username, companyId, factoryId: row.id, name: row.name }, companyId);
+    res.json({ ok: true });
+  });
+
+  router.post('/factories/:id/lines', guard, requireModule('factories', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || String(req.body?.companyId || '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const factory = await db.prepare('SELECT id FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string } | undefined;
+    if (!factory) { res.status(404).json({ error: 'Fabrika bulunamadı.' }); return; }
+    try {
+      const name = str(req.body?.name, 120, true)!;
+      const id = randomUUID();
+      const J = (v: unknown) => Array.isArray(v) ? JSON.stringify(v.slice(0, 30).map(x => String(x).slice(0, 80))) : null;
+      const N = (v: unknown) => Number.isFinite(Number(v)) && Number(v) >= 0 ? Number(v) : null;
+      await db.prepare('INSERT INTO factory_production_lines(id,factory_id,name,product_groups,monthly_capacity,status,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(id, factory.id, name, J(req.body?.productGroups), N(req.body?.monthlyCapacity), 'aktif', new Date().toISOString());
+      res.status(201).json({ ok: true, id });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Hat kaydedilemedi.' }); }
+  });
+
+  // ── Belge kasası (P1.1: metadata + liste; dosya yükleme FAZ 2'de) ──
+  router.get('/documents', guard, requireModule('documents', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare('SELECT id,category,title,doc_no,issue_date,expiry_date,file_name,mime_type,file_size,version_no,status,uploaded_by,verified_by,verified_at,created_at FROM manufacturer_documents WHERE company_id=? ORDER BY created_at DESC').all(companyId) as Record<string, unknown>[];
+    const today = new Date().toISOString().slice(0, 10);
+    const soon = new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10);
+    const critical = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    res.json({
+      documents: rows.map(d => ({
+        ...d,
+        expiryState: !d.expiry_date ? null : (d.expiry_date as string) < today ? 'gecti' : (d.expiry_date as string) <= critical ? 'kritik_30' : (d.expiry_date as string) <= soon ? 'uyari_60' : 'gecerli',
+      })),
+    });
+  });
+
+  // ── RBAC okuma ucu: modüller + matris + kullanıcının yetkileri ──
+  router.get('/rbac', guard, async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const overrides = await db.prepare('SELECT role, module, can_view, can_edit FROM role_permissions').all() as { role: string; module: string; can_view: number; can_edit: number }[];
+    const matrix: Record<string, Record<string, { v: boolean; e: boolean }>> = {};
+    for (const [role, mods] of Object.entries(DEFAULT_PRODUCER_MATRIX)) {
+      matrix[role] = {};
+      for (const m of Object.keys(mods)) {
+        const o = overrides.find(x => x.role === role && x.module === m);
+        matrix[role][m] = o ? { v: Number(o.can_view) === 1, e: Number(o.can_edit) === 1 } : { v: mods[m].v === 1, e: mods[m].e === 1 };
+      }
+    }
+    res.json({
+      modules: [...MANUFACTURER_MODULES],
+      roles: WORK_ROLE_LABELS.uretici,
+      matrix,
+      my: session.role === 'admin' ? Object.fromEntries(MANUFACTURER_MODULES.map(m => [m, { v: true, e: true }])) : (matrix[session.role] || {}),
+    });
   });
 
   // ── Faaliyet günlüğü (yalnız iç birim) ──

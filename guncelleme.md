@@ -658,11 +658,80 @@ firma aç, verilen hesapla porta giriş yap.
 
 ---
 
+## 13) v21 — Üretici portalı P1.1: altyapı + RBAC + firma modülleri (Talep 28, Master Prompt FAZ 1)
+
+Üretici portalının VERİ KATMANI ve firma modülleri. Hizmet portalı ve alıcı
+portalı DEĞİŞMEDİ. Tek tedarikçi-tek muhatap modeli: alıcı adı/fiyat/marj
+üretici DB'sine girmez; onay akışı EXIMERA'da (admin) yönetilir.
+
+- **Şema v2** (`data/uretici.sqlite` — ilk boot'ta v1→v2 OTOMATİK göç; veriler korunur):
+  `manufacturer_profiles` (onay durum makinesi: taslak→incelemede→revizyon→
+  denetim_bekliyor→onaylandi/kosullu/reddedildi/askida), `manufacturer_factories`
+  (soft-delete), `factory_production_lines` (FK CASCADE), `capacity_history`
+  (kapasite değişim geçmişi), `manufacturer_documents` + `document_versions`
+  (belge kasası), `certificate_expiry_events` (60g uyarı/30g kritik), `role_permissions`
+  (rol bazlı modül yetkileri — DB override). `hizmet.sqlite` da aynı şema
+  sürümüne çekilir (tablo'lar orada kullanılmaz, zararsız).
+- **9 üretici rolü + RBAC:** producer_owner/admin/sales/production/quality/
+  warehouse/logistics/finance/documents/employee/viewer (11 kayıt). Yetki
+  BACKEND'DE zorunlu (`requireModule`); menü gizleme yalnız UX. Admin bypass.
+  `GET /api/producer/rbac` → modüller + matris + kendi yetkilerim.
+- **Üretici paneli (portal):** Genel Bakış + **Profilim** (firma kartı, düzenle)
+  + **Fabrikalarım** (tesis + üretim hatları; kapasite değişimi geçmişe işlenir)
+  + **Belgelerim** (süre durumu: geçti/kritik≤30g/uyarı≤60g/geçerli — dosya
+  yükleme P1.2'de). Menü rol yetkisine göre filtrelenir.
+- **Admin paneli:** Üretici Portalı → firmalar → **Detay**: profil + fabrikalar +
+  belgeler + **onay durumu değiştirme** (yalnız admin). Rol listesi 11'e genişledi
+  (satış/depo/belge/çalışan rolleri kullanıcı eklemede seçilebilir).
+- **Yeni uçlar (yalnız /api/producer):** GET/PATCH `/profile`, GET/POST/PATCH/DELETE
+  `/factories` (+`/:id/lines`), GET `/documents`, GET `/rbac`. `organization_id`
+  her uçta session'dan gelir (istemciden ALINMAZ; yalnız admin ?companyId ile).
+
+### 13a) Canlıya alma — DB YEDEĞİ ZORUNLU
+
+Canlı artık DOLU veri taşıyor: yedek almadan zip açmayın. Standart adımlar
+(BÖLÜM 0–6 + 8a admin klasörü; HER İKİ kurulum v21 zip'iyle), tek fark yedek:
+
+```bash
+mkdir -p ~/yedek-v21-$(date +%F)
+cp data/*.sqlite ~/yedek-v21-$(date +%F)/        # 5 DB'nin TAMAMI (wal dahil değil — önce checkpoint)
+# Uygulama çalışırken: sqlite3 yoksa en azından dosya kopyası alın (Passenger durdurduktan sonra):
+#   cPanel → Setup Node.js App → STOP → yukarıdaki cp → START
+```
+
+Zip açma: `unzip -q eximerasupply-prebuilt.zip -x "data/*"` (data/ HİÇ AÇILMAZ).
+İlk boot'ta uretici.sqlite otomatik v2'ye göçer (yeni tablolar eklenir, mevcut
+firma kayıtları silinmez) — `.htaccess` eşlemesi BÖLÜM 8a'daki gibi kalsın.
+
+### 13b) Doğrulama
+
+```bash
+# Şema göçü (boot log + DB):
+sqlite3 data/uretici.sqlite "SELECT MAX(version) FROM schema_migrations"   # → 2
+# RBAC (üretici owner token'ı ile):
+curl -s https://eximerasupply.com/api/producer/rbac -H "Authorization: Bearer TOKEN" -H "X-WXM-Request: 1"
+# Rol kilidi: producer_production ile profil PATCH → 403 beklenir
+# Authsiz → 401; alıcı portal API'si üretici token'ıyla → 401 (P0 kilidi sürüyor)
+```
+
+Tarayıcı: `/uretici/fabrika` → panele gir → **Profilim** doldur → **Fabrikalarım**
+→ tesis + hat ekle → kapasiteyi değiştir → admin panelinde Detay → durum
+"İncelemede"ye çek.
+
+### 13c) Bir sonraki faz
+
+**P1.2 (zip v22):** onboarding sihirbazı (10 adım) + belge DOSYA yükleme
+(multer, data/uploads) + sertifika süre uyarıları (60/30 gün olayları) +
+25 kriterli fabrika denetim formu.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v20 (güncel)** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
+| **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `9cb77ad67408` |
+| **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
 | **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
 | **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
 | **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |

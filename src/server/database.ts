@@ -184,6 +184,30 @@ export class SQLiteStore {
         );
         INSERT OR IGNORE INTO schema_migrations VALUES(2,datetime('now'));
       `);
+      // v3 — Manufacturer Portal FAZ 2 (P1.2): iletişim alanları + 25 kriter fabrika denetimi.
+      // SQLite'ta ADD COLUMN IF NOT EXISTS yok → kolon kontrolüyle ALTER.
+      const profileCols = this.db.prepare('PRAGMA table_info(manufacturer_profiles)').all() as { name: string }[];
+      for (const [col, def] of [['contact_name', 'TEXT'], ['contact_email', 'TEXT'], ['contact_phone', 'TEXT']] as const) {
+        if (!profileCols.some(c => c.name === col)) this.db.exec(`ALTER TABLE manufacturer_profiles ADD COLUMN ${col} ${def};`);
+      }
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS factory_audits(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL, factory_id TEXT,
+          audit_date TEXT NOT NULL, performed_by TEXT NOT NULL,
+          total_score REAL NOT NULL DEFAULT 0, max_score REAL NOT NULL DEFAULT 25,
+          status TEXT NOT NULL DEFAULT 'tamamlandi', note TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_audits_company ON factory_audits(company_id);
+        CREATE TABLE IF NOT EXISTS factory_audit_items(
+          id TEXT PRIMARY KEY, audit_id TEXT NOT NULL REFERENCES factory_audits(id) ON DELETE CASCADE,
+          criterion_no INTEGER NOT NULL, category TEXT NOT NULL, question TEXT NOT NULL,
+          result TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL,
+          UNIQUE(audit_id, criterion_no)
+        );
+        CREATE INDEX IF NOT EXISTS idx_audit_items_audit ON factory_audit_items(audit_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(3,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

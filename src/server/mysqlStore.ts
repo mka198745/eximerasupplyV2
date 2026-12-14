@@ -246,6 +246,43 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS factory_audits (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        factory_id VARCHAR(64) NULL,
+        audit_date VARCHAR(10) NOT NULL,
+        performed_by VARCHAR(100) NOT NULL,
+        total_score DOUBLE NOT NULL DEFAULT 0,
+        max_score DOUBLE NOT NULL DEFAULT 25,
+        status VARCHAR(30) NOT NULL DEFAULT 'tamamlandi',
+        note VARCHAR(500) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_audits_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS factory_audit_items (
+        id VARCHAR(64) PRIMARY KEY,
+        audit_id VARCHAR(64) NOT NULL,
+        criterion_no INT NOT NULL,
+        category VARCHAR(80) NOT NULL,
+        question VARCHAR(300) NOT NULL,
+        result VARCHAR(20) NOT NULL,
+        note VARCHAR(300) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uk_audit_criterion (audit_id, criterion_no),
+        CONSTRAINT fk_audit_items_audit FOREIGN KEY (audit_id) REFERENCES factory_audits(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    // v3 iletişim alanları — mevcut tabloda yoksa ekle (MySQL 8: IF NOT EXISTS yok)
+    try {
+      const [cols] = await this.pool.query(`SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='manufacturer_profiles'`);
+      const names = new Set((cols as Array<{ COLUMN_NAME: string }>).map(c => c.COLUMN_NAME));
+      for (const [col, def] of [['contact_name', 'VARCHAR(150) NULL'], ['contact_email', 'VARCHAR(200) NULL'], ['contact_phone', 'VARCHAR(50) NULL']] as const) {
+        if (!names.has(col)) await this.pool.query(`ALTER TABLE manufacturer_profiles ADD COLUMN ${col} ${def}`);
+      }
+    } catch { /* INFORMATION_SCHEMA kısıtlıysa şema CREATE'de zaten tam gelir */ }
+    await this.pool.query(`
       CREATE TABLE IF NOT EXISTS role_permissions (
         id VARCHAR(64) PRIMARY KEY,
         role VARCHAR(50) NOT NULL,

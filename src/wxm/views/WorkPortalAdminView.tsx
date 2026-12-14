@@ -132,13 +132,15 @@ const STATUS_TONE: Record<string, string> = {
   askida: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20',
 };
 interface ProducerFactoryRow { id: string; name: string; country: string | null; city: string | null; production_area_m2: number | null; monthly_capacity: number | null; annual_capacity: number | null; capacity_unit: string; shift_count: number | null; lines: Array<{ id: string; name: string; monthly_capacity: number | null; status: string }>; }
-interface ProducerDocRow { id: string; category: string; title: string; doc_no: string | null; expiry_date: string | null; version_no: number; status: string; expiryState: string | null; file_name: string | null; }
+interface ProducerDocRow { id: string; category: string; title: string; doc_no: string | null; expiry_date: string | null; version_no: number; status: string; expiryState: string | null; file_name: string | null; verified_by: string | null; }
+interface ProducerAuditRow { id: string; audit_date: string; performed_by: string; total_score: number; max_score: number; status: string; note: string | null; }
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
   const [status, setStatus] = useState('taslak');
   const [factories, setFactories] = useState<ProducerFactoryRow[] | null>(null);
   const [docs, setDocs] = useState<ProducerDocRow[] | null>(null);
+  const [audits, setAudits] = useState<ProducerAuditRow[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const q = `companyId=${company.id}`;
@@ -153,10 +155,19 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
         ]);
         setProfile(p.profile); if (p.profile?.status) setStatus(String(p.profile.status));
         setFactories(f.factories || []); setDocs(d.documents || []);
+        try { const a = await apiRequest(`${apiBase}/audits?${q}`); setAudits(a.audits || []); } catch { setAudits([]); }
       } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company.id]);
+
+  const verifyDoc = async (docId: string, decision: 'onaylandi' | 'reddedildi') => {
+    setBusy(true); setError('');
+    try { await apiRequest(`${apiBase}/documents/${docId}?${q}`, { method: 'PATCH', body: JSON.stringify({ status: decision }) }); flash(`Belge ${decision === 'onaylandi' ? 'onaylandı' : 'reddedildi'}.`);
+      const d = await apiRequest(`${apiBase}/documents?${q}`); setDocs(d.documents || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Doğrulanamadı.', true); }
+    finally { setBusy(false); }
+  };
 
   const changeStatus = async (next: string) => {
     setBusy(true); setError('');
@@ -230,8 +241,30 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               <span className="text-xs text-slate-500">{d.category}{d.doc_no ? ` · ${d.doc_no}` : ''} · v{d.version_no}</span>
               <span className="text-xs text-slate-500">{d.expiry_date ? `geçerlilik: ${fmtDay(d.expiry_date)}` : 'süresiz'}</span>
               {badge(d.expiryState)}
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${d.status === 'onaylandi' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : d.status === 'reddedildi' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-slate-100 text-slate-600 border-slate-200'}`}>{d.status}{d.verified_by ? ` · ${d.verified_by}` : ''}</span>
+              <span className="flex gap-1.5 ml-auto">
+                <a href={`${apiBase}/documents/${d.id}/file?${q}`} target="_blank" rel="noreferrer" className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-bold text-blue-600 hover:bg-blue-50">İndir</a>
+                {d.status !== 'onaylandi' && <button disabled={busy} onClick={() => verifyDoc(d.id, 'onaylandi')} className="px-2 py-1 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">Onayla</button>}
+                {d.status !== 'reddedildi' && <button disabled={busy} onClick={() => verifyDoc(d.id, 'reddedildi')} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Reddet</button>}
+              </span>
             </div>
           ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Fabrika Denetimleri ({audits.length})</div>
+          {audits.length === 0 && <div className="text-sm text-slate-400">Denetim kaydı yok.</div>}
+          {audits.map(a => {
+            const pct = a.max_score > 0 ? Math.round((a.total_score / a.max_score) * 100) : 0;
+            return (
+              <div key={a.id} className="flex flex-wrap items-center gap-3 text-sm">
+                <span className={`w-10 h-10 rounded-full flex items-center justify-center text-xs font-bold ${pct >= 80 ? 'bg-emerald-50 text-emerald-700' : pct >= 60 ? 'bg-amber-50 text-amber-700' : 'bg-red-50 text-red-700'}`}>{pct}%</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">{fmtDay(a.audit_date)}</span>
+                <span className="text-xs text-slate-500">Skor {a.total_score}/{a.max_score} · {a.performed_by}{a.note ? ` · ${a.note}` : ''}</span>
+                <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-slate-100 text-slate-600 border-slate-200">{a.status}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
     </div>

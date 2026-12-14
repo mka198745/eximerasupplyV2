@@ -15,7 +15,10 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
-import { getMainStore, getWorkStore, hashPassword } from './database';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
+import { getMainStore, getWorkStore, hashPassword, type DBStore } from './database';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 
 export type WorkPortalKind = 'uretici' | 'hizmet';
@@ -49,23 +52,92 @@ export const WORK_ROLE_LABELS: Record<WorkPortalKind, Record<string, string>> = 
 };
 
 // ── Modül bazlı RBAC (Master Prompt 5/26: yetki backend'de zorunlu) ──────────
+// ── Belge dosya yükleme altyapısı (P1.2 — portalRouter UPLOAD deseni) ──
+const PRODUCER_UPLOAD_DIR = path.join(process.cwd(), 'data', 'uploads', 'producer');
+fs.mkdirSync(PRODUCER_UPLOAD_DIR, { recursive: true });
+const DOC_ALLOWED_EXTENSIONS: Record<string, string> = {
+  'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
+  'application/zip': 'zip', 'application/x-zip-compressed': 'zip',
+  'text/plain': 'txt', 'text/csv': 'csv',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+};
+const DOC_MAX_BYTES = 10 * 1024 * 1024; // 10 MB
+const docUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, PRODUCER_UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      const ext = DOC_ALLOWED_EXTENSIONS[file.mimetype] || 'bin';
+      cb(null, `${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`);
+    },
+  }),
+  limits: { fileSize: DOC_MAX_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, !!DOC_ALLOWED_EXTENSIONS[file.mimetype]),
+}).single('file');
+const docUploadMw = (req: Request, res: Response, next: NextFunction) => docUpload(req, res, (err: unknown) => {
+  if (err) { res.status(400).json({ error: err instanceof Error ? err.message : 'Dosya yüklenemedi (maks 10MB; pdf/jpg/png/webp/zip/txt/csv/doc/xls).' }); return; }
+  next();
+});
+/** İçerik doğrulaması: beyan edilen MIME ilk baytlarla uyuşmalı (portalRouter deseni). */
+function docMagicBytesOk(mime: string, head: Buffer): boolean {
+  if (mime === 'application/pdf') return head.subarray(0, 5).toString('latin1') === '%PDF-';
+  if (mime === 'image/png') return head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG';
+  if (mime === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8;
+  if (mime.startsWith('image/webp')) return head.subarray(0, 4).toString('latin1') === 'RIFF';
+  if (mime === 'application/zip' || mime === 'application/x-zip-compressed') return head[0] === 0x50 && head[1] === 0x4b;
+  // docx/xlsx zip tabanlı; text/plain-csv serbest
+  return true;
+}
+
+// ── 25 kriterli fabrika denetimi (P1.2 — Master Prompt FAZ 2) ──
+export const AUDIT_CRITERIA: { no: number; category: string; question: string }[] = [
+  { no: 1, category: 'Yasal/İdari', question: 'Ticaret sicil kayıtları güncel ve erişilebilir mi?' },
+  { no: 2, category: 'Yasal/İdari', question: 'Vergi kaydı ve mükellefiyet belgeleri düzenli mi?' },
+  { no: 3, category: 'Yasal/İdari', question: 'Faaliyet ruhsatı geçerli mi?' },
+  { no: 4, category: 'Yasal/İdari', question: 'Çevre izin/ruhsat belgeleri mevcut mu?' },
+  { no: 5, category: 'Yasal/İdari', question: 'İş güvenliği uzmanlık/hekim belgeleri geçerli mi?' },
+  { no: 6, category: 'Kalite Yönetimi', question: 'ISO 9001 veya eşdeğer kalite yönetim sistemi belgesi var mı?' },
+  { no: 7, category: 'Kalite Yönetimi', question: 'Kalite el kitabı / politika dokümanı yayımlanmış mı?' },
+  { no: 8, category: 'Kalite Yönetimi', question: 'Üretim prosedürleri ve iş talimatları dokümante mi?' },
+  { no: 9, category: 'Kalite Yönetimi', question: 'İç denetim programı uygulanıyor mu?' },
+  { no: 10, category: 'Kalite Yönetimi', question: 'Düzeltici/önleyici faaliyet (CAPA) sistemi işliyor mu?' },
+  { no: 11, category: 'Üretim Altyapısı', question: 'Üretim alanı ürün grubuna uygun (hijyen/düzen/aydınlatma) mı?' },
+  { no: 12, category: 'Üretim Altyapısı', question: 'Ekipman önleyici bakım programı uygulanıyor mu?' },
+  { no: 13, category: 'Üretim Altyapısı', question: 'Ölçüm aletleri kalibrasyon kayıtları güncel mi?' },
+  { no: 14, category: 'Üretim Altyapısı', question: 'Beyan edilen kapasite, tesis ölçüsüyle tutarlı mı?' },
+  { no: 15, category: 'Üretim Altyapısı', question: 'Üretim hatları ve ürün grupları fiili üretimle eşleşiyor mu?' },
+  { no: 16, category: 'İş Güvenliği/Çevre', question: 'KİK (kişisel koruyucu donanım) kullanımı yeterli mi?' },
+  { no: 17, category: 'İş Güvenliği/Çevre', question: 'Acil durum/evacuation planı asılı ve biliniyor mu?' },
+  { no: 18, category: 'İş Güvenliği/Çevre', question: 'Atık yönetimi ve bertaraf kayıtları düzenli mi?' },
+  { no: 19, category: 'İş Güvenliği/Çevre', question: 'Girdi/enerji tüketim takibi yapılıyor mu?' },
+  { no: 20, category: 'İş Güvenliği/Çevre', question: 'İş kazası kayıtları tutuluyor mu?' },
+  { no: 21, category: 'İhracat Hazırlığı', question: 'İhracat deneyimi (ülke/terminal kayıtları) belgelenmiş mi?' },
+  { no: 22, category: 'İhracat Hazırlığı', question: 'Hedef ülke sertifikaları (CE vb.) mevcut mu?' },
+  { no: 23, category: 'İhracat Hazırlığı', question: 'Numune/protokol onay süreci tanımlı mı?' },
+  { no: 24, category: 'İhracat Hazırlığı', question: 'Paketleme ve etiketleme standartları uygulanıyor mu?' },
+  { no: 25, category: 'İhracat Hazırlığı', question: 'Lojistik/vedya kabiliyeti (konteyner yükleme vb.) yeterli mi?' },
+];
+const AUDIT_RESULTS = new Set(['uygun', 'kismen', 'uygun_degil', 'na']);
+const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'teknik', 'denetim', 'diger']);
+/** Belge kategorisi → onboarding adım eşlemesi: 6=yasal/ruhsat, 7=sertifika/kalite. */
+
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'documents', 'certificates', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -397,8 +469,8 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       const now = new Date().toISOString();
       if (!existing) {
         // İlk kayıt: gönderilen alanlar + boşlar NULL, status varsayılan 'taslak' (yalnız admin status verebilir)
-        await db.prepare(`INSERT INTO manufacturer_profiles(id,company_id,brand_name,city,address,website,founded_year,trade_registry_no,company_type,main_sector,sub_sectors,export_countries,export_experience,employee_count,facility_count,monthly_capacity_note,presentation,status,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(randomUUID(), companyId, str(b.brandName, 150), str(b.city, 80), str(b.address, 400), str(b.website, 200), N(b.foundedYear), str(b.tradeRegistryNo, 60), str(b.companyType, 60), str(b.mainSector, 80), J(b.subSectors), J(b.exportCountries), str(b.exportExperience, 600), N(b.employeeCount), N(b.facilityCount), str(b.monthlyCapacityNote, 300), str(b.presentation, 4000), statusReq || 'taslak', session.username, now, now);
+        await db.prepare(`INSERT INTO manufacturer_profiles(id,company_id,brand_name,city,address,website,founded_year,trade_registry_no,company_type,main_sector,sub_sectors,export_countries,export_experience,employee_count,facility_count,monthly_capacity_note,presentation,contact_name,contact_email,contact_phone,status,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+          .run(randomUUID(), companyId, str(b.brandName, 150), str(b.city, 80), str(b.address, 400), str(b.website, 200), N(b.foundedYear), str(b.tradeRegistryNo, 60), str(b.companyType, 60), str(b.mainSector, 80), J(b.subSectors), J(b.exportCountries), str(b.exportExperience, 600), N(b.employeeCount), N(b.facilityCount), str(b.monthlyCapacityNote, 300), str(b.presentation, 4000), str(b.contactName, 150), str(b.contactEmail, 200), str(b.contactPhone, 50), statusReq || 'taslak', session.username, now, now);
         audit(kind, 'profile.updated', { by: session.username, companyId, status: statusReq || 'taslak', created: true }, companyId);
         res.json({ ok: true, created: true });
         return;
@@ -416,6 +488,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       setS('main_sector', 'mainSector', 80); setJ('sub_sectors', 'subSectors'); setJ('export_countries', 'exportCountries');
       setS('export_experience', 'exportExperience', 600); setN('employee_count', 'employeeCount'); setN('facility_count', 'facilityCount');
       setS('monthly_capacity_note', 'monthlyCapacityNote', 300); setS('presentation', 'presentation', 4000);
+      setS('contact_name', 'contactName', 150); setS('contact_email', 'contactEmail', 200); setS('contact_phone', 'contactPhone', 50);
       if (statusReq) { sets.push('status=?'); vals.push(statusReq); }
       sets.push('updated_by=?'); vals.push(session.username);
       sets.push('updated_at=?'); vals.push(now);
@@ -534,6 +607,235 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
         expiryState: !d.expiry_date ? null : (d.expiry_date as string) < today ? 'gecti' : (d.expiry_date as string) <= critical ? 'kritik_30' : (d.expiry_date as string) <= soon ? 'uyari_60' : 'gecerli',
       })),
     });
+  });
+
+  // ══ P1.2: belge dosya yükleme/versiyon/indirme + sertifika süre olayları ══
+  const scheduleExpiryEvents = async (db0: DBStore['db'], docId: string, companyId0: string, expiryDate: string) => {
+    await db0.prepare('DELETE FROM certificate_expiry_events WHERE document_id=?').run(docId);
+    const base = new Date(expiryDate + 'T00:00:00Z').getTime();
+    if (Number.isNaN(base)) return;
+    for (const [kind, offsetDays] of [['uyari_60', 60], ['kritik_30', 30]] as const) {
+      await db0.prepare('INSERT INTO certificate_expiry_events(id,document_id,company_id,kind,due_date,created_at) VALUES(?,?,?,?,?,?)')
+        .run(randomUUID(), docId, companyId0, kind, new Date(base - offsetDays * 86400000).toISOString().slice(0, 10), new Date().toISOString());
+    }
+  };
+  const safeUnlink = (p0: string | null | undefined) => { if (p0) { try { fs.unlinkSync(path.join(PRODUCER_UPLOAD_DIR, path.basename(p0))); } catch { /* dosya yok — sorun değil */ } } };
+
+  router.post('/documents', guard, requireModule('documents', 'edit'), docUploadMw, async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { safeUnlink((req as Request & { file?: Express.Multer.File }).file?.path); res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const file = (req as Request & { file?: Express.Multer.File }).file;
+    if (!file) { res.status(400).json({ error: 'Dosya zorunlu (pdf/jpg/png/webp/zip/txt/csv/doc/xls, maks 10MB).' }); return; }
+    try {
+      // içerik doğrulaması
+      const fd = fs.openSync(file.path, 'r');
+      const head = Buffer.alloc(8); fs.readSync(fd, head, 0, 8, 0); fs.closeSync(fd);
+      if (!docMagicBytesOk(file.mimetype, head)) { safeUnlink(file.path); res.status(400).json({ error: 'Dosya içeriği türüyle uyuşmuyor.' }); return; }
+      const db = getWorkStore(kind).db;
+      const title = str(req.body?.title, 200, true)!;
+      const category = str(req.body?.category, 50, true)!;
+      if (!DOC_CATEGORIES.has(category)) throw new Error('Geçersiz kategori (yasal/ruhsat/sertifika/kalite/teknik/denetim/diger).');
+      const docNo = str(req.body?.docNo, 100);
+      const issueDate = str(req.body?.issueDate, 10);
+      const expiryDate = str(req.body?.expiryDate, 10);
+      if (expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(expiryDate)) throw new Error('Geçerlilik tarihi YYYY-MM-DD olmalı.');
+      if (issueDate && !/^\d{4}-\d{2}-\d{2}$/.test(issueDate)) throw new Error('Belge tarihi YYYY-MM-DD olmalı.');
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      await db.prepare('INSERT INTO manufacturer_documents(id,company_id,category,title,doc_no,issue_date,expiry_date,file_path,file_name,mime_type,file_size,version_no,status,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, companyId, category, title, docNo, issueDate || null, expiryDate || null, file.filename, file.originalname.slice(0, 200), file.mimetype, file.size, 1, 'yuklendi', session.username, now);
+      if (expiryDate) await scheduleExpiryEvents(db, id, companyId, expiryDate);
+      audit(kind, 'document.created', { by: session.username, companyId, documentId: id, title, category, fileName: file.originalname.slice(0, 80) }, companyId);
+      res.status(201).json({ ok: true, id });
+    } catch (e) { safeUnlink(file.path); res.status(400).json({ error: e instanceof Error ? e.message : 'Belge kaydedilemedi.' }); }
+  });
+
+  router.post('/documents/:id/versions', guard, requireModule('documents', 'edit'), docUploadMw, async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { safeUnlink((req as Request & { file?: Express.Multer.File }).file?.path); res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const file = (req as Request & { file?: Express.Multer.File }).file;
+    if (!file) { res.status(400).json({ error: 'Dosya zorunlu.' }); return; }
+    try {
+      const db = getWorkStore(kind).db;
+      const doc = await db.prepare('SELECT id,file_path,version_no,expiry_date FROM manufacturer_documents WHERE id=? AND company_id=?').get(String(req.params.id), companyId) as { id: string; file_path: string; version_no: number; expiry_date: string | null } | undefined;
+      if (!doc) { safeUnlink(file.path); res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+      const fd = fs.openSync(file.path, 'r');
+      const head = Buffer.alloc(8); fs.readSync(fd, head, 0, 8, 0); fs.closeSync(fd);
+      if (!docMagicBytesOk(file.mimetype, head)) { safeUnlink(file.path); res.status(400).json({ error: 'Dosya içeriği türüyle uyuşmuyor.' }); return; }
+      const nextVersion = doc.version_no + 1;
+      const now = new Date().toISOString();
+      await db.prepare('INSERT INTO document_versions(id,document_id,version_no,file_path,file_name,mime_type,file_size,note,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(randomUUID(), doc.id, doc.version_no, doc.file_path, '', '', null, null, session.username, now);
+      await db.prepare('UPDATE manufacturer_documents SET file_path=?,file_name=?,mime_type=?,file_size=?,version_no=?,status=?,expiry_date=COALESCE(?,expiry_date),uploaded_by=? WHERE id=?')
+        .run(file.filename, file.originalname.slice(0, 200), file.mimetype, file.size, nextVersion, 'yuklendi', str(req.body?.expiryDate, 10), session.username, doc.id);
+      const newExpiry = str(req.body?.expiryDate, 10);
+      if (newExpiry) await scheduleExpiryEvents(db, doc.id, companyId, newExpiry);
+      audit(kind, 'document.version', { by: session.username, companyId, documentId: doc.id, version: nextVersion }, companyId);
+      res.status(201).json({ ok: true, version: nextVersion });
+    } catch (e) { safeUnlink(file.path); res.status(400).json({ error: e instanceof Error ? e.message : 'Versiyon kaydedilemedi.' }); }
+  });
+
+  router.get('/documents/:id/file', guard, requireModule('documents', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    const db = getWorkStore(kind).db;
+    const doc = await db.prepare('SELECT file_path,file_name,mime_type FROM manufacturer_documents WHERE id=? AND company_id=?').get(String(req.params.id), companyId) as { file_path: string; file_name: string; mime_type: string } | undefined;
+    if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+    const abs = path.join(PRODUCER_UPLOAD_DIR, path.basename(doc.file_path));
+    if (!fs.existsSync(abs)) { res.status(404).json({ error: 'Dosya diskte bulunamadı.' }); return; }
+    res.download(abs, doc.file_name || path.basename(abs));
+  });
+
+  router.patch('/documents/:id', guard, requireModule('documents', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const doc = await db.prepare('SELECT id,status,expiry_date FROM manufacturer_documents WHERE id=? AND company_id=?').get(String(req.params.id), companyId) as { id: string; status: string; expiry_date: string | null } | undefined;
+    if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      const statusReq = typeof b.status === 'string' ? b.status : null;
+      if (statusReq && !['yuklendi', 'onaylandi', 'reddedildi'].includes(statusReq)) throw new Error('Geçersiz durum.');
+      // status yalnız EXIMERA iç birimi (doğrulama akışı EXIMERA'da — Master Prompt kuralı)
+      if (statusReq && statusReq !== doc.status && session.role !== 'admin') throw new Error('Belge doğrulama kararı yalnız EXIMERA iç birimi tarafından verilir.');
+      const updates: string[] = [];
+      const vals: (string | null)[] = [];
+      if (b.title !== undefined) { updates.push('title=?'); vals.push(str(b.title, 200)); }
+      if (b.docNo !== undefined) { updates.push('doc_no=?'); vals.push(str(b.docNo, 100)); }
+      if (b.issueDate !== undefined) { updates.push('issue_date=?'); vals.push(str(b.issueDate, 10)); }
+      if (b.expiryDate !== undefined) { updates.push('expiry_date=?'); vals.push(str(b.expiryDate, 10)); }
+      if (statusReq) {
+        updates.push('status=?'); vals.push(statusReq);
+        if (statusReq === 'onaylandi' || statusReq === 'reddedildi') { updates.push('verified_by=?'); vals.push(session.username); updates.push('verified_at=?'); vals.push(new Date().toISOString()); }
+      }
+      if (!updates.length) { res.json({ ok: true }); return; }
+      await db.prepare(`UPDATE manufacturer_documents SET ${updates.join(',')} WHERE id=?`).run(...vals, doc.id);
+      const newExpiry = b.expiryDate !== undefined ? str(b.expiryDate, 10) : doc.expiry_date;
+      if (newExpiry) await scheduleExpiryEvents(db, doc.id, companyId, newExpiry);
+      audit(kind, 'document.updated', { by: session.username, companyId, documentId: doc.id, status: statusReq }, companyId);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.delete('/documents/:id', guard, requireModule('documents', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const doc = await db.prepare('SELECT id,file_path,title FROM manufacturer_documents WHERE id=? AND company_id=?').get(String(req.params.id), companyId) as { id: string; file_path: string; title: string } | undefined;
+    if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+    const versions = await db.prepare('SELECT file_path FROM document_versions WHERE document_id=?').all(doc.id) as { file_path: string }[];
+    await db.prepare('DELETE FROM manufacturer_documents WHERE id=?').run(doc.id);
+    safeUnlink(doc.file_path);
+    for (const v of versions) safeUnlink(v.file_path);
+    audit(kind, 'document.deleted', { by: session.username, companyId, documentId: doc.id, title: doc.title }, companyId);
+    res.json({ ok: true });
+  });
+
+  // ══ P1.2: 25 kriterli fabrika denetimi ══
+  router.post('/audits', guard, requireModule('factories', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const itemsIn = Array.isArray(req.body?.items) ? req.body.items : [];
+      if (itemsIn.length !== AUDIT_CRITERIA.length) throw new Error(`Denetim ${AUDIT_CRITERIA.length} kriterin TAMAMINI içermeli (gelen: ${itemsIn.length}).`);
+      const byNo = new Map<number, { result: unknown; note: unknown }>();
+      for (const it of itemsIn) {
+        const no = Number(it?.criterionNo);
+        if (!Number.isInteger(no) || no < 1 || no > AUDIT_CRITERIA.length) throw new Error('Geçersiz kriter numarası.');
+        if (byNo.has(no)) throw new Error('Kriter numarası tekrarlı.');
+        byNo.set(no, it);
+      }
+      let score = 0, maxScore = 0;
+      const rows: { no: number; category: string; question: string; result: string; note: string | null }[] = [];
+      for (const c of AUDIT_CRITERIA) {
+        const it = byNo.get(c.no)!;
+        const result = String(it.result || '');
+        if (!AUDIT_RESULTS.has(result)) throw new Error(`Kriter ${c.no}: sonuç uygun/kismen/uygun_degil/na olmalı.`);
+        const note = str(it.note, 300);
+        if (result !== 'na') {
+          maxScore += 1;
+          score += result === 'uygun' ? 1 : result === 'kismen' ? 0.5 : 0;
+        }
+        rows.push({ no: c.no, category: c.category, question: c.question, result, note });
+      }
+      const factoryId = str(req.body?.factoryId, 64);
+      if (factoryId) {
+        const f = await db.prepare('SELECT id FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(factoryId, companyId);
+        if (!f) throw new Error('Fabrika bulunamadı.');
+      }
+      const auditDate = str(req.body?.auditDate, 10) || new Date().toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(auditDate)) throw new Error('Denetim tarihi YYYY-MM-DD olmalı.');
+      const id = randomUUID();
+      const now = new Date().toISOString();
+      db.exec('BEGIN TRANSACTION');
+      try {
+        await db.prepare('INSERT INTO factory_audits(id,company_id,factory_id,audit_date,performed_by,total_score,max_score,status,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+          .run(id, companyId, factoryId || null, auditDate, session.username, score, maxScore, 'tamamlandi', str(req.body?.note, 500), now);
+        for (const r of rows) {
+          await db.prepare('INSERT INTO factory_audit_items(id,audit_id,criterion_no,category,question,result,note,created_at) VALUES(?,?,?,?,?,?,?,?)')
+            .run(randomUUID(), id, r.no, r.category, r.question, r.result, r.note, now);
+        }
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      audit(kind, 'audit.created', { by: session.username, companyId, auditId: id, score, maxScore, factoryId: factoryId || null }, companyId);
+      res.status(201).json({ ok: true, id, score, maxScore });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Denetim kaydedilemedi.' }); }
+  });
+
+  router.get('/audits', guard, requireModule('factories', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare('SELECT id,factory_id,audit_date,performed_by,total_score,max_score,status,note,created_at FROM factory_audits WHERE company_id=? ORDER BY created_at DESC').all(companyId) as Record<string, unknown>[];
+    res.json({ audits: rows });
+  });
+
+  router.get('/audits/:id', guard, requireModule('factories', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const a = await db.prepare('SELECT * FROM factory_audits WHERE id=? AND company_id=?').get(String(req.params.id), companyId) as Record<string, unknown> | undefined;
+    if (!a) { res.status(404).json({ error: 'Denetim bulunamadı.' }); return; }
+    const items = await db.prepare('SELECT criterion_no,category,question,result,note FROM factory_audit_items WHERE audit_id=? ORDER BY criterion_no').all(String(a.id)) as Record<string, unknown>[];
+    res.json({ audit: a, items });
+  });
+
+  // ══ P1.2: onboarding 10 adım durumu ══
+  router.get('/onboarding', guard, async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const profile = await db.prepare('SELECT * FROM manufacturer_profiles WHERE company_id=?').get(companyId) as Record<string, unknown> | undefined;
+    const factories = await db.prepare('SELECT COUNT(*) c FROM manufacturer_factories WHERE company_id=? AND deleted_at IS NULL').get(companyId) as { c: number };
+    const lines = await db.prepare('SELECT COUNT(*) c FROM factory_production_lines WHERE factory_id IN (SELECT id FROM manufacturer_factories WHERE company_id=? AND deleted_at IS NULL)').get(companyId) as { c: number };
+    const legalDocs = await db.prepare("SELECT COUNT(*) c FROM manufacturer_documents WHERE company_id=? AND category IN ('yasal','ruhsat')").get(companyId) as { c: number };
+    const certDocs = await db.prepare("SELECT COUNT(*) c FROM manufacturer_documents WHERE company_id=? AND category IN ('sertifika','kalite')").get(companyId) as { c: number };
+    const auditsDone = await db.prepare("SELECT COUNT(*) c FROM factory_audits WHERE company_id=? AND status='tamamlandi'").get(companyId) as { c: number };
+    const p = profile || {};
+    const arr = (v: unknown) => { try { const a = JSON.parse(String(v || '[]')); return Array.isArray(a) && a.length > 0; } catch { return false; } };
+    const steps = [
+      { no: 1, title: 'Firma Kimliği', done: !!(p.brand_name && p.company_type && (p.trade_registry_no || p.founded_year)), missing: ['Ticari marka', 'Firma türü', 'Ticaret sicil no veya kuruluş yılı'].filter(() => !(p.brand_name && p.company_type && (p.trade_registry_no || p.founded_year))) },
+      { no: 2, title: 'İletişim Bilgileri', done: !!(p.contact_name && p.contact_email && p.contact_phone && p.city), missing: !(p.contact_name && p.contact_email && p.contact_phone && p.city) ? ['Yetkili kişi, e-posta, telefon ve şehir zorunlu'] : [] },
+      { no: 3, title: 'Üretim Profili', done: !!(p.main_sector && arr(p.sub_sectors) && arr(p.export_countries)), missing: !(p.main_sector && arr(p.sub_sectors) && arr(p.export_countries)) ? ['Ana sektör + alt sektörler + ihracat ülkeleri'] : [] },
+      { no: 4, title: 'Kapasite & Tesisler', done: !!(p.employee_count && p.facility_count && Number(factories.c) >= 1), missing: !(p.employee_count && p.facility_count && Number(factories.c) >= 1) ? ['Çalışan/tesis sayısı + en az 1 fabrika kaydı'] : [] },
+      { no: 5, title: 'Üretim Hatları', done: Number(lines.c) >= 1, missing: Number(lines.c) < 1 ? ['En az 1 üretim hattı ekleyin'] : [] },
+      { no: 6, title: 'Yasal Belgeler', done: Number(legalDocs.c) >= 1, missing: Number(legalDocs.c) < 1 ? ['En az 1 yasal/ruhsat belgesi yükleyin'] : [] },
+      { no: 7, title: 'Kalite Sertifikaları', done: Number(certDocs.c) >= 1, missing: Number(certDocs.c) < 1 ? ['En az 1 sertifika/kalite belgesi yükleyin'] : [] },
+      { no: 8, title: 'Firma Sunumu', done: String(p.presentation || '').length >= 50, missing: String(p.presentation || '').length < 50 ? ['Sunum en az 50 karakter olmalı'] : [] },
+      { no: 9, title: 'Fabrika Denetimi', done: Number(auditsDone.c) >= 1, missing: Number(auditsDone.c) < 1 ? ['25 kriterli denetimi tamamlayın'] : [] },
+      { no: 10, title: 'EXIMERA Onayı', done: p.status === 'onaylandi' || p.status === 'kosullu', missing: !(p.status === 'onaylandi' || p.status === 'kosullu') ? ['Adım 1-9 tamamlandığında iç birım onaylar'] : [] },
+    ];
+    const completed = steps.filter(s0 => s0.done).length;
+    res.json({ steps, completed, total: steps.length, status: String(p.status || 'taslak') });
   });
 
   // ── RBAC okuma ucu: modüller + matris + kullanıcının yetkileri ──

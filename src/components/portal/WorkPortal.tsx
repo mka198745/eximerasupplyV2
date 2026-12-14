@@ -11,7 +11,7 @@ import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users,
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { SECTOR_PROFILES, sectorsOfGroup, GROUP_LABELS, apiBaseOf, type PortalGroup, type SectorProfile } from '../../lib/sectorProfiles';
 import { PortalPasskeyModal } from './PortalPasskeyModal';
-import { ProducerProfileSection, ProducerFactoriesSection, ProducerDocumentsSection, type ProducerPerms } from './ProducerPanel';
+import { ProducerProfileSection, ProducerFactoriesSection, ProducerDocumentsSection, ProducerAuditsSection, ProducerOnboardingCard, type ProducerPerms } from './ProducerPanel';
 import { cn } from '../../utils/cn';
 
 interface WorkMe {
@@ -309,10 +309,11 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
       { id: 'profile', label: profile!.nav[1]?.label || 'Firma Profilim', icon: Building2, show: moduleVisible('profile') },
       { id: 'factories', label: profile!.nav[2]?.label || 'Fabrikalarım', icon: Building2, show: moduleVisible('factories') },
       { id: 'documents', label: profile!.nav[3]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
+      { id: 'audits', label: profile!.nav[4]?.label || 'Denetimler', icon: Building2, show: moduleVisible('audits') },
     ] : [
       { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2, show: true },
     ]),
-    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
+    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 5 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
   ].filter(n => n.show);
   const roleOptions = WORK_ROLES[group];
 
@@ -358,13 +359,20 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
           {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
 
           {isProducer && activeNav === 'profile' && (
-            <ProducerProfileSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+            <div className="space-y-5">
+              {!isInternal && <ProducerOnboardingCard apiBase={apiBase} internal={false} />}
+              <ProducerProfileSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+            </div>
           )}
           {isProducer && activeNav === 'factories' && (
             <ProducerFactoriesSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
           )}
           {isProducer && activeNav === 'documents' && (
             <ProducerDocumentsSection apiBase={apiBase} perms={perms || {}} internal={!!isInternal} />
+          )}
+
+          {isProducer && activeNav === 'audits' && (
+            <ProducerAuditsSection apiBase={apiBase} internal={!!isInternal} />
           )}
 
           {activeNav === 'dashboard' && (
@@ -404,7 +412,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
 
           {activeNav === 'users' && (
             <div className="space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 4 : 2]?.label || 'Kullanıcılar'}</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 5 : 2]?.label || 'Kullanıcılar'}</h2>
               {me.company ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
                   <button onClick={() => setUsersOpen(true)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Kullanıcı Yönetimini Aç</button>

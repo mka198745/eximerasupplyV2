@@ -311,7 +311,7 @@ export const DEFAULT_HEADER: HeaderConfig = {
   showBuyerPortal: true,
   buyerPortalLabel: 'Portal',
   buyerPortalLabelTr: 'PORTAL',
-  buyerPortalHref: '/portal',
+  buyerPortalHref: '/giris',
   showThemeToggle: true,
   stickyNavItems: DEFAULT_STICKY_NAV_ITEMS,
   announcements: [

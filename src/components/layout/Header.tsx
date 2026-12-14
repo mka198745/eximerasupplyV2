@@ -600,9 +600,10 @@ export function Header() {
                     </div>
                   )}
 
+                  {/* Portal butonu: birleşik girişe SABİT (v22) — dört hesap türü /giris üzerinden kendi portalına yönlenir */}
                   {headerConfig?.showBuyerPortal !== false && (
                     <a
-                      href={headerConfig?.buyerPortalHref || "/giris"}
+                      href="/giris"
                       className={cn(
                         "flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-full whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] hover:brightness-110",
                         theme === 'light'
@@ -911,7 +912,7 @@ export function Header() {
 
                 {headerConfig?.showBuyerPortal !== false && (
                   <a
-                    href={headerConfig?.buyerPortalHref || "/giris"}
+                    href="/giris"
                     onClick={() => setMobileOpen(false)}
                     className={cn(
                       "flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl text-sm font-bold border shadow-sm",

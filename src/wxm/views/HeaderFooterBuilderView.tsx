@@ -724,8 +724,7 @@ export function HeaderFooterBuilderView({
                     hasDetails: true,
                     fields: [
                       { key: 'buyerPortalLabelTr', label: 'Türkçe Etiket', value: header.buyerPortalLabelTr || 'PORTAL', placeholder: 'PORTAL' },
-                      { key: 'buyerPortalLabel', label: 'İngilizce Etiket', value: header.buyerPortalLabel || 'Portal', placeholder: 'Portal' },
-                      { key: 'buyerPortalHref', label: 'Hedef URL (Href)', value: header.buyerPortalHref || '/portal', placeholder: '/portal' }
+                      { key: 'buyerPortalLabel', label: 'İngilizce Etiket', value: header.buyerPortalLabel || 'Portal', placeholder: 'Portal' }
                     ]
                   },
                   {

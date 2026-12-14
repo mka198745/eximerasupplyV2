@@ -41,6 +41,7 @@ export function ProducerProfileSection({ apiBase, perms, flash, internal }: { ap
           foundedYear: r.profile.founded_year || '', tradeRegistryNo: r.profile.trade_registry_no || '', companyType: r.profile.company_type || '',
           mainSector: r.profile.main_sector || '', exportExperience: r.profile.export_experience || '',
           employeeCount: r.profile.employee_count || '', facilityCount: r.profile.facility_count || '', monthlyCapacityNote: r.profile.monthly_capacity_note || '', presentation: r.profile.presentation || '',
+          subSectors: Array.isArray(r.profile.subSectors) ? r.profile.subSectors.join(', ') : '', exportCountries: Array.isArray(r.profile.exportCountries) ? r.profile.exportCountries.join(', ') : '',
         });
       }
     } catch (e) { setError(e instanceof Error ? e.message : 'Profil alınamadı.'); }
@@ -50,7 +51,7 @@ export function ProducerProfileSection({ apiBase, perms, flash, internal }: { ap
   const save = async () => {
     setBusy(true); setError('');
     try {
-      const body: Record<string, unknown> = { ...form };
+      const body: Record<string, unknown> = { ...form, subSectors: form.subSectors ? String(form.subSectors).split(',').map(x => x.trim()).filter(Boolean) : [], exportCountries: form.exportCountries ? String(form.exportCountries).split(',').map(x => x.trim()).filter(Boolean) : [] };
       if (internal) body.companyId = companyIdFor(true);
       await apiRequest(`${apiBase}/profile`, { method: 'PATCH', body: JSON.stringify(body) });
       setEditing(false); flash('Profil kaydedildi.'); await load();
@@ -90,6 +91,8 @@ export function ProducerProfileSection({ apiBase, perms, flash, internal }: { ap
             {F('Ticaret Sicil No', 'tradeRegistryNo')}
             {F('Firma Türü', 'companyType')}
             {F('Ana Üretim Sektörü', 'mainSector')}
+            {F('Alt Sektörler (virgülle)', 'subSectors')}
+            {F('İhracat Ülkeleri (virgülle)', 'exportCountries')}
             {F('Çalışan Sayısı', 'employeeCount')}
             {F('Tesis Sayısı', 'facilityCount')}
           </div>
@@ -108,6 +111,7 @@ export function ProducerProfileSection({ apiBase, perms, flash, internal }: { ap
             <div key={k}><div className="text-xs text-slate-500">{l}</div><div className="font-semibold text-slate-900">{String(p[k] ?? '—')}</div></div>
           ))}
           <div className="sm:col-span-3"><div className="text-xs text-slate-500">Adres</div><div className="font-semibold text-slate-900">{String(p.address ?? '—')}</div></div>
+          <div className="sm:col-span-3"><div className="text-xs text-slate-500">Alt Sektörler / İhracat Ülkeleri</div><div className="text-slate-700">{Array.isArray(p.subSectors) && p.subSectors.length ? p.subSectors.join(', ') : '—'} · {Array.isArray(p.exportCountries) && p.exportCountries.length ? p.exportCountries.join(', ') : '—'}</div></div>
           <div className="sm:col-span-3"><div className="text-xs text-slate-500">Sunum</div><div className="text-slate-700 whitespace-pre-wrap">{String(p.presentation ?? '—')}</div></div>
           <div className="sm:col-span-3 text-xs text-slate-400">Durum: {String(p.status)} · Son güncelleme: {fmtDay(p.updated_at as string)}</div>
         </div>
@@ -117,7 +121,7 @@ export function ProducerProfileSection({ apiBase, perms, flash, internal }: { ap
 }
 
 /* ── Fabrikalarım ── */
-interface FactoryRow { id: string; name: string; country: string | null; city: string | null; address: string | null; production_area_m2: number | null; product_groups: string | null; monthly_capacity: number | null; annual_capacity: number | null; capacity_unit: string; shift_count: number | null; maintenance_note: string | null; lines: Array<{ id: string; name: string; monthly_capacity: number | null; status: string }>; }
+interface FactoryRow { id: string; name: string; country: string | null; city: string | null; address: string | null; production_area_m2: number | null; product_groups: string | null; productGroups: string[]; monthly_capacity: number | null; annual_capacity: number | null; capacity_unit: string; shift_count: number | null; maintenance_note: string | null; lines: Array<{ id: string; name: string; monthly_capacity: number | null; status: string }>; }
 
 export function ProducerFactoriesSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
   const canEdit = !!perms.factories?.e;
@@ -207,7 +211,7 @@ export function ProducerFactoriesSection({ apiBase, perms, flash, internal }: { 
               <div><div className="text-xs text-slate-500">Aylık Kapasite</div><div className="font-semibold">{f.monthly_capacity ?? '—'} {f.capacity_unit}</div></div>
               <div><div className="text-xs text-slate-500">Yıllık Kapasite</div><div className="font-semibold">{f.annual_capacity ?? '—'} {f.capacity_unit}</div></div>
               <div><div className="text-xs text-slate-500">Vardiya</div><div className="font-semibold">{f.shift_count ?? '—'}</div></div>
-              <div><div className="text-xs text-slate-500">Ürün Grupları</div><div className="font-semibold text-xs">{f.product_groups ? JSON.parse(f.product_groups).join(', ') : '—'}</div></div>
+              <div><div className="text-xs text-slate-500">Ürün Grupları</div><div className="font-semibold text-xs">{Array.isArray(f.productGroups) && f.productGroups.length ? f.productGroups.join(', ') : '—'}</div></div>
             </div>
             <div className="pt-2 border-t border-slate-100 space-y-2">
               <div className="text-xs font-bold uppercase text-slate-500">Üretim Hatları</div>

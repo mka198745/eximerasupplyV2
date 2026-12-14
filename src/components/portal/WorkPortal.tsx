@@ -359,7 +359,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
             <ProducerDocumentsSection apiBase={apiBase} perms={perms || {}} internal={!!isInternal} />
           )}
 
-          {(!isProducer) && activeNav === 'company' && (
+          {activeNav === 'dashboard' && (
             <div className="space-y-4">
               <h2 className="text-lg font-extrabold text-slate-900">Panel</h2>
               {isInternal ? (

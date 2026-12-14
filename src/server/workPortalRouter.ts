@@ -270,6 +270,9 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       return companyId;
     }
     if (session.role.endsWith('_owner') && session.companyId) return session.companyId;
+    // RBAC tutarlılığı: users.edit yetkisi olan iş rolleri (producer_admin) de yönetebilir
+    // (matris: owner+admin; hizmet rollerinde matris yok → P0 davranışı değişmez)
+    if (kind === 'uretici' && session.companyId && canAccessModule(session.role, 'users', 'edit')) return session.companyId;
     res.status(403).json({ error: 'Kullanıcı yönetimi yalnızca firma yöneticisi veya EXIMERA iç birimi içindir.' });
     return null;
   };
@@ -392,22 +395,32 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       if (statusReq && session.role !== 'admin') throw new Error('Onboarding durumu yalnız EXIMERA iç birimi tarafından değiştirilir.');
       const existing = await db.prepare('SELECT id FROM manufacturer_profiles WHERE company_id=?').get(companyId);
       const now = new Date().toISOString();
-      const fields = {
-        brand_name: str(b.brandName, 150), city: str(b.city, 80), address: str(b.address, 400), website: str(b.website, 200),
-        founded_year: N(b.foundedYear), trade_registry_no: str(b.tradeRegistryNo, 60), company_type: str(b.companyType, 60),
-        main_sector: str(b.mainSector, 80), sub_sectors: J(b.subSectors), export_countries: J(b.exportCountries),
-        export_experience: str(b.exportExperience, 600), employee_count: N(b.employeeCount), facility_count: N(b.facilityCount),
-        monthly_capacity_note: str(b.monthlyCapacityNote, 300), presentation: str(b.presentation, 4000),
-        status: statusReq, updated_by: session.username, updated_at: now,
-      };
-      if (existing) {
-        await db.prepare(`UPDATE manufacturer_profiles SET brand_name=?,city=?,address=?,website=?,founded_year=?,trade_registry_no=?,company_type=?,main_sector=?,sub_sectors=?,export_countries=?,export_experience=?,employee_count=?,facility_count=?,monthly_capacity_note=?,presentation=?,status=?,updated_by=?,updated_at=? WHERE company_id=?`)
-          .run(fields.brand_name, fields.city, fields.address, fields.website, fields.founded_year, fields.trade_registry_no, fields.company_type, fields.main_sector, fields.sub_sectors, fields.export_countries, fields.export_experience, fields.employee_count, fields.facility_count, fields.monthly_capacity_note, fields.presentation, fields.status, fields.updated_by, fields.updated_at, companyId);
-      } else {
+      if (!existing) {
+        // İlk kayıt: gönderilen alanlar + boşlar NULL, status varsayılan 'taslak' (yalnız admin status verebilir)
         await db.prepare(`INSERT INTO manufacturer_profiles(id,company_id,brand_name,city,address,website,founded_year,trade_registry_no,company_type,main_sector,sub_sectors,export_countries,export_experience,employee_count,facility_count,monthly_capacity_note,presentation,status,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(randomUUID(), companyId, fields.brand_name, fields.city, fields.address, fields.website, fields.founded_year, fields.trade_registry_no, fields.company_type, fields.main_sector, fields.sub_sectors, fields.export_countries, fields.export_experience, fields.employee_count, fields.facility_count, fields.monthly_capacity_note, fields.presentation, fields.status || 'taslak', fields.updated_by, now, now);
+          .run(randomUUID(), companyId, str(b.brandName, 150), str(b.city, 80), str(b.address, 400), str(b.website, 200), N(b.foundedYear), str(b.tradeRegistryNo, 60), str(b.companyType, 60), str(b.mainSector, 80), J(b.subSectors), J(b.exportCountries), str(b.exportExperience, 600), N(b.employeeCount), N(b.facilityCount), str(b.monthlyCapacityNote, 300), str(b.presentation, 4000), statusReq || 'taslak', session.username, now, now);
+        audit(kind, 'profile.updated', { by: session.username, companyId, status: statusReq || 'taslak', created: true }, companyId);
+        res.json({ ok: true, created: true });
+        return;
       }
-      audit(kind, 'profile.updated', { by: session.username, companyId, status: fields.status }, companyId);
+      // Güncelleme: DİNAMİK SET — yalnız body'de GÖNDERİLEN alanlar yazılır (kısmi güncelleme
+      // diğer alanları SIFIRLAMAZ; 'buggy' tam-güncelleme davranışı kaldırıldı). Gövdede
+      // '' (boş string) = alanı temizle; alan hiç yok = koru. status yalnız admin isteğinde.
+      const sets: string[] = [];
+      const vals: (string | number | null)[] = [];
+      const setS = (col: string, key: string, max: number) => { if (b[key] !== undefined) { sets.push(`${col}=?`); vals.push(str(b[key], max)); } };
+      const setN = (col: string, key: string) => { if (b[key] !== undefined) { sets.push(`${col}=?`); vals.push(N(b[key])); } };
+      const setJ = (col: string, key: string) => { if (b[key] !== undefined) { sets.push(`${col}=?`); vals.push(J(b[key])); } };
+      setS('brand_name', 'brandName', 150); setS('city', 'city', 80); setS('address', 'address', 400); setS('website', 'website', 200);
+      setN('founded_year', 'foundedYear'); setS('trade_registry_no', 'tradeRegistryNo', 60); setS('company_type', 'companyType', 60);
+      setS('main_sector', 'mainSector', 80); setJ('sub_sectors', 'subSectors'); setJ('export_countries', 'exportCountries');
+      setS('export_experience', 'exportExperience', 600); setN('employee_count', 'employeeCount'); setN('facility_count', 'facilityCount');
+      setS('monthly_capacity_note', 'monthlyCapacityNote', 300); setS('presentation', 'presentation', 4000);
+      if (statusReq) { sets.push('status=?'); vals.push(statusReq); }
+      sets.push('updated_by=?'); vals.push(session.username);
+      sets.push('updated_at=?'); vals.push(now);
+      await db.prepare(`UPDATE manufacturer_profiles SET ${sets.join(',')} WHERE company_id=?`).run(...vals, companyId);
+      audit(kind, 'profile.updated', { by: session.username, companyId, status: statusReq, fieldCount: sets.length - 3 }, companyId);
       res.json({ ok: true });
     } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Profil kaydedilemedi.' }); }
   });

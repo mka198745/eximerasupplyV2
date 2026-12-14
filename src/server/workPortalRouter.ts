@@ -371,7 +371,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
   // ── Firma profili (manufacturer_profiles) ──
   router.get('/profile', guard, requireModule('profile', 'view'), async (req, res) => {
     const session = user(res);
-    const companyId = session.companyId;
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
     if (!companyId) { res.status(400).json({ error: 'companyId gerekli (iç birim ?companyId= kullanabilir).' }); return; }
     const db = getWorkStore(kind).db;
     const row = await db.prepare('SELECT * FROM manufacturer_profiles WHERE company_id=?').get(companyId) as Record<string, unknown> | undefined;
@@ -381,7 +381,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
 
   router.patch('/profile', guard, requireModule('profile', 'edit'), async (req, res) => {
     const session = user(res);
-    const companyId = session.companyId || String(req.body?.companyId || '');
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
     if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
     const db = getWorkStore(kind).db;
     const b = req.body || {};
@@ -430,7 +430,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
 
   router.post('/factories', guard, requireModule('factories', 'edit'), async (req, res) => {
     const session = user(res);
-    const companyId = session.companyId || String(req.body?.companyId || '');
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
     if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
     try {
       const name = str(req.body?.name, 150, true)!;
@@ -452,7 +452,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
 
   router.patch('/factories/:id', guard, requireModule('factories', 'edit'), async (req, res) => {
     const session = user(res);
-    const companyId = session.companyId || String(req.body?.companyId || '');
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
     if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
     const db = getWorkStore(kind).db;
     const row = await db.prepare('SELECT id,monthly_capacity,annual_capacity FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string; monthly_capacity: number | null; annual_capacity: number | null } | undefined;
@@ -489,7 +489,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
 
   router.post('/factories/:id/lines', guard, requireModule('factories', 'edit'), async (req, res) => {
     const session = user(res);
-    const companyId = session.companyId || String(req.body?.companyId || '');
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
     if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
     const db = getWorkStore(kind).db;
     const factory = await db.prepare('SELECT id FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string } | undefined;

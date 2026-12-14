@@ -730,7 +730,7 @@ Tarayıcı: `/uretici/fabrika` → panele gir → **Profilim** doldur → **Fabr
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `f08b264991fa` |
+| **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `cc2ab99d4880` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
 | **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
 | **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |

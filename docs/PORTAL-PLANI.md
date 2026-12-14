@@ -1,0 +1,164 @@
+# EXIMERA — İş Portalları Planı v1 (Üretici + Hizmet Sağlayıcı + Satış Partneri)
+
+> Talep 28 planlaması. Şablon: alıcı portalı (canlı) — route `/portal`,
+> API `/api/portal/*`, DB `portal.sqlite`, passkey 2FA, admin görünümü
+> BuyerPortalView. Bu belge, aynı desenin 2 gruba / 10 sektöre genelleştirilmesini
+> tanımlar. Kullanıcı Üreticiler için Master Prompt'u verecek; P1 fazı onunla
+> doldurulur.
+
+---
+
+## 1. Portal envanteri (kullanıcı kararına göre)
+
+**Grup 1 — Üreticiler** (4 sektör):
+| # | Sektör | Profil kodu |
+|---|---|---|
+| 1 | Küçük işletmeler | `kucuk_isletme` |
+| 2 | Orta ölçekli işletmeler | `orta_olcek` |
+| 3 | Üretim kooperatifleri | `kooperatif` |
+| 4 | Fabrikalar | `fabrika` |
+
+**Grup 2 — Hizmet Sağlayıcılar** (6 sektör):
+| # | Sektör | Profil kodu |
+|---|---|---|
+| 5 | Forwarder acentesi | `forwarder` |
+| 6 | Sigorta acentesi | `sigorta` |
+| 7 | Gözetim firması | `gozetim` |
+| 8 | İç nakliye firmaları | `ic_nakliye` |
+| 9 | Gümrük müşavirlikleri | `gumruk` |
+| 10 | Antrepolar | `antrepo` |
+
+**Grup 3 — Satış partneri** (sonraki faz; tek tip, sektör yok).
+
+---
+
+## 2. Mimari kararlar (önceki kararlarla uyumlu)
+
+### K1 — Tek app, modüler portallar
+"5 ayrı app" reddedilmişti; aynı karar: TÜM portallar ANA app içinde modüler.
+Passenger kurulumu değişmez (ANA + ADMIN iki app).
+
+### K2 — Sektör = Profil, ayrı kod tabanı DEĞİL
+10 sektörün her biri "ayrı portal" olarak görünür (kendi route'u, giriş ekranı,
+dashboard'u, terminolojisi, modülleri) ama kod TEK bileşen seti + **sektör profili
+registry** (`SECTOR_PROFILES`) ile çalışır. Profil şunları tanımlar:
+- dashboard widget seti (KPI'lar + grafikler)
+- terminoloji sözlüğü (örn. üreticide "İş Emri", forwarder'da "Booking")
+- ek modüller/sekmeler (sektör tablosuna bağlı)
+- rol şablonu (sektörün yetki seti)
+- teklif/sipariş formu alan farkları (örn. kooperatifte üye payı, antreporada depolama süresi)
+
+Böylece 10 portallar tek bakım hattından yürür; yeni sektör = yeni profil config'i.
+
+### K3 — Route ağacı (ANA app, public)
+
+| Portal | Client route | API mount | DB dosyası |
+|---|---|---|---|
+| Alıcı (CANLI) | `/portal` | `/api/portal/*` (portalRouter) | `portal.sqlite` |
+| Üretici (grup) | `/uretici/:sektor?` | `/api/producer/*` | `uretici.sqlite` |
+| Hizmet (grup) | `/hizmet/:sektor?` | `/api/service/*` | `hizmet.sqlite` |
+| Satış partneri | `/satis` (P3) | `/api/partner/*` (P3) | `satis.sqlite` (P3) |
+
+- `:sektor?` opsiyonel; girilirse profil o sektörle açılır (örn. `/uretici/fabrika`),
+  girilmezse firma kaydındaki sektör kullanılır.
+- API mount sırası: sektör router'ları **portalRouter'dan ÖNCE** register edilir
+  (`/api/portal/uretici/...` çakışmasını önlemek için `/api/producer/*` ayrı isim alanı
+  kullanıldı — portalRouter'ın alan adı bütünlüğü korunur).
+- Her route noindex (alıcı portalı desenindeki robots meta + X-Robots-Tag).
+
+### K4 — DB: portal başına ayrı SQLite (kullanıcı kararı)
+- `database.ts` → portal store **registry**'ye genişletilir:
+  `getPortalStore('uretici')`, `getPortalStore('hizmet')` (env:
+  `SQLITE_URETICI_PATH`, `SQLITE_HIZMET_PATH`; default: ana DB klasörü).
+- Ana DB (`eximera.sqlite`): users, sessions, admin_sessions, passkey_credentials —
+  **ortak kimlik katmanı** (TÜM portallar aynı oturum/passkey altyapısını kullanır;
+  portal 2FA intercept'i otomatik yayılır).
+- `uretici.sqlite`: companies(+sector), quotation_requests/iş emirleri, üretim
+  durumları, kalite, belgeler, ödemeler, audit (P1'de master prompt şeması).
+- `hizmet.sqlite`: companies(+sector) + sektör tabloları (P2'de): bookings (forwarder),
+  policies (sigorta), inspection_reports (gözetim), transport_jobs (iç nakliye),
+  customs_declarations (gümrük), warehouse_stock/slots (antrepo).
+- Her DB kendi `schema_migrations`'ını tutar (portal.sqlite deseni).
+
+### K5 — Rol modeli: prefix + portal türü kilidi
+Tek `users.role` alanı kalır; roller portal türünü imalar:
+- Üretici: `producer_owner`, `producer_admin`, `producer_production`, `producer_quality`,
+  `producer_logistics`, `producer_finance`, `producer_viewer`
+- Hizmet: `service_owner`, `service_admin` + sektör rolleri: `sp_forwarder_ops`,
+  `sp_insurance_ops`, `sp_inspection_ops`, `sp_transport_ops`, `sp_customs_ops`,
+  `sp_warehouse_ops`, `service_viewer`
+- `requirePortalSession` genelleştirilir: session'dan rol → portal türü çözümü;
+  **üretici rolü alıcı portalına giremez** (ve tersi) — uç bazında portal türü
+  doğrulanır (kaynak ayrımı, alıcı portalındaki company_id izolasyonu deseni).
+- Admin (iç birim) TÜM portalları yönetir (admin_sessions köprüsü v19 deseni,
+  her portala uygulanır).
+
+### K6 — Admin paneli sekmeleri
+Admin left menu (Sidebar):
+- `buyer_portal` (canlı, BuyerPortalView)
+- `producer_portal` → ProducerPortalView: Özet / Üretici Firmalar (sektör filtreli) /
+  Kullanıcılar / İş Emirleri & Siparişler / Faaliyetler — BuyerPortalView deseni
+- `service_portal` → ServicePortalView: aynı desen + sektör filtresi (6 sektör)
+- `partner_portal` (P3)
+Admin görünümleri veriyı kendi portal router'ının uçlarından okur (tek veri kaynağı).
+
+### K7 — Passkey + oturum + güvenlik
+- Login: aynı `/api/storage/login` + passkey 2FA intercept (rol bağımsız — zaten
+  `hasUserPasskeys` genel). Passkey yönetim: paylaşımlı modal bileşeni (alıcı
+  portalındaki PortalPasskeyModal genellemesi).
+- Şirket izolasyonu her sorguda (companyId); audit her portal DB'sinde
+  (`records` koleksiyonu portal bazlı: `producer_audit`, `service_audit`).
+- Rate limit + WAF uçları ortak.
+
+---
+
+## 3. Faz planı
+
+| Faz | Kapsam | Boyut |
+|---|---|---|
+| **P0 — İskelet** | route ağacı (/uretici, /hizmet) + DB registry + rol setleri + sektör profili registry + login/oturum/passkey entegre + firma kaydı & kullanıcı yönetimi + boş dashboard + admin ProducerPortalView/ServicePortalView iskelet | Orta |
+| **P1 — Üretici portalı** | **Kullanıcının Master Prompt'u ile**: iş emri/teklif akışı, üretim takip, kalite, belgeler, ödemeler, (master'daki diğer bölümler); 4 sektör profili içerikle doldurulur | Master Prompt'a göre |
+| **P2 — Hizmet portalları** | 6 sektörün özel modülleri: forwarder (booking/sevkiyat), sigorta (poliçe/tazminat), gözetim (rapor/numune), iç nakliye (sefer/araç), gümrük (beyanname/rejim), antrepo (stok/raf/entrée-exit); hizmet master prompt'u ayrıca alınır | Büyük |
+| **P3 — Satış partneri** | portföy/lead paylaşımı, komisyon takibi | Orta (sonra) |
+
+**Önerilen sıra:** P0 → (master prompt) → P1 → P2. P0 ile 10 portalların kemikleri
+canlıya iner; master prompt işi bu kemiğe etini et işi olarak biner.
+
+---
+
+## 4. Master Prompt'tan beklenenler (üretici — kontrol listesi)
+
+Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer master'ın
+20 bölüm deseniyle aynı çerçeve):
+
+1. **İş modeli:** üretici ↔ EXIMERA ↔ alıcı zincirinde üreticinin rolü ne?
+   (a) EXIMERA iş emri açar, üretici uygular ve durum işler
+   (b) üretici kendi kapasitesini/menü sini ilan eder, EXIMERA ondan teklif ister
+   (c) ikisi karma (öneriye göre netleşecek)
+2. **Sektör farkları:** küçük işletme/orta ölçek/kooperatif/fabrika arasında hangi
+   alanlar değişir (kapasite, MOQ, üye yapısı, sertifikalar)?
+3. **Teklif/iş emri şeması:** kalem yapısı (tek ürün vs çok kalemli), teknik dosya
+   eki, numune akışı var mı?
+4. **Üretim takip granülaritesi:** aşamalar sabit mi (21 aşama gibi) sipariş başına
+   özelleştirilebilir mi? departman/sorumlu alanları?
+5. **Kalite:** parti/lot takip, gözetim entegrasyonu (hizmet portalındaki gözetim
+   firmasıyla bağlantı — grubuçi akış!), NC/düzeltici faaliyet?
+6. **Belgeler:** hangi belge kategorileri (imalatçı tarafı: analiz sertifikası,
+   fumigasyon, üretici faturası...)?
+7. **Ödeme:** alıcıdan mı EXIMERA'dan mı tahsil; vadeli/ödeme planı?
+8. **AI asistanlar:** hangi roller (üretim planlama, stok, sevkiyat...)?
+9. **Raporlama:** hangi raporlar hangi faza?
+10. **Dil/UX:** TR sabit mi, EN de mi?
+
+---
+
+## 5. Riskler / notlar
+
+- 10 sektörün hepsine "ayrı portal" hissi: profil registry ile P0'da çözülür;
+  içerik (terminoloji, widget) P1/P2'de doldurulur.
+- Grup içi akışlar (üretici → gözetim → forwarder → gümrük → antrepo) P2'de
+  iş emri referansıyla bağlanabilir — P1 şeması buna izin verecek şekilde kurulmalı
+  (order_ref alanları ortak).
+- Zip parça boyutu: her faz ayrı zip (v20+); canlıya alma aynı standart akış.
+- Satış partneri P3'e bırakıldı (kullanıcı önceki konuşmada 4 portal demişti;
+  iskelet P0'da route+DB yer ayırır).

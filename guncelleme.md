@@ -749,6 +749,12 @@ Alıcılar, Üreticiler, Hizmet Sağlayıcılar (ve yakında Satış Partnerleri
   DEĞİŞMEDİ — doğrudan linklerle giriş yapılabilir (geriye dönük uyum).
 - Şema değişikliği YOK — DB'ye dokunmaz, yalnız client + tek okuma ucu.
 
+> **Düzeltme (zip yeniden üretildi — güncel sha `b1df9fec7c0f…`):** canlıda PORTAL
+> butonu CMS'te kaylı `buyerPortalHref='/portal'` değeri yüzünden hâlâ alıcı
+> girişini gösteriyordu — buton artık kodda `/giris`'e SABİT (CMS değeri butonu
+> yönlendiremez; etiket/görünürlük hâlâ CMS'ten). Bu düzeltmeyi içeren zip ile
+> güncelleme yapın ve tarayıcıda sert yenileme (Ctrl+Shift+R) yapın.
+
 ### 14a) Canlıya alma
 
 Standart adımlar (BÖLÜM 0–6 + 8a admin klasörü; HER İKİ kurulum v22 zip'iyle) —
@@ -781,7 +787,7 @@ Tarayıcı: Ana sayfa → **PORTAL** butonu → `/giris` paneli → alıcı hesa
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `625c637c85e5` |
+| **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
 | **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |

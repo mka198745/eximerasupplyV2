@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 /**
  * EXIMERA — Prebuilt Deployment Paketi Üretici
  *
@@ -155,4 +156,29 @@ while (true) {
   if (n < PART_SIZE) break;
 }
 closeSync(srcFd);
-console.log(`  Parçalar: hosting/parts/eximera.part-00…${String(idx - 1).padStart(2, "0")} (${idx} parça × ≤80MB) — BIRLESTIRME.txt sha'ını ELLE güncelle!`);
+// BIRLESTIRME.txt otomatik: sha artık bayat kalamaz (v22 dersi: elle güncelleme unutuldu)
+const zipSha = createHash("sha256").update(readFileSync(path.join(root, zipName))).digest("hex");
+const partList = Array.from({ length: idx }, (_, i) => `eximera.part-${String(i).padStart(2, "0")}`).join(" ");
+const birlestirme = `Bu klasördeki parçalar PREBUILT ZIP'in 80MB bölünmüş halidir
+(GitHub 100MB blob limiti). Zip kökü = uygulama kökü.
+
+Birleştirme (${idx} parça):
+  cat ${partList} > eximerasupply-prebuilt.zip
+
+Bütünlük doğrulama (sha256):
+  ${zipSha}
+
+Ardından: unzip -q eximerasupply-prebuilt.zip -x "data/*"  (canlı veriyi korur)
+Kurulum: docs/DEPLOY-GUZELHOSTIN.md + guncelleme.md (en güncel BÖLÜM)
+
+ÖNEMLİ — host'ta ASLA yapma:
+  * "Run NPM Install" TIKLAMA (node_modules zip içinde hazır)
+  * npm install / npm run build ÇALIŞTIRMA
+  * Startup file: scripts/start-standalone.mjs (ANA) / scripts/start-admin.mjs (ADMIN)
+
+⚠️ data/ klasörünü ASLA açmayın — canlı veritabanının üzerine yazar!
+  (Her güncellemede ÖNCE yedek: mkdir -p ~/yedek-$(date +%F) && cp data/*.sqlite ~/yedek-$(date +%F)/)
+`;
+writeFileSync(path.join(partsDir, "BIRLESTIRME.txt"), birlestirme);
+console.log(`  Parçalar: hosting/parts/eximera.part-00…${String(idx - 1).padStart(2, "0")} (${idx} parça × ≤80MB)`);
+console.log(`  BIRLESTIRME.txt otomatik yazıldı (sha: ${zipSha.slice(0, 12)}…)`);

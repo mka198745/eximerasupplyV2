@@ -726,10 +726,62 @@ Tarayıcı: `/uretici/fabrika` → panele gir → **Profilim** doldur → **Fabr
 
 ---
 
+## 14) v22 — Birleşik portal girişi: "Portal" butonu tek giriş noktası (Talep 28 revize)
+
+Alıcılar, Üreticiler, Hizmet Sağlayıcılar (ve yakında Satış Partnerleri) header'daki
+**Portal** butonuna tıklayarak TEK panelden giriş yapar; hesabın rolü sunucuda
+çözümlenir ve kullanıcı otomatik olarak kendi portalına yönlendirilir:
+
+| Hesap türü | Rol öneki | Yönlendirme |
+|---|---|---|
+| Alıcı Firma | company_* | `/portal` |
+| Üretici | producer_* | `/uretici/<sektör>` (firmasının sektörü) |
+| Hizmet Sağlayıcı | service_* / sp_* | `/hizmet/<sektör>` |
+| Satış Partneri | (portal açılınca resolver'a satır eklenir) | — |
+| EXIMERA İç Birim | admin | `/wxm` (ana app'te admin subdomain'ine düşer) |
+
+- **Yeni uç:** `GET /api/storage/portal-resolve` (oturumlu) — rol + sektör
+  sunucudan okunur (istemciden ALINMAZ).
+- **Yeni sayfa:** `/giris` — tek kullanıcı adı + parola paneli; passkey kayıtlı
+  hesaplarda 2FA challenge akışı aynen çalışır. noindex.
+- **Header:** "PORTAL" butonu `/giris`'e bağlandı (desktop + mobil).
+- Ayrı sektör giriş sayfaları (`/uretici/fabrika` vb.) ve `/portal` girişi
+  DEĞİŞMEDİ — doğrudan linklerle giriş yapılabilir (geriye dönük uyum).
+- Şema değişikliği YOK — DB'ye dokunmaz, yalnız client + tek okuma ucu.
+
+### 14a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a admin klasörü; HER İKİ kurulum v22 zip'iyle) —
+ek adım yok. Yedek adımı BÖLÜM 13a'daki gibi (canlı dolu — ZORUNLU):
+
+```bash
+mkdir -p ~/yedek-v22-$(date +%F) && cp data/*.sqlite ~/yedek-v22-$(date +%F)/
+```
+
+### 14b) Doğrulama
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/giris        # → 200
+curl -sI https://eximerasupply.com/giris | grep -i x-robots                     # → noindex
+```
+
+Tarayıcı: Ana sayfa → **PORTAL** butonu → `/giris` paneli → alıcı hesabıyla giriş
+→ `/portal` paneline düşersin; üretici owner hesabıyla giriş → doğrudan
+`/uretici/<sektör>` paneli. Header butonu artık dört hesap türünü de karşılar.
+
+### 14c) Bir sonraki faz
+
+**P1.2 (zip v23):** onboarding sihirbazı (10 adım) + belge DOSYA yükleme
+(multer, data/uploads) + sertifika süre uyarıları (60/30 gün olayları) +
+25 kriterli fabrika denetim formu.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
+| **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `625c637c85e5` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
 | **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |

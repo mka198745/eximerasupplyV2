@@ -20,7 +20,7 @@ import { createHash } from "node:crypto";
  */
 
 import { execSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, rmSync, readdirSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 const root = process.cwd();

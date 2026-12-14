@@ -151,6 +151,17 @@ canlıya iner; master prompt işi bu kemiğe etini et işi olarak biner.
 > P1.2: onboarding 10 adım + belge dosya yükleme + sertifika uyarı olayları +
 > 25 kriter fabrika denetimi.
 
+> **P1.2 DURUMU: TAMAMLANDI** (v23). Şema v3 (iletişim alanları + factory_audits
+> + factory_audit_items; v2→v3 otomatik göç), belge dosya yükleme (multer 10MB,
+> tür beyaz listesi + magic-bytes doğrulama; data/uploads/producer/), belge
+> versiyonlama + indirme + silme, certificate_expiry_events (uyari_60/kritik_30
+> due tarihleri), admin belge doğrulama (Onayla/Reddet — yalnız admin,
+> verified_by/at), 25 kriter denetim (5 kategori; uygun 1 / kısmen 0.5 /
+> uygunsuz 0 / NA puan dışı; sunucu hesaplı skor; transaction), RBAC 'audits'
+> modülü, onboarding 10 adım (sunucu hesaplı durum kartı). Test edildi:
+> yükleme/indirme/sahte dosya reddi/events/skor/RBAC 403/10-10 akışı/hizmet
+> kilitleri. P1.3: ürün kartı + versiyonlama + kapasite yönetimi.
+
 ---
 
 ## 4. Master Prompt'tan beklenenler (üretici — kontrol listesi)

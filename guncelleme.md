@@ -783,10 +783,66 @@ Tarayıcı: Ana sayfa → **PORTAL** butonu → `/giris` paneli → alıcı hesa
 
 ---
 
+## 15) v23 — Üretici portalı P1.2: belge yükleme + sertifika uyarıları + 25 kriter denetim + onboarding (Talep 28, Master FAZ 2)
+
+- **Şema v3** (uretici.sqlite — ilk boot'ta v2→v3 OTOMATİK göç): profil'e
+  iletişim alanları (yetkili kişi/e-posta/telefon) + `factory_audits` +
+  `factory_audit_items` (25 kriter kayıtları).
+- **Belge dosya yükleme:** üretici paneli → Belgelerim → "Belge Yükle"
+  (pdf/png/jpg/webp/zip/txt/csv/doc/docx/xls/xlsx, maks 10MB; içerik-tür
+  doğrulaması; data/uploads/producer/ altında saklanır). Versiyonlama
+  (POST /documents/:id/versions), indirme, silme (dosyalar diskten de gider).
+  Geçerlilik son günü girilen belgeler **60 gün uyarı / 30 gün kritik**
+  takibine girer (certificate_expiry_events).
+- **Belge doğrulama akışı:** yükleme = "DOĞRULAMA BEKLER" → EXIMERA iç birimi
+  admin panelinde (Üretici Portalı → firmalar → Detay) **Onayla/Reddet**
+  (onaylayan kişi + tarih kayda geçer — yalnız admin).
+- **25 kriter fabrika denetimi:** üretici paneli → Denetimler → 5 kategori
+  (Yasal/İdari, Kalite Yönetimi, Üretim Altyapısı, İş Güvenliği/Çevre,
+  İhracat Hazırlığı) — Uygun 1 / Kısmen 0,5 / Uygun Değil 0 / N/A puan dışı;
+  skor sunucuda hesaplanır (25 kriter tamamı zorunlu).
+- **Onboarding 10 adım:** Profilim bölümünde ilerleme kartı (Firma Kimliği →
+  İletişim → Üretim Profili → Kapasite → Hatlar → Yasal Belgeler →
+  Sertifikalar → Sunum → Denetim → EXIMERA Onayı). Durumlar sunucuda hesaplanır.
+- **RBAC:** 'audits' modülü eklendi (owner/admin/üretim/kalite denetim
+  yapabilir; finans izleyemez → 403).
+
+### 15a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v23 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v23-$(date +%F) && cp data/*.sqlite ~/yedek-v23-$(date +%F)/
+```
+
+İlk boot'ta uretici.sqlite **v2→v3 göçü otomatik** (mevcut veriler korunur);
+`data/uploads/producer/` dizini ilk belge yüklemesinde oluşur.
+
+### 15b) Doğrulama
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://eximerasupply.com/uretici   # → 200
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()))"
+# → şema: {"v":3}
+```
+
+Tarayıcı: `/uretici/fabrika` → owner girişi → **Profilim** (onboarding kartı
++ iletişim alanları) → **Belgelerim** (dosya yükle; geçerlilik tarihi ver) →
+**Denetimler** (25 kriteri doldur → skor) → admin paneli → Detay → belge
+Onayla → profil durumu "Onaylandı" → onboarding kartı **10/10**.
+
+### 15c) Bir sonraki faz
+
+**P1.3 (zip v24):** ürün kartı + versiyonlama + kapasite yönetimi
+(Master FAZ 3).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
+| **v23 (güncel)** | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `7d829af9addc` |
 | **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |

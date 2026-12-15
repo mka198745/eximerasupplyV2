@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -1211,7 +1211,7 @@ interface OrderRow {
   accepted_by: string | null; accepted_at: string | null; producer_note: string | null;
   decided_by: string | null; decided_at: string | null; decision_note: string | null;
   internal_note?: string | null; company_name?: string | null;
-  stages_done?: number; next_stage?: number | null; tech_status?: string | null; isDelayed?: boolean;
+  stages_done?: number; next_stage?: number | null; tech_status?: string | null; isDelayed?: boolean; dispatch_status?: string | null; open_ncr_count?: number | null;
   created_at: string; updated_at: string | null;
 }
 interface StageRow { stage_no: number; name: string; status: string; planned_date: string | null; started_at: string | null; completed_at: string | null; note: string | null; updated_by: string | null }
@@ -1551,6 +1551,308 @@ export function ProducerOrdersSection({ apiBase, perms, flash, internal }: { api
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Kalite & Paketleme (P1.6): QC kayıtları + NCR/CAPA + etiket PDF + çıkış onayı ── */
+interface QcRow { id: string; kind: string; stage_no: number | null; checked_by: string; check_date: string; sample_size: number | null; defect_count: number | null; result: string; items: { label: string; result: string; note: string }[]; note: string | null; created_at: string }
+interface NcrRow { id: string; ncr_no: string; po_id: string | null; po_no?: string | null; title: string; description: string | null; severity: string; source: string; status: string; root_cause: string | null; corrective_action: string | null; responsible_person: string | null; due_date: string | null; closed_by: string | null; closed_at: string | null; closure_note: string | null; created_by: string; created_at: string; company_name?: string | null }
+interface PackagingRow { id: string; box_count: number; items_per_box: number | null; net_weight_kg: number | null; gross_weight_kg: number | null; dims: string | null; packing_note: string | null; packed_by: string | null; packed_at: string | null; updated_at: string | null }
+interface DispatchRow { id: string; status: string; blockers: string | null; approved_by: string | null; approved_at: string | null; note: string | null }
+interface OrderDetailFull { order: OrderRow; stages: StageRow[]; qcRecords: QcRow[]; ncrs: NcrRow[]; packaging: PackagingRow | null; dispatch: DispatchRow | null }
+const QC_KIND_LABEL: Record<string, string> = { malzeme_giris: 'Malzeme Giriş', inline: 'Ara (Inline)', final: 'Final Kalite', numune: 'Numune', diger: 'Diğer' };
+const QC_RESULT_TONE: Record<string, string> = { uygun: 'bg-emerald-50 text-emerald-700 border-emerald-200', kismen: 'bg-amber-50 text-amber-700 border-amber-200', uygunsuz: 'bg-red-50 text-red-700 border-red-200' };
+const NCR_SEV_TONE: Record<string, string> = { kritik: 'bg-red-100 text-red-800 border-red-300', major: 'bg-orange-50 text-orange-700 border-orange-200', minor: 'bg-amber-50 text-amber-700 border-amber-200' };
+const NCR_STATUS_LABEL: Record<string, string> = { acik: 'Açık', kok_neden: 'Kök Neden Analizi', capa_planlandi: 'Düzeltici Faaliyet Planlandı', capa_uygulaniyor: 'Düzeltici Faaliyet Uygulanıyor', kapandi: 'KAPANDI ✓', iptal: 'İptal' };
+const emptyQcForm = { kind: 'inline', stageNo: '', checkDate: '', sampleSize: '', defectCount: '0', result: 'uygun', note: '' };
+const emptyNcrForm = { title: '', description: '', severity: 'major', source: 'kalite_kontrol', responsiblePerson: '', dueDate: '', qcRecordId: '' };
+const emptyPackForm = { boxCount: '', itemsPerBox: '', netWeightKg: '', grossWeightKg: '', dims: '', packingNote: '' };
+
+export function ProducerQualitySection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const canEdit = internal || !!perms.quality?.e;
+  const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  const [detail, setDetail] = useState<OrderDetailFull | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [qcFormFor, setQcFormFor] = useState<string | null>(null);
+  const [qcForm, setQcForm] = useState({ ...emptyQcForm });
+  const [ncrFormFor, setNcrFormFor] = useState<string | null>(null);
+  const [ncrForm, setNcrForm] = useState({ ...emptyNcrForm });
+  const [capaFor, setCapaFor] = useState<NcrRow | null>(null);
+  const [capaForm, setCapaForm] = useState({ rootCause: '', correctiveAction: '', responsiblePerson: '', dueDate: '' });
+  const [packForm, setPackForm] = useState({ ...emptyPackForm });
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+  const inpCls = 'w-full px-3 py-2 rounded-lg border border-slate-300 text-sm';
+
+  const load = useCallback(async () => {
+    try { const o = await apiRequest(`${apiBase}/orders${qs}`); setOrders(o.orders); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Siparişler alınamadı.'); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+
+  const openDetail = async (o: OrderRow) => {
+    try { const r = await apiRequest(`${apiBase}/orders/${o.id}${qs}`); setDetail(r); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
+  };
+  const reloadDetail = async (poId: string) => { const r = await apiRequest(`${apiBase}/orders/${poId}${qs}`); setDetail(r); };
+  const saveQc = async () => {
+    if (!detail) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${detail.order.id}/qc${qs}`, { method: 'POST', body: JSON.stringify({ ...qcForm }) });
+      flash('Kalite kontrol kaydı eklendi.');
+      setQcFormFor(null); setQcForm({ ...emptyQcForm });
+      await reloadDetail(detail.order.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const openNcrForm = (qcRecordId = '') => { setNcrForm({ ...emptyNcrForm, qcRecordId }); setNcrFormFor(detail?.order.id || null); };
+  const saveNcr = async () => {
+    if (!ncrFormFor || !ncrForm.title.trim()) { setError('NCR başlığı zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/orders/${ncrFormFor}/ncr${qs}`, { method: 'POST', body: JSON.stringify(ncrForm) });
+      flash(`NCR açıldı (${r.ncrNo}).`);
+      setNcrFormFor(null);
+      await reloadDetail(ncrFormFor);
+    } catch (e) { setError(e instanceof Error ? e.message : 'NCR açılamadı.'); }
+    finally { setBusy(false); }
+  };
+  const saveCapa = async () => {
+    if (!capaFor) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/ncrs/${capaFor.id}${qs}`, { method: 'PATCH', body: JSON.stringify(capaForm) });
+      flash('Kök neden / düzeltici faaliyet kaydedildi.');
+      setCapaFor(null);
+      if (detail) await reloadDetail(detail.order.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const closeNcr = async (n0: NcrRow, status: 'kapandi' | 'iptal') => {
+    const note = window.prompt(status === 'kapandi' ? 'Kapatma notu (üretici görür):' : 'İptal gerekçesi:') || '';
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/ncrs/${n0.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status, closureNote: note }) });
+      flash(status === 'kapandi' ? 'NCR kapatıldı.' : 'NCR iptal edildi.');
+      if (detail) await reloadDetail(detail.order.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'İşlem başarısız.'); }
+    finally { setBusy(false); }
+  };
+  const savePack = async () => {
+    if (!detail) return;
+    if (!String(detail.order.id)) return;
+    const boxCount = Number(packForm.boxCount);
+    if (!Number.isInteger(boxCount) || boxCount < 1) { setError('Koli sayısı geçerli bir sayı olmalı.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${detail.order.id}/packaging${qs}`, { method: 'POST', body: JSON.stringify(packForm) });
+      flash('Paketleme kaydı kaydedildi.');
+      await reloadDetail(detail.order.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Paketleme kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const dispatchApprove = async () => {
+    if (!detail) return;
+    if (!window.confirm('Fabrika çıkış onayı verilsin mi? (kalite kapısı kontrolü yapılır)')) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${detail.order.id}/dispatch-approval${qs}`, { method: 'POST', body: JSON.stringify({}) });
+      flash('Fabrika çıkış onayı VERİLDİ — sevk edilebilir.');
+      await reloadDetail(detail.order.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Onay verilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const packInit = (p0: PackagingRow | null) => p0 ? { boxCount: String(p0.box_count), itemsPerBox: p0.items_per_box === null ? '' : String(p0.items_per_box), netWeightKg: p0.net_weight_kg === null ? '' : String(p0.net_weight_kg), grossWeightKg: p0.gross_weight_kg === null ? '' : String(p0.gross_weight_kg), dims: p0.dims || '', packingNote: p0.packing_note || '' } : { ...emptyPackForm };
+  const ncrInit = (n0: NcrRow) => ({ rootCause: n0.root_cause || '', correctiveAction: n0.corrective_action || '', responsiblePerson: n0.responsible_person || '', dueDate: n0.due_date || '' });
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><QualityIcon size={18} className="text-blue-600" /> Kalite & Paketleme</h2>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Sipariş bazında kalite kontrol kayıtları, uygunsuzluk (NCR) yönetimi, paketleme + EXIMERA etiketi ve fabrika çıkış onayı. Açık NCR / uygun final QC / paketleme olmadan çıkış verilmez.'
+        : 'Siparişinizin kalite kontrol kayıtları, uygunsuzluk (NCR) süreçleri ve paketleme kaydı. Etiket PDF üretimi ve çıkış onayı EXIMERA ile birlikte yürür.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      <div className="space-y-3">
+        {orders === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {orders !== null && orders.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400 text-sm">Sipariş kaydı yok.</div>}
+        {(orders || []).map(o => (
+          <div key={o.id} className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 flex items-center gap-2"><ClipboardList size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{o.po_no}</span> {o.title}</div>
+              <div className="text-xs text-slate-500 mt-0.5">{o.status === 'tamamlandi' ? 'Tamamlandı' : PO_STATUS_LABEL[o.status]}{o.stages_done !== undefined ? ` · aşama ${o.stages_done}/12` : ''}{internal ? ` · ${o.company_name || ''}` : ''}</div>
+              {Number(o.open_ncr_count) > 0 && <div className="text-xs text-red-600 mt-0.5">⚠ {o.open_ncr_count} açık NCR</div>}
+            </div>
+            <div className="flex items-center gap-2">
+              {o.dispatch_status === 'onaylandi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">ÇIKIŞ ONAYLI ✓</span>}
+              {o.dispatch_status === 'beklemede' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200">ÇIKIŞ BEKLEMEDE</span>}
+              <button onClick={() => openDetail(o)} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Kalite Dosyası</button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setDetail(null)}>
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] overflow-y-auto p-6 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">{detail.order.po_no} — Kalite Dosyası</h3>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-700">Kalite Kontrol Kayıtları ({detail.qcRecords.length})</span>
+                {canEdit && !['reddedildi', 'iptal', 'tamamlandi'].includes(detail.order.status) && <button onClick={() => { setQcForm({ ...emptyQcForm }); setQcFormFor(detail.order.id); }} className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"><span className="inline-flex items-center gap-1"><Plus size={12} /> QC Kaydı</span></button>}
+              </div>
+              {detail.qcRecords.length === 0 && <div className="text-sm text-slate-400">Kalite kontrol kaydı yok.</div>}
+              {detail.qcRecords.map(q => (
+                <div key={q.id} className="flex flex-wrap items-center gap-2 text-sm border-b border-slate-100 pb-2">
+                  <span className="text-xs font-bold text-slate-700">{QC_KIND_LABEL[q.kind] || q.kind}{q.stage_no ? ` (aşama ${q.stage_no})` : ''}</span>
+                  <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${QC_RESULT_TONE[q.result] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{q.result.toUpperCase()}</span>
+                  <span className="text-xs text-slate-500">{fmtDay(q.check_date)} · {q.checked_by}{q.defect_count ? ` · kusur: ${q.defect_count}` : ''}</span>
+                  {q.note && <span className="text-xs text-slate-500">{q.note}</span>}
+                  {q.result === 'uygunsuz' && canEdit && !['reddedildi', 'iptal', 'tamamlandi'].includes(detail.order.status) && <button onClick={() => openNcrForm(q.id)} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50">NCR Aç</button>}
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-700">Uygunsuzluk Bildirimleri — NCR ({detail.ncrs.length})</span>
+                {canEdit && !['reddedildi', 'iptal', 'tamamlandi'].includes(detail.order.status) && <button onClick={() => openNcrForm()} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50"><span className="inline-flex items-center gap-1"><AlertTriangle size={12} /> NCR Aç</span></button>}
+              </div>
+              {detail.ncrs.length === 0 && <div className="text-sm text-slate-400">NCR kaydı yok.</div>}
+              {detail.ncrs.map(n0 => (
+                <div key={n0.id} className="rounded-lg bg-slate-50 p-3 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-xs font-bold text-slate-700">{n0.ncr_no}</span>
+                    <span className="text-sm font-bold text-slate-800">{n0.title}</span>
+                    <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${NCR_SEV_TONE[n0.severity] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{n0.severity.toUpperCase()}</span>
+                    <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${n0.status === 'kapandi' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{NCR_STATUS_LABEL[n0.status] || n0.status}</span>
+                  </div>
+                  {n0.description && <div className="text-xs text-slate-600">{n0.description}</div>}
+                  <div className="text-xs text-slate-500">Açan: {n0.created_by} · {fmtDay(n0.created_at)}{n0.due_date ? ` · hedef: ${fmtDay(n0.due_date)}` : ''}{n0.responsible_person ? ` · sorumlu: ${n0.responsible_person}` : ''}</div>
+                  {n0.root_cause && <div className="text-xs text-slate-600"><b>Kök neden:</b> {n0.root_cause}</div>}
+                  {n0.corrective_action && <div className="text-xs text-slate-600"><b>Düzeltici faaliyet:</b> {n0.corrective_action}</div>}
+                  {n0.closure_note && <div className="text-xs text-emerald-700"><b>EXIMERA kapatma notu:</b> {n0.closure_note}{n0.closed_by ? ` · ${n0.closed_by}` : ''}</div>}
+                  {canEdit && !['kapandi', 'iptal'].includes(n0.status) && (
+                    <div className="flex gap-2 pt-1">
+                      <button onClick={() => { setCapaForm(ncrInit(n0)); setCapaFor(n0); }} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">Kök Neden / CAPA</button>
+                      {internal && <button disabled={busy} onClick={() => closeNcr(n0, 'kapandi')} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">Kapat</button>}
+                      {internal && <button disabled={busy} onClick={() => closeNcr(n0, 'iptal')} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-50">İptal</button>}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-700">Paketleme {detail.packaging ? '(kayıtlı ✓)' : '(kayıt yok)'}</span>
+                {canEdit && !['reddedildi', 'iptal', 'tamamlandi'].includes(detail.order.status) && <button onClick={() => setPackForm(packInit(detail.packaging))} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">{detail.packaging ? 'Güncelle' : 'Paketleme Gir'}</button>}
+              </div>
+              {detail.packaging && (
+                <div className="text-xs text-slate-600 grid grid-cols-2 gap-x-4">
+                  <span>Koli: <b>{detail.packaging.box_count}</b>{detail.packaging.items_per_box ? ` · ${detail.packaging.items_per_box} adet/koli` : ''}</span>
+                  <span>Ağırlık: {detail.packaging.net_weight_kg ?? '—'} / {detail.packaging.gross_weight_kg ?? '—'} kg</span>
+                  <span>Ölçüler: {detail.packaging.dims || '—'}</span>
+                  <span>Paketleyen: {detail.packaging.packed_by} · {fmtDay(detail.packaging.packed_at)}</span>
+                  {detail.packaging.packing_note && <span className="col-span-2">Not: {detail.packaging.packing_note}</span>}
+                </div>
+              )}
+              {detail.packaging && <a href={`${apiBase}/orders/${detail.order.id}/label${qs}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1F3A] text-white text-xs font-bold hover:opacity-90"><Download size={13} /> EXIMERA Etiketi İndir (PDF — {detail.packaging.box_count} koli)</a>}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-slate-700">Fabrika Çıkış Onayı (EXIMERA kalite kapısı)</span>
+                {detail.dispatch && <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${detail.dispatch.status === 'onaylandi' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>{detail.dispatch.status === 'onaylandi' ? 'ONAYLI ✓' : 'BEKLEMEDE'}</span>}
+              </div>
+              {detail.dispatch?.blockers && <div className="text-xs text-red-600">Engeller: {detail.dispatch.blockers}</div>}
+              {detail.dispatch?.approved_by && <div className="text-xs text-slate-500">Onaylayan: {detail.dispatch.approved_by} · {fmtDay(detail.dispatch.approved_at)}{detail.dispatch.note ? ` · ${detail.dispatch.note}` : ''}</div>}
+              {!detail.dispatch && <div className="text-xs text-slate-500">Çıkış onayı talebi henüz oluşturulmadı. Onay kontrolü: paketleme kaydı + uygun final QC + açık NCR yok.</div>}
+              {internal && detail.dispatch?.status !== 'onaylandi' && !['gonderildi', 'reddedildi', 'iptal'].includes(detail.order.status) && <button disabled={busy} onClick={dispatchApprove} className="px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50">Çıkış Onayı Ver (kontrolleri çalıştır)</button>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {qcFormFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setQcFormFor(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Kalite Kontrol Kaydı</h3>
+              <button onClick={() => setQcFormFor(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kontrol Türü *</span>
+                <select value={qcForm.kind} onChange={e => setQcForm({ ...qcForm, kind: e.target.value })} className={inpCls}>{Object.entries(QC_KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Bağlı Aşama</span>
+                <select value={qcForm.stageNo} onChange={e => setQcForm({ ...qcForm, stageNo: e.target.value })} className={inpCls}><option value="">—</option>{WIP_STAGES.map(st => <option key={st.no} value={st.no}>{st.no}. {st.name}</option>)}</select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kontrol Tarihi *</span><input type="date" value={qcForm.checkDate} onChange={e => setQcForm({ ...qcForm, checkDate: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Sonuç *</span>
+                <select value={qcForm.result} onChange={e => setQcForm({ ...qcForm, result: e.target.value })} className={inpCls}><option value="uygun">Uygun</option><option value="kismen">Kısmen</option><option value="uygunsuz">Uygunsuz</option></select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Örneklem</span><input type="number" min={0} value={qcForm.sampleSize} onChange={e => setQcForm({ ...qcForm, sampleSize: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kusur Sayısı</span><input type="number" min={0} value={qcForm.defectCount} onChange={e => setQcForm({ ...qcForm, defectCount: e.target.value })} className={inpCls} /></label>
+            </div>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Not</span><textarea value={qcForm.note} onChange={e => setQcForm({ ...qcForm, note: e.target.value })} rows={2} className={inpCls} /></label>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setQcFormFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+              <button onClick={saveQc} disabled={busy || !qcForm.checkDate} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Kaydet</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ncrFormFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setNcrFormFor(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Uygunsuzluk Bildirimi (NCR)</h3>
+              <button onClick={() => setNcrFormFor(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Başlık *</span><input value={ncrForm.title} onChange={e => setNcrForm({ ...ncrForm, title: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Açıklama</span><textarea value={ncrForm.description} onChange={e => setNcrForm({ ...ncrForm, description: e.target.value })} rows={3} className={inpCls} /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Ciddiyet *</span>
+                <select value={ncrForm.severity} onChange={e => setNcrForm({ ...ncrForm, severity: e.target.value })} className={inpCls}><option value="kritik">Kritik</option><option value="major">Major</option><option value="minor">Minor</option></select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kaynak</span>
+                <select value={ncrForm.source} onChange={e => setNcrForm({ ...ncrForm, source: e.target.value })} className={inpCls}><option value="kalite_kontrol">Kalite Kontrol</option><option value="musteri_sikayeti">Müşteri Şikayeti</option><option value="iade">İade</option><option value="diger">Diğer</option></select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Sorumlu</span><input value={ncrForm.responsiblePerson} onChange={e => setNcrForm({ ...ncrForm, responsiblePerson: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Hedef Tarih</span><input type="date" value={ncrForm.dueDate} onChange={e => setNcrForm({ ...ncrForm, dueDate: e.target.value })} className={inpCls} /></label>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setNcrFormFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+              <button onClick={saveNcr} disabled={busy || !ncrForm.title.trim()} className="px-4 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-white text-sm font-bold disabled:opacity-50">NCR Aç</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {capaFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setCapaFor(null)}>
+          <div className="bg-white rounded-2xl max-w-lg w-full max-h-[85vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Kök Neden / Düzeltici Faaliyet — {capaFor.ncr_no}</h3>
+              <button onClick={() => setCapaFor(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kök Neden Analizi</span><textarea value={capaForm.rootCause} onChange={e => setCapaForm({ ...capaForm, rootCause: e.target.value })} rows={3} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Düzeltici Faaliyet (CAPA)</span><textarea value={capaForm.correctiveAction} onChange={e => setCapaForm({ ...capaForm, correctiveAction: e.target.value })} rows={3} className={inpCls} /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Sorumlu</span><input value={capaForm.responsiblePerson} onChange={e => setCapaForm({ ...capaForm, responsiblePerson: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Hedef Tarih</span><input type="date" value={capaForm.dueDate} onChange={e => setCapaForm({ ...capaForm, dueDate: e.target.value })} className={inpCls} /></label>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setCapaFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+              <button onClick={saveCapa} disabled={busy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Kaydet</button>
+            </div>
           </div>
         </div>
       )}

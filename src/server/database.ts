@@ -349,6 +349,46 @@ export class SQLiteStore {
       // po_stages.created_at — v6 ilk şemasında eksik kalmıştı (mevcut DB için ALTER)
       const poStageCols = this.db.prepare('PRAGMA table_info(po_stages)').all() as { name: string }[];
       if (!poStageCols.some(c => c.name === 'created_at')) this.db.exec("ALTER TABLE po_stages ADD COLUMN created_at TEXT;");
+      // v7 — Manufacturer Portal FAZ 6 (P1.6): kalite kayıtları + NCR + düzeltici
+      // faaliyet + paketleme + fabrika çıkış onayı (Master kuralı: açık NCR / uygun
+      // final QC / paketleme kaydı olmadan çıkış verilmez).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS qc_records(
+          id TEXT PRIMARY KEY, po_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL, kind TEXT NOT NULL, stage_no INTEGER,
+          checked_by TEXT NOT NULL, check_date TEXT NOT NULL,
+          sample_size INTEGER, defect_count INTEGER DEFAULT 0,
+          result TEXT NOT NULL, items TEXT, note TEXT,
+          created_at TEXT NOT NULL, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_qc_po ON qc_records(po_id);
+        CREATE TABLE IF NOT EXISTS ncrs(
+          id TEXT PRIMARY KEY, ncr_no TEXT UNIQUE,
+          po_id TEXT, qc_record_id TEXT, company_id TEXT NOT NULL,
+          title TEXT NOT NULL, description TEXT,
+          severity TEXT NOT NULL DEFAULT 'major', source TEXT NOT NULL DEFAULT 'kalite_kontrol',
+          status TEXT NOT NULL DEFAULT 'acik',
+          root_cause TEXT, corrective_action TEXT, responsible_person TEXT, due_date TEXT,
+          closed_by TEXT, closed_at TEXT, closure_note TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ncrs_company ON ncrs(company_id);
+        CREATE INDEX IF NOT EXISTS idx_ncrs_po ON ncrs(po_id);
+        CREATE TABLE IF NOT EXISTS packaging_records(
+          id TEXT PRIMARY KEY, po_id TEXT NOT NULL UNIQUE REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL, box_count INTEGER NOT NULL, items_per_box INTEGER,
+          net_weight_kg REAL, gross_weight_kg REAL,
+          dims TEXT, packing_note TEXT, packed_by TEXT, packed_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS dispatch_approvals(
+          id TEXT PRIMARY KEY, po_id TEXT NOT NULL UNIQUE REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'beklemede',
+          blockers TEXT, approved_by TEXT, approved_at TEXT, note TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        INSERT OR IGNORE INTO schema_migrations VALUES(7,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

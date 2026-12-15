@@ -550,6 +550,88 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS qc_records (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        kind VARCHAR(30) NOT NULL,
+        stage_no INT NULL,
+        checked_by VARCHAR(100) NOT NULL,
+        check_date VARCHAR(10) NOT NULL,
+        sample_size INT NULL,
+        defect_count INT NULL DEFAULT 0,
+        result VARCHAR(20) NOT NULL,
+        items MEDIUMTEXT NULL,
+        note VARCHAR(500) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_qc_po (po_id),
+        CONSTRAINT fk_qc_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ncrs (
+        id VARCHAR(64) PRIMARY KEY,
+        ncr_no VARCHAR(40) UNIQUE NULL,
+        po_id VARCHAR(64) NULL,
+        qc_record_id VARCHAR(64) NULL,
+        company_id VARCHAR(64) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        description TEXT NULL,
+        severity VARCHAR(20) NOT NULL DEFAULT 'major',
+        source VARCHAR(30) NOT NULL DEFAULT 'kalite_kontrol',
+        status VARCHAR(30) NOT NULL DEFAULT 'acik',
+        root_cause VARCHAR(1000) NULL,
+        corrective_action VARCHAR(1000) NULL,
+        responsible_person VARCHAR(100) NULL,
+        due_date VARCHAR(10) NULL,
+        closed_by VARCHAR(100) NULL,
+        closed_at VARCHAR(30) NULL,
+        closure_note VARCHAR(500) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_ncrs_company (company_id),
+        INDEX idx_ncrs_po (po_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS packaging_records (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        box_count INT NOT NULL,
+        items_per_box INT NULL,
+        net_weight_kg DOUBLE NULL,
+        gross_weight_kg DOUBLE NULL,
+        dims VARCHAR(200) NULL,
+        packing_note VARCHAR(500) NULL,
+        packed_by VARCHAR(100) NULL,
+        packed_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        UNIQUE KEY uk_packaging_po (po_id),
+        CONSTRAINT fk_packaging_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS dispatch_approvals (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'beklemede',
+        blockers VARCHAR(500) NULL,
+        approved_by VARCHAR(100) NULL,
+        approved_at VARCHAR(30) NULL,
+        note VARCHAR(500) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        UNIQUE KEY uk_dispatch_po (po_id),
+        CONSTRAINT fk_dispatch_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
       CREATE TABLE IF NOT EXISTS role_permissions (
         id VARCHAR(64) PRIMARY KEY,
         role VARCHAR(50) NOT NULL,
@@ -564,6 +646,7 @@ export class MySQLStore {
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (4, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (5, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (6, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (7, NOW())`);
   }
 
   private async ensureMainSchema() {

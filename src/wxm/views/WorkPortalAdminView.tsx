@@ -138,7 +138,7 @@ interface ProducerProductRow { id: string; code: string | null; name: string; ca
 interface ProducerCategoryRow { id: string; name: string; sort_order: number; active: boolean }
 interface ProducerCapacityRow { id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; utilization: number | null; }
 interface ProducerQuoteRow { id: string; quote_no: string; rfq_no: string | null; rfq_title: string | null; status: string; price: number | null; currency: string | null; lead_time_days: number | null; version_no: number; decision_note: string | null; created_at: string; }
-interface ProducerPoRow { id: string; po_no: string; title: string; status: string; total_amount: number | null; currency: string | null; planned_delivery_date: string | null; revised_delivery_date: string | null; isDelayed?: boolean; stages_done?: number; }
+interface ProducerPoRow { id: string; po_no: string; title: string; status: string; total_amount: number | null; currency: string | null; planned_delivery_date: string | null; revised_delivery_date: string | null; isDelayed?: boolean; stages_done?: number; dispatch_status?: string | null; open_ncr_count?: number | null; }
 interface ProducerSampleRow { id: string; sample_no: string; title: string; status: string; sent_date: string | null; decision_note: string | null; }
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
@@ -365,6 +365,8 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               <span className="text-xs text-slate-500">{p0.total_amount !== null ? `${p0.total_amount} ${p0.currency || ''}` : '—'} · aşama {p0.stages_done ?? 0}/12</span>
               <span className="text-xs text-slate-500">teslim: {p0.revised_delivery_date || p0.planned_delivery_date || '—'}</span>
               {p0.isDelayed && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">GECİKTİ</span>}
+              {Number(p0.open_ncr_count) > 0 && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/20">{p0.open_ncr_count} açık NCR</span>}
+              {p0.dispatch_status === 'onaylandi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">ÇIKIŞ ONAYLI ✓</span>}
             </div>
           ))}
           {sampleRows.length > 0 && <div className="pt-2 border-t border-slate-100 dark:border-slate-800">

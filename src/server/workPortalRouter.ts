@@ -123,21 +123,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -1098,7 +1098,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
   }
 
   /** Sıralı belge numarası: EXM-RFQ-2026-0001 / EXM-QUO-2026-0001 (çakışmada artırır). */
-  async function nextSeqNo(db: DBStore['db'], table: 'rfqs' | 'quotes' | 'purchase_orders' | 'samples', col: 'rfq_no' | 'quote_no' | 'po_no' | 'sample_no', prefix: string): Promise<string> {
+  async function nextSeqNo(db: DBStore['db'], table: 'rfqs' | 'quotes' | 'purchase_orders' | 'samples' | 'ncrs', col: 'rfq_no' | 'quote_no' | 'po_no' | 'sample_no' | 'ncr_no', prefix: string): Promise<string> {
     const year = new Date().getFullYear();
     const like = `${prefix}-${year}-%`;
     const row = await db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE ${col} LIKE ?`).get(like) as { c: number } | undefined;
@@ -1482,7 +1482,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const session = user(res);
     const db = getWorkStore(kind).db;
     if (kind !== 'uretici') { res.json({ orders: [] }); return; }
-    const stageAgg = `(SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT MIN(stage_no) FROM po_stages s WHERE s.po_id=p.id AND s.status!='tamamlandi') AS next_stage, (SELECT s.status FROM po_stages s WHERE s.po_id=p.id AND s.stage_no=2) AS tech_status`;
+    const stageAgg = `(SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT MIN(stage_no) FROM po_stages s WHERE s.po_id=p.id AND s.status!='tamamlandi') AS next_stage, (SELECT s.status FROM po_stages s WHERE s.po_id=p.id AND s.stage_no=2) AS tech_status, (SELECT d.status FROM dispatch_approvals d WHERE d.po_id=p.id) AS dispatch_status, (SELECT COUNT(*) FROM ncrs n WHERE n.po_id=p.id AND n.deleted_at IS NULL AND n.status IN ('acik','kok_neden','capa_planlandi','capa_uygulaniyor')) AS open_ncr_count`;
     if (session.role === 'admin') {
       const companyId = String(req.query.companyId || '');
       const rows = await db.prepare(`SELECT p.*, c.name AS company_name, ${stageAgg} FROM purchase_orders p LEFT JOIN companies c ON c.id=p.company_id WHERE p.deleted_at IS NULL ${companyId ? 'AND p.company_id=?' : ''} ORDER BY p.created_at DESC`).all(...(companyId ? [companyId] : [])) as Record<string, unknown>[];
@@ -1503,7 +1503,16 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
     const stages = await db.prepare('SELECT stage_no,name,status,planned_date,started_at,completed_at,note,updated_by FROM po_stages WHERE po_id=? ORDER BY stage_no').all(String(po.id)) as Record<string, unknown>[];
     const items = await db.prepare('SELECT id,name,quantity,unit,unit_price,specs FROM po_items WHERE po_id=?').all(String(po.id)) as Record<string, unknown>[];
-    res.json({ order: { ...po, isDelayed: !DELAY_EXEMPT.includes(String(po.status)) && !!((po.revised_delivery_date || po.planned_delivery_date) && String(po.revised_delivery_date || po.planned_delivery_date) < today()) }, stages, items });
+    const qcRecords = await db.prepare('SELECT id,kind,stage_no,checked_by,check_date,sample_size,defect_count,result,items,note,created_at FROM qc_records WHERE po_id=? AND deleted_at IS NULL ORDER BY check_date DESC, created_at DESC').all(String(po.id)) as Record<string, unknown>[];
+    const ncrList = await db.prepare('SELECT id,ncr_no,title,description,severity,source,status,root_cause,corrective_action,responsible_person,due_date,closed_by,closed_at,closure_note,created_by,created_at,updated_at FROM ncrs WHERE po_id=? AND deleted_at IS NULL ORDER BY created_at DESC').all(String(po.id)) as Record<string, unknown>[];
+    const pack = await db.prepare('SELECT id,box_count,items_per_box,net_weight_kg,gross_weight_kg,dims,packing_note,packed_by,packed_at,updated_at FROM packaging_records WHERE po_id=?').get(String(po.id)) as Record<string, unknown> | undefined;
+    const dispatch = await db.prepare('SELECT id,status,blockers,approved_by,approved_at,note,updated_at FROM dispatch_approvals WHERE po_id=?').get(String(po.id)) as Record<string, unknown> | undefined;
+    res.json({
+      order: { ...po, isDelayed: !DELAY_EXEMPT.includes(String(po.status)) && !!((po.revised_delivery_date || po.planned_delivery_date) && String(po.revised_delivery_date || po.planned_delivery_date) < today()) },
+      stages, items,
+      qcRecords: qcRecords.map(r => ({ ...r, items: r.items ? JSON.parse(String(r.items)) : [] })),
+      ncrs: ncrList, packaging: pack || null, dispatch: dispatch || null,
+    });
   });
 
   // ── üretici: PO kabul/red ──
@@ -1564,6 +1573,19 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     if (stageNo >= 7) {
       const tech = stages.find(x => x.stage_no === 2);
       if (!tech || tech.status !== 'tamamlandi') { res.status(400).json({ error: 'Teknik onaysız seri üretim başlamaz (EXIMERA teknik onayı gerekli).' }); return; }
+    }
+    // ── P1.6 kalite kapıları ──
+    if (stageNo === 9 && stReq === 'tamamlandi') {
+      const finalQc = await db.prepare("SELECT COUNT(*) c FROM qc_records WHERE po_id=? AND kind='final' AND deleted_at IS NULL").get(String(po.id)) as { c: number };
+      if (Number(finalQc.c) < 1) { res.status(400).json({ error: 'Aşama 9: önce Final Kalite Kontrolü kaydı girilmeli (Kalite & Paketleme bölümü).' }); return; }
+    }
+    if (stageNo === 10 && stReq === 'tamamlandi') {
+      const pack = await db.prepare('SELECT COUNT(*) c FROM packaging_records WHERE po_id=?').get(String(po.id)) as { c: number };
+      if (Number(pack.c) < 1) { res.status(400).json({ error: 'Aşama 10: önce paketleme kaydı girilmeli (koli sayısı/ağırlık).' }); return; }
+    }
+    if (stageNo === 12 && stReq === 'tamamlandi') {
+      const disp = await db.prepare("SELECT status FROM dispatch_approvals WHERE po_id=?").get(String(po.id)) as { status: string } | undefined;
+      if (!disp || disp.status !== 'onaylandi') { res.status(400).json({ error: 'Fabrika çıkış onayı olmadan sevk edilemez — EXIMERA iç birimi çıkış onayı vermeli (Master kuralı).' }); return; }
     }
     const now = new Date().toISOString();
     const note = str(req.body?.note, 500);
@@ -1706,6 +1728,267 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       audit(kind, 'sample.updated', { by: session.username, sampleId: smp.id, sampleNo: smp.sample_no, status: b.status }, smp.company_id);
       res.json({ ok: true });
     } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  // ══ P1.6: Kalite kayıtları + NCR + paketleme + EXIMERA etiket + çıkış onayı ══
+
+  const QC_KINDS = ['malzeme_giris', 'inline', 'final', 'numune', 'diger'];
+  const QC_RESULTS = ['uygun', 'kismen', 'uygunsuz'];
+  const NCR_OPEN_STATUSES = "('acik','kok_neden','capa_planlandi','capa_uygulaniyor')";
+  const NCR_SEVERITIES = ['kritik', 'major', 'minor'];
+  const NCR_SOURCES = ['kalite_kontrol', 'musteri_sikayeti', 'iade', 'diger'];
+  const NCR_STATUSES = ['acik', 'kok_neden', 'capa_planlandi', 'capa_uygulaniyor', 'kapandi', 'iptal'];
+
+  /** Fabrika çıkış engelleri (Master kuralı: açık NCR / uygun final QC / paketleme olmadan çıkış yok). */
+  async function dispatchCheck(db: DBStore['db'], poId: string): Promise<string[]> {
+    const blockers: string[] = [];
+    const pack = await db.prepare('SELECT COUNT(*) c FROM packaging_records WHERE po_id=?').get(poId) as { c: number };
+    if (Number(pack.c) < 1) blockers.push('Paketleme kaydı girilmemiş.');
+    const finalQc = await db.prepare("SELECT result FROM qc_records WHERE po_id=? AND kind='final' AND deleted_at IS NULL ORDER BY check_date DESC, created_at DESC LIMIT 1").get(poId) as { result: string } | undefined;
+    if (!finalQc) blockers.push('Final kalite kontrolü kaydı yok.');
+    else if (finalQc.result !== 'uygun') blockers.push(`Son final kalite kontrolü sonucu '${finalQc.result}' — uygun değil.`);
+    const openNcr = await db.prepare(`SELECT COUNT(*) c FROM ncrs WHERE po_id=? AND deleted_at IS NULL AND status IN ${NCR_OPEN_STATUSES}`).get(poId) as { c: number };
+    if (Number(openNcr.c) > 0) blockers.push(`Açık NCR var (${openNcr.c} adet).`);
+    return blockers;
+  }
+
+  router.get('/orders/:id/qc', guard, requireModule('quality', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
+    if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,kind,stage_no,checked_by,check_date,sample_size,defect_count,result,items,note,created_at FROM qc_records WHERE po_id=? AND deleted_at IS NULL ORDER BY check_date DESC, created_at DESC').all(po.id) as Record<string, unknown>[];
+    res.json({ qcRecords: rows.map(r => ({ ...r, items: r.items ? JSON.parse(String(r.items)) : [] })) });
+  });
+
+  router.post('/orders/:id/qc', guard, requireModule('quality', 'edit'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id,status,po_no FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const isAdmin = session.role === 'admin';
+    if (!isAdmin && (!session.companyId || session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      if (!QC_KINDS.includes(String(b.kind))) throw new Error('Kontrol türü malzeme_giris/inline/final/numune/diger olmalı.');
+      if (!QC_RESULTS.includes(String(b.result))) throw new Error('Sonuç uygun/kismen/uygunsuz olmalı.');
+      const checkDate = str(b.checkDate, 10, true)!;
+      if (!DATE_RE.test(checkDate)) throw new Error('Kontrol tarihi YYYY-AA-GG olmalı.');
+      const stageNo = b.stageNo === '' || b.stageNo === null || b.stageNo === undefined ? null : (() => { const n = Number(b.stageNo); if (!Number.isInteger(n) || n < 1 || n > WIP_STAGES.length) throw new Error('Geçersiz aşama numarası.'); return n; })();
+      const items = Array.isArray(b.items) ? JSON.stringify((b.items as Array<{ label?: unknown; result?: unknown; note?: unknown }>).slice(0, 40).map(x => ({ label: String(x?.label ?? '').slice(0, 120), result: QC_RESULTS.includes(String(x?.result)) ? String(x.result) : 'uygun', note: String(x?.note ?? '').slice(0, 200) })).filter(x => x.label)) : null;
+      const id = randomUUID(); const now = new Date().toISOString();
+      await db.prepare('INSERT INTO qc_records(id,po_id,company_id,kind,stage_no,checked_by,check_date,sample_size,defect_count,result,items,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, String(po.id), String(po.company_id), String(b.kind), stageNo, session.username, checkDate, b.sampleSize === '' || b.sampleSize === null || b.sampleSize === undefined ? null : (() => { const n = Number(b.sampleSize); if (!Number.isInteger(n) || n < 0) throw new Error('Örneklem sayısı geçersiz.'); return n; })(), b.defectCount === '' || b.defectCount === null || b.defectCount === undefined ? 0 : (() => { const n = Number(b.defectCount); if (!Number.isInteger(n) || n < 0) throw new Error('Kusur sayısı geçersiz.'); return n; })(), String(b.result), items, str(b.note, 500), now);
+      await recordEvent(db, 'qc.recorded', `qc:${id}:created`, String(po.id), 'purchase_orders', { kind: b.kind, result: b.result, by: session.username });
+      audit(kind, 'qc.recorded', { by: session.username, poId: String(po.id), poNo: po.po_no, kind: b.kind, result: b.result }, String(po.company_id));
+      res.json({ ok: true, id });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Kalite kaydı girilemedi.' }); }
+  });
+
+  router.post('/orders/:id/ncr', guard, requireModule('quality', 'edit'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id,status,po_no FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const isAdmin = session.role === 'admin';
+    if (!isAdmin && (!session.companyId || session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      const title = str(b.title, 200, true)!;
+      if (!NCR_SEVERITIES.includes(String(b.severity || 'major'))) throw new Error('Ciddiyet kritik/major/minor olmalı.');
+      if (!NCR_SOURCES.includes(String(b.source || 'kalite_kontrol'))) throw new Error('Kaynak geçersiz.');
+      const dueDate = str(b.dueDate, 10);
+      if (dueDate && !DATE_RE.test(dueDate)) throw new Error('Hedef tarih YYYY-AA-GG olmalı.');
+      if (b.qcRecordId) { const q = await db.prepare('SELECT id FROM qc_records WHERE id=? AND po_id=?').get(String(b.qcRecordId), String(po.id)) as { id: string } | undefined; if (!q) throw new Error('Kalite kaydı bulunamadı.'); }
+      const id = randomUUID(); const now = new Date().toISOString();
+      const ncrNo = await nextSeqNo(db, 'ncrs', 'ncr_no', 'EXM-NCR');
+      await db.prepare('INSERT INTO ncrs(id,ncr_no,po_id,qc_record_id,company_id,title,description,severity,source,status,responsible_person,due_date,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, ncrNo, String(po.id), b.qcRecordId ? String(b.qcRecordId) : null, String(po.company_id), title, str(b.description, 2000), String(b.severity || 'major'), String(b.source || 'kalite_kontrol'), 'acik', str(b.responsiblePerson, 100), dueDate, session.username, now, now);
+      await recordEvent(db, 'ncr.opened', `ncr:${id}:opened`, id, 'ncrs', { ncrNo, poId: String(po.id), severity: b.severity, by: session.username });
+      audit(kind, 'ncr.opened', { by: session.username, ncrId: id, ncrNo, poId: String(po.id) }, String(po.company_id));
+      res.json({ ok: true, id, ncrNo });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'NCR açılamadı.' }); }
+  });
+
+  router.get('/ncrs', guard, requireModule('quality', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    if (kind !== 'uretici') { res.json({ ncrs: [] }); return; }
+    const cols = 'n.id,n.ncr_no,n.po_id,n.qc_record_id,n.company_id,n.title,n.description,n.severity,n.source,n.status,n.root_cause,n.corrective_action,n.responsible_person,n.due_date,n.closed_by,n.closed_at,n.closure_note,n.created_by,n.created_at,n.updated_at';
+    if (session.role === 'admin') {
+      const companyId = String(req.query.companyId || ''); const status = String(req.query.status || '');
+      const conds: string[] = ['n.deleted_at IS NULL']; const vals: string[] = [];
+      if (companyId) { conds.push('n.company_id=?'); vals.push(companyId); }
+      if (status) { conds.push('n.status=?'); vals.push(status); }
+      const rows = await db.prepare(`SELECT n.*, c.name AS company_name, p.po_no FROM ncrs n LEFT JOIN companies c ON c.id=n.company_id LEFT JOIN purchase_orders p ON p.id=n.po_id WHERE ${conds.join(' AND ')} ORDER BY n.created_at DESC`).all(...vals) as Record<string, unknown>[];
+      res.json({ ncrs: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ ncrs: [] }); return; }
+    const rows = await db.prepare(`SELECT ${cols}, p.po_no FROM ncrs n LEFT JOIN purchase_orders p ON p.id=n.po_id WHERE n.company_id=? AND n.deleted_at IS NULL ORDER BY n.created_at DESC`).all(session.companyId) as Record<string, unknown>[];
+    res.json({ ncrs: rows });
+  });
+
+  router.patch('/ncrs/:id', guard, requireModule('quality', 'edit'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const ncr = await db.prepare('SELECT id,company_id,status,ncr_no FROM ncrs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!ncr) { res.status(404).json({ error: 'NCR bulunamadı.' }); return; }
+    const isAdmin = session.role === 'admin';
+    if (!isAdmin && (!session.companyId || session.companyId !== ncr.company_id)) { res.status(404).json({ error: 'NCR bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      const sets: string[] = []; const vals: (string | number | null)[] = [];
+      const closedOrVoid = ['kapandi', 'iptal'].includes(String(ncr.status));
+      // ── üretici: kök neden + düzeltici faaliyet (kapandı/iptal sonrası yazılamaz) ──
+      for (const [k, col, max] of [['rootCause', 'root_cause', 1000], ['correctiveAction', 'corrective_action', 1000], ['responsiblePerson', 'responsible_person', 100]] as const) {
+        if (b[k] !== undefined) {
+          if (closedOrVoid) throw new Error('Kapatılmış NCR üzerinde değişiklik yapılamaz.');
+          sets.push(`${col}=?`); vals.push(str(b[k], max));
+        }
+      }
+      if (b.dueDate !== undefined) {
+        if (closedOrVoid) throw new Error('Kapatılmış NCR üzerinde değişiklik yapılamaz.');
+        const d = str(b.dueDate, 10);
+        if (d && !DATE_RE.test(d)) throw new Error('Hedef tarih YYYY-AA-GG olmalı.');
+        sets.push('due_date=?'); vals.push(d);
+      }
+      // ── admin: durum + kapatma ──
+      if (b.status !== undefined) {
+        if (!isAdmin) throw new Error('NCR kapatma/kararı yalnız EXIMERA iç birımı tarafından verilir.');
+        if (!NCR_STATUSES.includes(String(b.status))) throw new Error('Geçersiz NCR durumu.');
+        sets.push('status=?'); vals.push(String(b.status));
+        if (String(b.status) === 'kapandi') { sets.push('closed_by=?'); vals.push(session.username); sets.push('closed_at=?'); vals.push(new Date().toISOString()); }
+      }
+      if (b.closureNote !== undefined) {
+        if (!isAdmin) throw new Error('Kapatma notu yalnız EXIMERA iç birımında.');
+        sets.push('closure_note=?'); vals.push(str(b.closureNote, 500));
+      }
+      if (!sets.length) { res.json({ ok: true, changed: false }); return; }
+      sets.push('updated_at=?'); vals.push(new Date().toISOString());
+      await db.prepare(`UPDATE ncrs SET ${sets.join(',')} WHERE id=?`).run(...vals, String(ncr.id));
+      if (b.status !== undefined) await recordEvent(db, `ncr.${String(b.status)}`, `ncr:${String(ncr.id)}:${String(b.status)}:${new Date().toISOString()}`, String(ncr.id), 'ncrs', { by: session.username });
+      audit(kind, 'ncr.updated', { by: session.username, ncrId: String(ncr.id), ncrNo: ncr.ncr_no, status: b.status, capaUpdated: sets.some(x => x.includes('root_cause') || x.includes('corrective')) }, String(ncr.company_id));
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'NCR güncellenemedi.' }); }
+  });
+
+  // ── paketleme kaydı (PO başına tek — upsert) ──
+  router.get('/orders/:id/packaging', guard, requireModule('quality', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
+    if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const pack = await db.prepare('SELECT id,box_count,items_per_box,net_weight_kg,gross_weight_kg,dims,packing_note,packed_by,packed_at,updated_at FROM packaging_records WHERE po_id=?').get(po.id) as Record<string, unknown> | undefined;
+    res.json({ packaging: pack || null });
+  });
+
+  router.post('/orders/:id/packaging', guard, requireModule('quality', 'edit'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id,status,po_no FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const isAdmin = session.role === 'admin';
+    if (!isAdmin && (!session.companyId || session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    if (['reddedildi', 'iptal', 'tamamlandi'].includes(String(po.status))) { res.status(400).json({ error: 'Bu siparişte paketleme güncellenemez.' }); return; }
+    try {
+      const b = req.body || {};
+      const boxCount = Number(b.boxCount);
+      if (!Number.isInteger(boxCount) || boxCount < 1 || boxCount > 10000) throw new Error('Koli sayısı 1-10000 olmalı.');
+      const itemsPerBox = b.itemsPerBox === '' || b.itemsPerBox === null || b.itemsPerBox === undefined ? null : (() => { const n = Number(b.itemsPerBox); if (!Number.isInteger(n) || n < 1) throw new Error('Koli içi adet geçersiz.'); return n; })();
+      const WG = (v: unknown) => v === '' || v === null || v === undefined ? null : (() => { const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= 100000 ? Math.round(n * 100) / 100 : null; })();
+      const now = new Date().toISOString();
+      const existing = await db.prepare('SELECT id FROM packaging_records WHERE po_id=?').get(String(po.id)) as { id: string } | undefined;
+      let id: string; let created: boolean;
+      if (existing) { id = existing.id; created = false; }
+      else { id = randomUUID(); created = true; }
+      if (existing) {
+        await db.prepare('UPDATE packaging_records SET box_count=?,items_per_box=?,net_weight_kg=?,gross_weight_kg=?,dims=?,packing_note=?,packed_by=?,packed_at=?,updated_at=? WHERE id=?').run(boxCount, itemsPerBox, WG(b.netWeightKg), WG(b.grossWeightKg), str(b.dims, 200), str(b.packingNote, 500), session.username, now, now, id);
+      } else {
+        await db.prepare('INSERT INTO packaging_records(id,po_id,company_id,box_count,items_per_box,net_weight_kg,gross_weight_kg,dims,packing_note,packed_by,packed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(id, String(po.id), String(po.company_id), boxCount, itemsPerBox, WG(b.netWeightKg), WG(b.grossWeightKg), str(b.dims, 200), str(b.packingNote, 500), session.username, now, now, now);
+      }
+      await recordEvent(db, 'po.packaged', `po:${String(po.id)}:packaged:${now}`, String(po.id), 'purchase_orders', { boxCount, by: session.username });
+      audit(kind, 'po.packaged', { by: session.username, poId: String(po.id), poNo: po.po_no, boxCount, created }, String(po.company_id));
+      res.json({ ok: true, created, boxCount });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Paketleme kaydedilemedi.' }); }
+  });
+
+  // ── EXIMERA sevkiyat etiketi (PDF — pdfkit, Türkçe font gömülü) ──
+  router.get('/orders/:id/label', guard, requireModule('quality', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id,po_no,title,quantity,quantity_unit,currency,incoterm,delivery_country,delivery_city,order_date,planned_delivery_date FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    if (session.role !== 'admin' && session.companyId !== po.company_id) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const pack = await db.prepare('SELECT box_count,items_per_box,net_weight_kg,gross_weight_kg,packed_at FROM packaging_records WHERE po_id=?').get(String(po.id)) as { box_count: number; items_per_box: number | null; net_weight_kg: number | null; gross_weight_kg: number | null; packed_at: string } | undefined;
+    if (!pack) { res.status(400).json({ error: 'Etiket için önce paketleme kaydı girilmeli.' }); return; }
+    const PDFDocument = (await import('pdfkit')).default;
+    const fontCandidates = [path.join(process.cwd(), 'assets', 'fonts', 'DejaVuSans.ttf'), path.join(process.cwd(), 'src', 'assets', 'fonts', 'DejaVuSans.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
+    const boldCandidates = [path.join(process.cwd(), 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), path.join(process.cwd(), 'src', 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'];
+    const fontPath = fontCandidates.find(p0 => fs.existsSync(p0));
+    const boldPath = boldCandidates.find(p0 => fs.existsSync(p0)) || fontPath;
+    const doc = new PDFDocument({ size: [283, 425], margin: 0, info: { Title: `EXIMERA Etiket ${String(po.po_no)}` } });
+    const chunks: Buffer[] = [];
+    doc.on('data', (c: Buffer) => chunks.push(c));
+    const done = new Promise<Buffer>((resolve) => { doc.on('end', () => resolve(Buffer.concat(chunks))); });
+    if (fontPath) { doc.registerFont('tr', fontPath); if (boldPath) doc.registerFont('trb', boldPath); }
+    const F = (bold = false) => fontPath ? (bold ? 'trb' : 'tr') : (bold ? 'Helvetica-Bold' : 'Helvetica');
+    const NAVY = '#0B1F3A';
+    const total = Number(pack.box_count);
+    for (let i = 1; i <= total; i++) {
+      if (i > 1) doc.addPage({ size: [283, 425], margin: 0 });
+      doc.rect(0, 0, 283, 34).fill(NAVY);
+      doc.fill('#FFFFFF').font(F(true)).fontSize(12).text('EXIMERA', 12, 9, { continued: false });
+      doc.font(F()).fontSize(7).fill('#BFC5CE').text('SEVKİYAT ETİKETİ — SHIPMENT LABEL', 90, 13, { width: 180, align: 'right' });
+      doc.fill('#0B1F3A').font(F(true)).fontSize(15).text(String(po.po_no), 12, 44);
+      doc.font(F()).fontSize(7).fill('#5A6472').text(`Sipariş tarihi: ${String(po.order_date)}`, 12, 66);
+      doc.moveTo(12, 80).lineTo(271, 80).lineWidth(0.7).strokeColor('#BFC5CE').stroke();
+      doc.font(F(true)).fontSize(9).fill('#0B1F3A').text(String(po.title).slice(0, 42), 12, 88, { width: 259, ellipsis: true });
+      const perBox = pack.items_per_box ? `${pack.items_per_box} adet/koli` : '';
+      const qty = po.quantity !== null && po.quantity !== undefined ? `${po.quantity} ${po.quantity_unit || ''}` : '';
+      doc.font(F()).fontSize(8).fill('#172033').text([qty, perBox, po.currency ? `para: ${String(po.currency)}` : ''].filter(Boolean).join(' · '), 12, 116);
+      doc.font(F(true)).fontSize(24).fill('#1F5EFF').text(`KOLİ ${i} / ${total}`, 12, 138);
+      doc.font(F()).fontSize(8).fill('#172033').text(`Teslim: ${[po.delivery_city, po.delivery_country].filter(Boolean).join(', ') || '—'}`, 12, 172);
+      if (po.incoterm) doc.text(`Teslim şekli: ${String(po.incoterm)}`, 12, 186);
+      doc.text(`Brüt: ${pack.gross_weight_kg ?? '—'} kg · Net: ${pack.net_weight_kg ?? '—'} kg`, 12, 200);
+      doc.moveTo(12, 222).lineTo(271, 222).lineWidth(0.7).strokeColor('#BFC5CE').stroke();
+      doc.font(F()).fontSize(7).fill('#5A6472').text('TAKİP KODU', 12, 232);
+      doc.font(F(true)).fontSize(11).fill('#0B1F3A').text(`${String(po.po_no)}-${String(i).padStart(2, '0')}`, 12, 242);
+      doc.font(F()).fontSize(7).fill('#5A6472').text('EXIMERA Supply Chain · fabrika çıkışı EXIMERA kalite kapısından geçmiştir', 12, 396, { width: 259 });
+      doc.font(F()).fontSize(7).fill('#5A6472').text(`Etiket: ${new Date().toISOString().slice(0, 10)}`, 12, 408);
+    }
+    doc.end();
+    const pdf = await done;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="etiket-${String(po.po_no)}.pdf"`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(pdf);
+  });
+
+  // ── fabrika çıkış onayı (yalnız admin — kalite kapısı) ──
+  router.post('/orders/:id/dispatch-approval', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Fabrika çıkış onayı yalnız EXIMERA iç birımı tarafından verilir.' }); return; }
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id,status,po_no FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    if (['reddedildi', 'iptal', 'gonderildi'].includes(String(po.status))) { res.status(400).json({ error: 'Sipariş henüz üretici tarafından kabul edilmedi.' }); return; }
+    const blockers = await dispatchCheck(db, String(po.id));
+    const now = new Date().toISOString();
+    const existing = await db.prepare('SELECT id FROM dispatch_approvals WHERE po_id=?').get(String(po.id)) as { id: string } | undefined;
+    if (blockers.length) {
+      const text = blockers.join(' ');
+      if (existing) await db.prepare("UPDATE dispatch_approvals SET status='beklemede',blockers=?,updated_at=? WHERE id=?").run(text, now, existing.id);
+      else await db.prepare("INSERT INTO dispatch_approvals(id,po_id,company_id,status,blockers,created_at,updated_at) VALUES(?,?,?,?,?,?,?)").run(randomUUID(), String(po.id), String(po.company_id), 'beklemede', text, now, now);
+      audit(kind, 'dispatch.blocked', { by: session.username, poId: String(po.id), blockers }, String(po.company_id));
+      res.status(400).json({ error: `Çıkış onayı verilemez: ${text}`, blockers });
+      return;
+    }
+    if (existing) await db.prepare("UPDATE dispatch_approvals SET status='onaylandi',blockers=NULL,approved_by=?,approved_at=?,note=COALESCE(?,note),updated_at=? WHERE id=?").run(session.username, now, str(req.body?.note, 500), now, existing.id);
+    else await db.prepare("INSERT INTO dispatch_approvals(id,po_id,company_id,status,approved_by,approved_at,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)").run(randomUUID(), String(po.id), String(po.company_id), 'onaylandi', session.username, now, str(req.body?.note, 500), now, now);
+    await recordEvent(db, 'po.dispatch_approved', `po:${String(po.id)}:dispatch`, String(po.id), 'purchase_orders', { by: session.username });
+    audit(kind, 'dispatch.approved', { by: session.username, poId: String(po.id), poNo: po.po_no }, String(po.company_id));
+    res.json({ ok: true, status: 'onaylandi' });
   });
 
   // ── admin: integration events (DevOps/QA görünürlüğü) ──

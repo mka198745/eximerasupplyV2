@@ -352,6 +352,88 @@ export class MySQLStore {
     for (const [i, catName] of DEFAULT_PRODUCT_CATEGORIES.entries()) {
       await this.pool.query(`INSERT IGNORE INTO product_categories (id, name, sort_order, active, created_at) VALUES (?, ?, ?, 1, NOW())`, [randomUUID(), catName, i]);
     }
+    // v5 — RFQ (EXM-RFQ) + teklif versiyonlama (SQLite göçüyle aynı set)
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS rfqs (
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_no VARCHAR(40) UNIQUE NULL,
+        title VARCHAR(200) NOT NULL,
+        category_id VARCHAR(64) NULL,
+        sector VARCHAR(40) NULL,
+        description TEXT NULL,
+        quantity DOUBLE NULL,
+        quantity_unit VARCHAR(20) NULL,
+        target_price DOUBLE NULL,
+        target_currency VARCHAR(10) NULL,
+        delivery_country VARCHAR(80) NULL,
+        delivery_city VARCHAR(80) NULL,
+        deadline VARCHAR(10) NULL,
+        incoterm VARCHAR(5) NULL,
+        buyer_name VARCHAR(150) NULL,
+        buyer_contact VARCHAR(150) NULL,
+        buyer_email VARCHAR(200) NULL,
+        buyer_phone VARCHAR(50) NULL,
+        buyer_ref VARCHAR(100) NULL,
+        internal_note VARCHAR(1000) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'taslak',
+        winner_quote_id VARCHAR(64) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_rfqs_status (status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS rfq_assignments (
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        note VARCHAR(500) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'acik',
+        assigned_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uk_rfq_company (rfq_id, company_id),
+        INDEX idx_rfq_assignments_company (company_id),
+        CONSTRAINT fk_rfq_assignments_rfq FOREIGN KEY (rfq_id) REFERENCES rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS quotes (
+        id VARCHAR(64) PRIMARY KEY,
+        quote_no VARCHAR(40) UNIQUE NULL,
+        rfq_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'gonderildi',
+        price DOUBLE NULL,
+        currency VARCHAR(10) NULL,
+        lead_time_days INT NULL,
+        valid_until VARCHAR(10) NULL,
+        note TEXT NULL,
+        version_no INT NOT NULL DEFAULT 1,
+        decided_by VARCHAR(100) NULL,
+        decided_at VARCHAR(30) NULL,
+        decision_note VARCHAR(500) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        UNIQUE KEY uk_quote_rfq_company (rfq_id, company_id),
+        INDEX idx_quotes_company (company_id),
+        CONSTRAINT fk_quotes_rfq FOREIGN KEY (rfq_id) REFERENCES rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS quote_versions (
+        id VARCHAR(64) PRIMARY KEY,
+        quote_id VARCHAR(64) NOT NULL,
+        version_no INT NOT NULL,
+        payload MEDIUMTEXT NOT NULL,
+        changed_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uk_quote_version (quote_id, version_no),
+        CONSTRAINT fk_quote_versions_quote FOREIGN KEY (quote_id) REFERENCES quotes(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS role_permissions (
         id VARCHAR(64) PRIMARY KEY,
@@ -365,6 +447,7 @@ export class MySQLStore {
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (1, NOW()), (2, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (3, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (4, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (5, NOW())`);
   }
 
   private async ensureMainSchema() {

@@ -834,3 +834,345 @@ export function ProducerCapacitySection({ apiBase, perms, flash, internal }: { a
     </div>
   );
 }
+
+/* ── RFQ / Teklifler (P1.4 — EXM-RFQ + EXM-QUO; alıcı kimliği üreticiye ASLA gösterilmez) ── */
+interface RfqListRow {
+  id: string; rfq_no: string; title: string; category_id: string | null; sector: string | null; description: string | null;
+  quantity: number | null; quantity_unit: string | null; target_price: number | null; target_currency: string | null;
+  delivery_country: string | null; delivery_city: string | null; deadline: string | null; incoterm: string | null;
+  status: string; created_at: string; updated_at?: string | null;
+  assign_count?: number; quote_count?: number;
+  assignment_note?: string | null; assigned_at?: string | null;
+  quote_id?: string | null; quote_status?: string | null; quote_version_no?: number | null; quote_price?: number | null; quote_currency?: string | null; quote_decision_note?: string | null;
+  buyer_name?: string | null; buyer_contact?: string | null; buyer_email?: string | null; buyer_phone?: string | null; buyer_ref?: string | null; internal_note?: string | null;
+  company_name?: string | null;
+}
+interface QuoteAdminRow {
+  id: string; quote_no: string; company_name: string | null; rfq_no?: string; rfq_title?: string;
+  status: string; price: number | null; currency: string | null; lead_time_days: number | null; valid_until: string | null;
+  note: string | null; version_no: number; decision_note: string | null; decided_by: string | null; decided_at: string | null; created_at: string;
+}
+interface CompanyPick { id: string; name: string }
+
+const RFQ_STATUS_LABEL: Record<string, string> = { taslak: 'Taslak', atanmis: 'Atandı — Teklif Bekleniyor', teklif_alindi: 'Teklif Alındı', tamamlandi: 'Tamamlandı', iptal: 'İptal' };
+const QUOTE_STATUS_LABEL: Record<string, string> = { gonderildi: 'Gönderildi', revize: 'Revizyon İstendi', kabul: 'KABUL EDİLDİ ✓', red: 'Reddedildi', cekildi: 'Çekildi' };
+const QUOTE_STATUS_TONE: Record<string, string> = {
+  gonderildi: 'bg-blue-50 text-blue-700 border-blue-200', revize: 'bg-amber-50 text-amber-700 border-amber-200',
+  kabul: 'bg-emerald-50 text-emerald-700 border-emerald-200', red: 'bg-red-50 text-red-700 border-red-200', cekildi: 'bg-slate-100 text-slate-500 border-slate-200',
+};
+const RFQ_STATUS_TONE: Record<string, string> = {
+  taslak: 'bg-slate-100 text-slate-600 border-slate-200', atanmis: 'bg-blue-50 text-blue-700 border-blue-200',
+  teklif_alindi: 'bg-violet-50 text-violet-700 border-violet-200', tamamlandi: 'bg-emerald-50 text-emerald-700 border-emerald-200', iptal: 'bg-red-50 text-red-700 border-red-200',
+};
+const emptyRfqForm = { title: '', categoryId: '', sector: '', description: '', quantity: '', quantityUnit: 'adet', targetPrice: '', targetCurrency: 'USD', deliveryCountry: 'Türkiye', deliveryCity: '', deadline: '', incoterm: '', buyerName: '', buyerContact: '', buyerEmail: '', buyerPhone: '', buyerRef: '', internalNote: '' };
+const emptyQuoteForm = { price: '', currency: 'USD', leadTimeDays: '', validUntil: '', note: '' };
+
+export function ProducerRfqSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const canEdit = internal || !!perms.rfq?.e;
+  const [rfqs, setRfqs] = useState<RfqListRow[] | null>(null);
+  const [companies, setCompanies] = useState<CompanyPick[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showRfqForm, setShowRfqForm] = useState(false);
+  const [rfqForm, setRfqForm] = useState({ ...emptyRfqForm });
+  const [cats, setCats] = useState<CategoryRow[]>([]);
+  const [assignFor, setAssignFor] = useState<RfqListRow | null>(null);
+  const [assignPick, setAssignPick] = useState<string[]>([]);
+  const [assignNote, setAssignNote] = useState('');
+  const [detailFor, setDetailFor] = useState<string | null>(null);
+  const [detail, setDetail] = useState<{ rfq: RfqListRow; assignments: Array<{ id: string; company_name: string | null; status: string; note: string | null }>; quotes: QuoteAdminRow[] } | null>(null);
+  const [quoteFormFor, setQuoteFormFor] = useState<RfqListRow | null>(null);
+  const [quoteForm, setQuoteForm] = useState({ ...emptyQuoteForm });
+  const [decisionNote, setDecisionNote] = useState('');
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+
+  const load = useCallback(async () => {
+    try {
+      const r = await apiRequest(`${apiBase}/rfqs${qs}`);
+      setRfqs(r.rfqs);
+      if (internal) {
+        const [c, k] = await Promise.all([apiRequest(`${apiBase}/companies${qs}`), apiRequest(`${apiBase}/product-categories${qs}`)]);
+        setCompanies(c.companies || []); setCats(k.categories || []);
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : 'RFQ listesi alınamadı.'); }
+  }, [apiBase, qs, internal]);
+  useEffect(() => { load(); }, [load]);
+
+  const openQuote = (rfq: RfqListRow) => {
+    setQuoteFormFor(rfq);
+    setQuoteForm(rfq.quote_id ? { price: rfq.quote_price !== null && rfq.quote_price !== undefined ? String(rfq.quote_price) : '', currency: rfq.quote_currency || 'USD', leadTimeDays: '', validUntil: '', note: '' } : { ...emptyQuoteForm });
+  };
+  const submitQuote = async () => {
+    if (!quoteFormFor) return;
+    if (!quoteForm.price.trim()) { setError('Teklif fiyatı zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      if (quoteFormFor.quote_id) {
+        await apiRequest(`${apiBase}/quotes/${quoteFormFor.quote_id}${qs}`, { method: 'PATCH', body: JSON.stringify(quoteForm) });
+        flash(`Teklif güncellendi (v${(quoteFormFor.quote_version_no || 1) + 1}).`);
+      } else {
+        const r = await apiRequest(`${apiBase}/quotes${qs}`, { method: 'POST', body: JSON.stringify({ rfqId: quoteFormFor.id, ...quoteForm }) });
+        flash(`Teklif gönderildi (${r.quoteNo}).`);
+      }
+      setQuoteFormFor(null); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Teklif gönderilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const withdraw = async (rfq: RfqListRow) => {
+    if (!rfq.quote_id || !window.confirm('Teklifiniz çekilsin mi?')) return;
+    try { await apiRequest(`${apiBase}/quotes/${rfq.quote_id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status: 'cekildi' }) }); flash('Teklif çekildi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Çekilemedi.'); }
+  };
+  const openVersions = async (quoteId: string) => {
+    try { const r = await apiRequest(`${apiBase}/quotes/${quoteId}/versions${qs}`); setDetail({ rfq: { id: '', rfq_no: '', title: 'Sürüm Geçmişi', status: '', category_id: null, sector: null, description: null, quantity: null, quantity_unit: null, target_price: null, target_currency: null, delivery_country: null, delivery_city: null, deadline: null, incoterm: null, created_at: '' }, assignments: [], quotes: r.versions.map((v: { version_no: number; payload: Record<string, unknown>; changed_by: string | null; created_at: string }) => ({ id: String(v.version_no), quote_no: `v${v.version_no} · ${fmtDay(v.created_at)} · ${v.changed_by || '—'}`, company_name: null, status: String(v.payload.price ?? '—') + ' ' + String(v.payload.currency || ''), price: null, currency: null, lead_time_days: (v.payload.leadTimeDays as number) ?? null, valid_until: (v.payload.validUntil as string) || null, note: (v.payload.note as string) || null, version_no: v.version_no, decision_note: null, decided_by: null, decided_at: null, created_at: v.created_at })) }); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Sürümler alınamadı.'); }
+  };
+
+  // ── admin işlemleri ──
+  const createRfq = async () => {
+    if (!rfqForm.title.trim()) { setError('Başlık zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/rfqs${qs}`, { method: 'POST', body: JSON.stringify(rfqForm) });
+      flash(`RFQ oluşturuldu (${r.rfqNo}). Şimdi firma atayın.`);
+      setShowRfqForm(false); setRfqForm({ ...emptyRfqForm }); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'RFQ kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const openDetail = async (rfq: RfqListRow) => {
+    try {
+      const r = await apiRequest(`${apiBase}/rfqs/${rfq.id}${qs}`);
+      setDetail({ rfq: r.rfq, assignments: r.assignments || [], quotes: r.quotes || [] });
+      setDecisionNote('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
+  };
+  const reloadDetail = async (rfqId: string) => { const r = await apiRequest(`${apiBase}/rfqs/${rfqId}${qs}`); setDetail({ rfq: r.rfq, assignments: r.assignments || [], quotes: r.quotes || [] }); };
+  const assign = async () => {
+    if (!assignFor || !assignPick.length) { setError('En az bir firma seçin.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/rfqs/${assignFor.id}/assign${qs}`, { method: 'POST', body: JSON.stringify({ companyIds: assignPick, note: assignNote || undefined }) });
+      flash(`${r.added} firmaya atandı (toplam istek ${r.total}).`);
+      setAssignFor(null); setAssignPick([]); setAssignNote(''); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Atama başarısız.'); }
+    finally { setBusy(false); }
+  };
+  const decide = async (quoteId: string, status: 'kabul' | 'red' | 'revize') => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/quotes/${quoteId}${qs}`, { method: 'PATCH', body: JSON.stringify({ status, decisionNote: decisionNote || undefined }) });
+      flash(status === 'kabul' ? 'Teklif kabul edildi — RFQ tamamlandı.' : status === 'red' ? 'Teklif reddedildi.' : 'Revizyon istendi.');
+      if (detail?.rfq.id) await reloadDetail(detail.rfq.id);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Karar uygulanamadı.'); }
+    finally { setBusy(false); }
+  };
+  const cancelRfq = async (rfq: RfqListRow) => {
+    if (!window.confirm(`"${rfq.title}" iptal edilsin mi? (üreticiler teklif veremez)`)) return;
+    try { await apiRequest(`${apiBase}/rfqs/${rfq.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status: 'iptal' }) }); flash('RFQ iptal edildi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'İptal edilemedi.'); }
+  };
+  const removeRfq = async (rfq: RfqListRow) => {
+    if (!window.confirm(`"${rfq.title}" (tamamlandı olmayan) silinsin mi?`)) return;
+    try { await apiRequest(`${apiBase}/rfqs/${rfq.id}${qs}`, { method: 'DELETE' }); flash('RFQ silindi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Silinemedi.'); }
+  };
+
+  const dlBadge = (d: string | null) => {
+    if (!d) return null;
+    const days = Math.ceil((new Date(d).getTime() - Date.now()) / 86400000);
+    if (days < 0) return <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200">SÜRE DOLDU</span>;
+    if (days <= 7) return <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200">{days} gün kaldı</span>;
+    return <span className="text-xs text-slate-500">son: {fmtDay(d)}</span>;
+  };
+  const inpCls = 'w-full px-3 py-2 rounded-lg border border-slate-300 text-sm';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-extrabold text-slate-900">{internal ? 'RFQ / Teklif Yönetimi' : 'Teklif Talepleri (RFQ)'}</h2>
+        {internal && !showRfqForm && <button onClick={() => setShowRfqForm(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"><Plus size={14} /> Yeni RFQ</button>}
+      </div>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Alıcı talebini RFQ olarak sisteme girin, uygun üreticilere atayın; gelen teklifleri kararlayın. Alıcı kimliği (ad/iletişim) üreticiye ASLA gösterilmez.'
+        : 'EXIMERA tarafından iletilen teklif talepleri. Talep yanıtına alıcı kimliği dahil değildir; teklifler EXIMERA üzerinden iletilir.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+
+      {internal && showRfqForm && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="text-sm font-bold text-slate-800">Yeni RFQ (EXM-RFQ)</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block sm:col-span-2"><span className="block text-xs font-bold text-slate-600 mb-1">Başlık *</span><input value={rfqForm.title} onChange={e => setRfqForm({ ...rfqForm, title: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kategori</span>
+              <select value={rfqForm.categoryId} onChange={e => setRfqForm({ ...rfqForm, categoryId: e.target.value })} className={inpCls}><option value="">—</option>{cats.filter(c => c.active).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Miktar</span><input type="number" min={0} value={rfqForm.quantity} onChange={e => setRfqForm({ ...rfqForm, quantity: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Birim</span><input value={rfqForm.quantityUnit} onChange={e => setRfqForm({ ...rfqForm, quantityUnit: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Hedef Fiyat</span><input type="number" min={0} value={rfqForm.targetPrice} onChange={e => setRfqForm({ ...rfqForm, targetPrice: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Para Birimi</span>
+              <select value={rfqForm.targetCurrency} onChange={e => setRfqForm({ ...rfqForm, targetCurrency: e.target.value })} className={inpCls}>{['USD', 'EUR', 'TRY'].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teklif Son Tarihi</span><input type="date" value={rfqForm.deadline} onChange={e => setRfqForm({ ...rfqForm, deadline: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Şekli</span>
+              <select value={rfqForm.incoterm} onChange={e => setRfqForm({ ...rfqForm, incoterm: e.target.value })} className={inpCls}><option value="">—</option>{['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'DAP', 'DPU', 'DDP'].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Ülke</span><input value={rfqForm.deliveryCountry} onChange={e => setRfqForm({ ...rfqForm, deliveryCountry: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Şehir</span><input value={rfqForm.deliveryCity} onChange={e => setRfqForm({ ...rfqForm, deliveryCity: e.target.value })} className={inpCls} /></label>
+          </div>
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Talep Açıklaması</span><textarea value={rfqForm.description} onChange={e => setRfqForm({ ...rfqForm, description: e.target.value })} rows={3} className={inpCls} /></label>
+          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3">
+            <div className="text-xs font-bold text-amber-700 mb-2">⚠ Alıcı bilgileri — yalnız EXIMERA iç görünümü, üreticiye ASLA gösterilmez</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">Alıcı / Firma</span><input value={rfqForm.buyerName} onChange={e => setRfqForm({ ...rfqForm, buyerName: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">Yetkili Kişi</span><input value={rfqForm.buyerContact} onChange={e => setRfqForm({ ...rfqForm, buyerContact: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">E-posta</span><input value={rfqForm.buyerEmail} onChange={e => setRfqForm({ ...rfqForm, buyerEmail: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">Telefon</span><input value={rfqForm.buyerPhone} onChange={e => setRfqForm({ ...rfqForm, buyerPhone: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-[11px] font-bold text-slate-600 mb-1">Alıcı Referans No</span><input value={rfqForm.buyerRef} onChange={e => setRfqForm({ ...rfqForm, buyerRef: e.target.value })} className={inpCls} /></label>
+            </div>
+            <label className="block mt-2"><span className="block text-[11px] font-bold text-slate-600 mb-1">İç Not (üreticiye görünmez)</span><input value={rfqForm.internalNote} onChange={e => setRfqForm({ ...rfqForm, internalNote: e.target.value })} className={inpCls} /></label>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setShowRfqForm(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+            <button onClick={createRfq} disabled={busy || !rfqForm.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'RFQ Oluştur'}</button>
+          </div>
+        </div>
+      )}
+
+      {internal && assignFor && (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-5 space-y-3">
+          <div className="text-sm font-bold text-slate-800">Firma Ata — {assignFor.title} ({assignFor.rfq_no})</div>
+          <div className="max-h-48 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {companies.map(c => (
+              <label key={c.id} className="flex items-center gap-2 text-sm bg-white rounded-lg border border-slate-200 px-3 py-2 cursor-pointer">
+                <input type="checkbox" checked={assignPick.includes(c.id)} onChange={e => setAssignPick(e.target.checked ? [...assignPick, c.id] : assignPick.filter(x => x !== c.id))} />
+                <span className="truncate">{c.name}</span>
+              </label>
+            ))}
+          </div>
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Üreticiye görünen not (alıcı bilgisi YAZMAYIN)</span><input value={assignNote} onChange={e => setAssignNote(e.target.value)} placeholder="örn. numune gereklidir, teklifinizi EXIMERA üzerinden iletin" className={inpCls} /></label>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setAssignFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+            <button onClick={assign} disabled={busy || !assignPick.length} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Ata ({assignPick.length})</button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {rfqs === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {rfqs !== null && rfqs.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400 text-sm">{internal ? 'RFQ kaydı yok. İlk talebi oluşturun.' : 'Size atanmış teklif talebi yok.'}</div>}
+        {(rfqs || []).map(r => (
+          <div key={r.id} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+            <div className="flex flex-wrap items-center gap-2 justify-between">
+              <div className="min-w-0">
+                <div className="font-bold text-slate-900 flex items-center gap-2"><FileText size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{r.rfq_no}</span> {r.title}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {r.quantity !== null ? `Miktar: ${r.quantity} ${r.quantity_unit || ''} · ` : ''}{r.target_price !== null ? `hedef: ${r.target_price} ${r.target_currency || ''} · ` : ''}{[r.delivery_city, r.delivery_country].filter(Boolean).join(', ') || 'teslim yeri belirtilmedi'}{r.incoterm ? ` · ${r.incoterm}` : ''}
+                </div>
+                {r.description && <div className="text-xs text-slate-600 mt-1 whitespace-pre-wrap">{r.description.slice(0, 240)}</div>}
+                {r.assignment_note && <div className="text-xs text-blue-700 mt-1">EXIMERA notu: {r.assignment_note}</div>}
+                {r.quote_decision_note && <div className="text-xs text-amber-700 mt-1">EXIMERA geri bildirimi: {r.quote_decision_note}</div>}
+              </div>
+              <div className="flex flex-col items-end gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${RFQ_STATUS_TONE[r.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{RFQ_STATUS_LABEL[r.status] || r.status}</span>
+                  {dlBadge(r.deadline)}
+                </div>
+                {internal && <div className="text-[11px] text-slate-400">{r.assign_count ?? 0} firma · {r.quote_count ?? 0} teklif</div>}
+                {!internal && r.quote_status && <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${QUOTE_STATUS_TONE[r.quote_status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>Teklifim: {QUOTE_STATUS_LABEL[r.quote_status] || r.quote_status}{r.quote_version_no ? ` v${r.quote_version_no}` : ''}</span>}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {internal && <>
+                <button onClick={() => openDetail(r)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">Detay & Karar</button>
+                {r.status !== 'tamamlandi' && r.status !== 'iptal' && <button onClick={() => { setAssignFor(r); setAssignPick([]); setAssignNote(''); }} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-blue-50">Firma Ata</button>}
+                {r.status !== 'tamamlandi' && r.status !== 'iptal' && <button onClick={() => cancelRfq(r)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50">İptal</button>}
+                {r.status !== 'tamamlandi' && <button onClick={() => removeRfq(r)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50"><Trash2 size={12} /></button>}
+              </>}
+              {!internal && <>
+                {canEdit && r.quote_id && r.quote_status && ['gonderildi', 'revize'].includes(r.quote_status) && r.status !== 'iptal' && r.status !== 'tamamlandi' && <button onClick={() => openQuote(r)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-blue-50"><span className="inline-flex items-center gap-1"><Pencil size={12} /> Güncelle</span></button>}
+                {canEdit && !r.quote_id && ['atanmis', 'teklif_alindi'].includes(r.status) && <button onClick={() => openQuote(r)} className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"><span className="inline-flex items-center gap-1"><Send size={12} /> Teklif Ver</span></button>}
+                {r.quote_id && r.quote_status && ['gonderildi', 'revize'].includes(r.quote_status) && <button onClick={() => withdraw(r)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50">Çekil</button>}
+                {r.quote_id && <button onClick={() => openVersions(r.quote_id!)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"><span className="inline-flex items-center gap-1"><History size={12} /> Sürümler</span></button>}
+              </>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {quoteFormFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setQuoteFormFor(null)}>
+          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[80vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">{quoteFormFor.quote_id ? 'Teklifi Güncelle' : 'Teklif Ver'} — {quoteFormFor.rfq_no}</h3>
+              <button onClick={() => setQuoteFormFor(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            {quoteFormFor.quote_decision_note && <div className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">EXIMERA geri bildirimi: {quoteFormFor.quote_decision_note}</div>}
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teklif Fiyatı *</span><input type="number" min={0} value={quoteForm.price} onChange={e => setQuoteForm({ ...quoteForm, price: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Para Birimi</span>
+                <select value={quoteForm.currency} onChange={e => setQuoteForm({ ...quoteForm, currency: e.target.value })} className={inpCls}>{['USD', 'EUR', 'TRY'].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Termin (gün)</span><input type="number" min={1} max={730} value={quoteForm.leadTimeDays} onChange={e => setQuoteForm({ ...quoteForm, leadTimeDays: e.target.value })} className={inpCls} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teklif Geçerlilik (son gün)</span><input type="date" value={quoteForm.validUntil} onChange={e => setQuoteForm({ ...quoteForm, validUntil: e.target.value })} className={inpCls} /></label>
+            </div>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teklif Notu</span><textarea value={quoteForm.note} onChange={e => setQuoteForm({ ...quoteForm, note: e.target.value })} rows={3} className={inpCls} placeholder="kapsam, ödeme koşulları, istisnalar…" /></label>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setQuoteFormFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+              <button onClick={submitQuote} disabled={busy || !quoteForm.price.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Gönderiliyor…' : quoteFormFor.quote_id ? `Gönder (v${(quoteFormFor.quote_version_no || 1) + 1})` : 'Teklifi Gönder'}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setDetail(null)}>
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">{detail.rfq.title} <span className="font-mono text-sm text-slate-400">{detail.rfq.rfq_no}</span></h3>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            {detail.rfq.buyer_name !== undefined && (
+              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1">
+                <div className="font-bold text-amber-700">Alıcı bilgileri (yalnız iç görünüm — üreticiye gizli)</div>
+                <div className="text-slate-600">{detail.rfq.buyer_name || '—'} · {detail.rfq.buyer_contact || '—'} · {detail.rfq.buyer_email || '—'} · {detail.rfq.buyer_phone || '—'} · ref: {detail.rfq.buyer_ref || '—'}</div>
+                {detail.rfq.internal_note && <div className="text-slate-500">İç not: {detail.rfq.internal_note}</div>}
+              </div>
+            )}
+            {detail.assignments.length > 0 && (
+              <div>
+                <div className="text-sm font-bold text-slate-700 mb-1">Atanan Firmalar ({detail.assignments.length})</div>
+                {detail.assignments.map(a => <div key={a.id} className="text-xs text-slate-600">{a.company_name || '—'} · {a.status === 'acik' ? 'açık' : a.status}{a.note ? ` · ${a.note}` : ''}</div>)}
+              </div>
+            )}
+            <div className="flex gap-2 items-center">
+              <input value={decisionNote} onChange={e => setDecisionNote(e.target.value)} placeholder="karar notu (üretici görür: revizyon gerekçesi / red gerekçesi)" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs" />
+            </div>
+            <div>
+              <div className="text-sm font-bold text-slate-700 mb-2">Gelen Teklifler ({detail.quotes.length})</div>
+              {detail.quotes.length === 0 && <div className="text-sm text-slate-400">Henüz teklif yok.</div>}
+              <div className="space-y-2">
+                {detail.quotes.map(q => (
+                  <div key={q.id} className="rounded-xl border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-slate-800">{q.company_name || '—'} <span className="font-mono text-xs text-slate-400">{q.quote_no}</span></div>
+                        <div className="text-xs text-slate-600">{q.price !== null ? `${q.price} ${q.currency || ''}` : '—'} · termin {q.lead_time_days ?? '—'}g · geçerlilik {q.valid_until ? fmtDay(q.valid_until) : '—'} · v{q.version_no}</div>
+                        {q.note && <div className="text-xs text-slate-500 mt-1">{q.note}</div>}
+                        {q.decision_note && <div className="text-xs text-amber-700 mt-1">Karar notu: {q.decision_note}</div>}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${QUOTE_STATUS_TONE[q.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{QUOTE_STATUS_LABEL[q.status] || q.status}</span>
+                        {['gonderildi', 'revize'].includes(q.status) && ['atanmis', 'teklif_alindi'].includes(detail.rfq.status) && <>
+                          <button disabled={busy} onClick={() => decide(q.id, 'kabul')} className="px-2 py-1 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">Kabul</button>
+                          <button disabled={busy} onClick={() => decide(q.id, 'revize')} className="px-2 py-1 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-50">Revizyon İste</button>
+                          <button disabled={busy} onClick={() => decide(q.id, 'red')} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Reddet</button>
+                        </>}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

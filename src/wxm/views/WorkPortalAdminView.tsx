@@ -137,6 +137,7 @@ interface ProducerAuditRow { id: string; audit_date: string; performed_by: strin
 interface ProducerProductRow { id: string; code: string | null; name: string; category_name: string | null; hs_code: string | null; moq_quantity: number | null; unit: string | null; lead_time_days: number | null; status: string; status_note: string | null; version_no: number; published_by: string | null; }
 interface ProducerCategoryRow { id: string; name: string; sort_order: number; active: boolean }
 interface ProducerCapacityRow { id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; utilization: number | null; }
+interface ProducerQuoteRow { id: string; quote_no: string; rfq_no: string | null; rfq_title: string | null; status: string; price: number | null; currency: string | null; lead_time_days: number | null; version_no: number; decision_note: string | null; created_at: string; }
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
@@ -147,6 +148,7 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
   const [products, setProducts] = useState<ProducerProductRow[]>([]);
   const [categories, setCategories] = useState<ProducerCategoryRow[]>([]);
   const [capacityPlans, setCapacityPlans] = useState<ProducerCapacityRow[]>([]);
+  const [quotes, setQuotes] = useState<ProducerQuoteRow[]>([]);
   const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -166,6 +168,7 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
         try { const pr = await apiRequest(`${apiBase}/products?${q}`); setProducts(pr.products || []); } catch { setProducts([]); }
         try { const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); } catch { setCategories([]); }
         try { const cp = await apiRequest(`${apiBase}/capacity-plans?${q}`); setCapacityPlans(cp.plans || []); } catch { setCapacityPlans([]); }
+        try { const qt = await apiRequest(`${apiBase}/quotes?${q}`); setQuotes(qt.quotes || []); } catch { setQuotes([]); }
       } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -342,6 +345,19 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               <span className="text-slate-600 dark:text-slate-300">{cp.factory_name || '—'}</span>
               <span className="text-xs text-slate-500">plan {cp.planned_monthly ?? '—'} · gerçekleşen {cp.actual_monthly ?? '—'}</span>
               <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${cp.utilization !== null && cp.utilization > 100 ? 'bg-red-50 text-red-700 border-red-200' : cp.utilization !== null && cp.utilization >= 80 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>{cp.utilization !== null ? `%${cp.utilization}` : '—'}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">RFQ Teklifleri ({quotes.length})</div>
+          {quotes.length === 0 && <div className="text-sm text-slate-400">Bu firmanın teklifi yok.</div>}
+          {quotes.map(q0 => (
+            <div key={q0.id} className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">{q0.quote_no}</span>
+              <span className="text-slate-600 dark:text-slate-300">{q0.rfq_no} — {q0.rfq_title || '—'}</span>
+              <span className="text-xs text-slate-500">{q0.price !== null ? `${q0.price} ${q0.currency || ''}` : '—'} · termin {q0.lead_time_days ?? '—'}g · v{q0.version_no}</span>
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${q0.status === 'kabul' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20' : q0.status === 'red' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : q0.status === 'revize' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20' : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20'}`}>{q0.status === 'gonderildi' ? 'Gönderildi' : q0.status === 'kabul' ? 'KABUL ✓' : q0.status === 'red' ? 'Reddedildi' : q0.status === 'revize' ? 'Revizyon İstendi' : 'Çekildi'}</span>
             </div>
           ))}
         </div>

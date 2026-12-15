@@ -252,6 +252,48 @@ export class SQLiteStore {
         this.db.prepare('INSERT OR IGNORE INTO product_categories(id,name,sort_order,active,created_at) VALUES(?,?,?,?,?)')
           .run(randomUUID(), catName, i, 1, new Date().toISOString());
       }
+      // v5 — Manufacturer Portal FAZ 4 (P1.4): RFQ (EXM-RFQ) + teklif versiyonlama.
+      // ALICI KİMLİĞİ (buyer_*) ASLA üreticiye dönmez — yalnız admin görünümü (Master kuralı).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS rfqs(
+          id TEXT PRIMARY KEY, rfq_no TEXT UNIQUE,
+          title TEXT NOT NULL, category_id TEXT, sector TEXT, description TEXT,
+          quantity REAL, quantity_unit TEXT, target_price REAL, target_currency TEXT,
+          delivery_country TEXT, delivery_city TEXT, deadline TEXT, incoterm TEXT,
+          buyer_name TEXT, buyer_contact TEXT, buyer_email TEXT, buyer_phone TEXT, buyer_ref TEXT,
+          internal_note TEXT,
+          status TEXT NOT NULL DEFAULT 'taslak', winner_quote_id TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_rfqs_status ON rfqs(status);
+        CREATE TABLE IF NOT EXISTS rfq_assignments(
+          id TEXT PRIMARY KEY, rfq_id TEXT NOT NULL REFERENCES rfqs(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL, note TEXT, status TEXT NOT NULL DEFAULT 'acik',
+          assigned_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(rfq_id, company_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_rfq_assignments_company ON rfq_assignments(company_id);
+        CREATE TABLE IF NOT EXISTS quotes(
+          id TEXT PRIMARY KEY, quote_no TEXT UNIQUE,
+          rfq_id TEXT NOT NULL REFERENCES rfqs(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'gonderildi',
+          price REAL, currency TEXT, lead_time_days INTEGER, valid_until TEXT, note TEXT,
+          version_no INTEGER NOT NULL DEFAULT 1,
+          decided_by TEXT, decided_at TEXT, decision_note TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT,
+          UNIQUE(rfq_id, company_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_quotes_company ON quotes(company_id);
+        CREATE TABLE IF NOT EXISTS quote_versions(
+          id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+          version_no INTEGER NOT NULL, payload TEXT NOT NULL,
+          changed_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(quote_id, version_no)
+        );
+        CREATE INDEX IF NOT EXISTS idx_quote_versions_quote ON quote_versions(quote_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(5,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

@@ -123,21 +123,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -1079,6 +1079,301 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       audit(kind, 'capacity.updated', { by: session.username, companyId, factoryId, period, planned, actual, created }, companyId);
       res.json({ ok: true, id, created, utilization: planned && planned > 0 && actual !== null ? Math.round((actual / planned) * 1000) / 10 : null });
     } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Kapasite planı kaydedilemedi.' }); }
+  });
+
+  // ══ P1.4: RFQ (EXM-RFQ) + teklif versiyonlama ══
+  // ALICI KİMLİĞİ KURALI (Master): buyer_name/contact/email/phone/buyer_ref + internal_note
+  // yalnız admin görüntüsünde bulunur; üretici uçlarında SELECT listesinde bile yoktur.
+
+  const RFQ_STATUSES = ['taslak', 'atanmis', 'teklif_alindi', 'tamamlandi', 'iptal'];
+  const INCOTERMS = ['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'DAP', 'DPU', 'DDP'];
+  const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+  const today = () => new Date().toISOString().slice(0, 10);
+
+  /** Üreticiye giden RFQ nesnesinden alıcı kimliği + iç notu soyar (savunma katmanı). */
+  function rfqForProducer(r: Record<string, unknown>) {
+    const copy: Record<string, unknown> = { ...r };
+    for (const k of ['buyer_name', 'buyer_contact', 'buyer_email', 'buyer_phone', 'buyer_ref', 'internal_note', 'winner_quote_id']) delete copy[k];
+    return copy;
+  }
+
+  /** Sıralı belge numarası: EXM-RFQ-2026-0001 / EXM-QUO-2026-0001 (çakışmada artırır). */
+  async function nextSeqNo(db: DBStore['db'], table: 'rfqs' | 'quotes', col: 'rfq_no' | 'quote_no', prefix: string): Promise<string> {
+    const year = new Date().getFullYear();
+    const like = `${prefix}-${year}-%`;
+    const row = await db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE ${col} LIKE ?`).get(like) as { c: number } | undefined;
+    let seq = Number(row?.c || 0) + 1;
+    for (let t = 0; t < 20; t++) {
+      const no = `${prefix}-${year}-${String(seq).padStart(4, '0')}`;
+      const dup = await db.prepare(`SELECT 1 x FROM ${table} WHERE ${col}=?`).get(no) as unknown;
+      if (!dup) return no;
+      seq++;
+    }
+    throw new Error('Belge numarası üretilemedi.');
+  }
+
+  // ── admin: RFQ oluştur (alıcı bilgileriyle) ──
+  router.post('/rfqs', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'RFQ yalnız EXIMERA iç birimi tarafından oluşturulur.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const b = req.body || {};
+      const title = str(b.title, 200, true)!;
+      const deadline = str(b.deadline, 10);
+      if (deadline && !DATE_RE.test(deadline)) throw new Error('Teklif son tarihi YYYY-AA-GG olmalı.');
+      const incoterm = str(b.incoterm, 5)?.toUpperCase() || null;
+      if (incoterm && !INCOTERMS.includes(incoterm)) throw new Error('Geçersiz teslim şekli (EXW/FCA/FOB/CFR/CIF/DAP/DPU/DDP).');
+      let categoryId: string | null = null;
+      if (b.categoryId) {
+        const cat = await db.prepare('SELECT id FROM product_categories WHERE id=? AND active=1').get(String(b.categoryId)) as { id: string } | undefined;
+        if (!cat) throw new Error('Kategori bulunamadı veya pasif.');
+        categoryId = cat.id;
+      }
+      const buyerEmail = str(b.buyerEmail, 200);
+      if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) throw new Error('Alıcı e-postası geçersiz.');
+      const id = randomUUID(); const now = new Date().toISOString();
+      const rfqNo = await nextSeqNo(db, 'rfqs', 'rfq_no', 'EXM-RFQ');
+      await db.prepare(`INSERT INTO rfqs(id,rfq_no,title,category_id,sector,description,quantity,quantity_unit,target_price,target_currency,delivery_country,delivery_city,deadline,incoterm,buyer_name,buyer_contact,buyer_email,buyer_phone,buyer_ref,internal_note,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        .run(id, rfqNo, title, categoryId, str(b.sector, 40), str(b.description, 4000), PN(b.quantity), str(b.quantityUnit, 20), PN(b.targetPrice, 1000000000000), str(b.targetCurrency, 10)?.toUpperCase() || null, str(b.deliveryCountry, 80), str(b.deliveryCity, 80), deadline, incoterm, str(b.buyerName, 150), str(b.buyerContact, 150), buyerEmail, str(b.buyerPhone, 50), str(b.buyerRef, 100), str(b.internalNote, 1000), 'taslak', session.username, now, now);
+      audit(kind, 'rfq.created', { by: session.username, rfqId: id, rfqNo }, '');
+      res.json({ ok: true, id, rfqNo });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'RFQ kaydedilemedi.' }); }
+  });
+
+  // ── RFQ listesi: admin → tümü (alıcı dahil); üretici → yalnız kendine atananlar (soyulmuş) ──
+  router.get('/rfqs', guard, requireModule('rfq', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    if (kind !== 'uretici') { res.json({ rfqs: [] }); return; }
+    if (session.role === 'admin') {
+      const rows = await db.prepare(`SELECT r.*, (SELECT COUNT(*) FROM rfq_assignments a WHERE a.rfq_id=r.id) assign_count, (SELECT COUNT(*) FROM quotes q WHERE q.rfq_id=r.id AND q.deleted_at IS NULL AND q.status!='cekildi') quote_count FROM rfqs r WHERE r.deleted_at IS NULL ORDER BY r.created_at DESC`).all() as Record<string, unknown>[];
+      res.json({ rfqs: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ rfqs: [] }); return; }
+    const rows = await db.prepare(`SELECT r.id,r.rfq_no,r.title,r.category_id,r.sector,r.description,r.quantity,r.quantity_unit,r.target_price,r.target_currency,r.delivery_country,r.delivery_city,r.deadline,r.incoterm,r.status,r.created_at,r.updated_at, a.id AS assignment_id, a.note AS assignment_note, a.created_at AS assigned_at, q.id AS quote_id, q.status AS quote_status, q.version_no AS quote_version_no, q.price AS quote_price, q.currency AS quote_currency, q.decision_note AS quote_decision_note FROM rfq_assignments a JOIN rfqs r ON r.id=a.rfq_id AND r.deleted_at IS NULL LEFT JOIN quotes q ON q.rfq_id=r.id AND q.company_id=a.company_id AND q.deleted_at IS NULL WHERE a.company_id=? ORDER BY r.created_at DESC`).all(session.companyId) as Record<string, unknown>[];
+    res.json({ rfqs: rows.map(rfqForProducer) });
+  });
+
+  // ── RFQ detayı ──
+  router.get('/rfqs/:id', guard, requireModule('rfq', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const rfq = await db.prepare('SELECT * FROM rfqs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!rfq) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    if (session.role === 'admin') {
+      const assignments = await db.prepare(`SELECT a.*, c.name AS company_name FROM rfq_assignments a LEFT JOIN companies c ON c.id=a.company_id WHERE a.rfq_id=? ORDER BY a.created_at`).all(String(req.params.id)) as Record<string, unknown>[];
+      const quotes = await db.prepare(`SELECT q.*, c.name AS company_name FROM quotes q LEFT JOIN companies c ON c.id=q.company_id WHERE q.rfq_id=? AND q.deleted_at IS NULL ORDER BY q.created_at DESC`).all(String(req.params.id)) as Record<string, unknown>[];
+      res.json({ rfq, assignments, quotes });
+      return;
+    }
+    if (!session.companyId) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    const asg = await db.prepare("SELECT id,note,status,created_at FROM rfq_assignments WHERE rfq_id=? AND company_id=?").get(String(req.params.id), session.companyId) as { id: string; note: string | null; status: string; created_at: string } | undefined;
+    if (!asg) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    const myQuote = await db.prepare('SELECT id,quote_no,status,price,currency,lead_time_days,valid_until,note,version_no,decided_by,decided_at,decision_note,created_at,updated_at FROM quotes WHERE rfq_id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), session.companyId) as Record<string, unknown> | undefined;
+    res.json({ rfq: rfqForProducer(rfq), assignment: asg, myQuote: myQuote || null });
+  });
+
+  // ── admin: firma atama ──
+  router.post('/rfqs/:id/assign', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Atama yalnız EXIMERA iç birimi tarafından yapılır.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rfq = await db.prepare('SELECT id,status FROM rfqs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; status: string } | undefined;
+    if (!rfq) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    if (rfq.status === 'tamamlandi' || rfq.status === 'iptal') { res.status(400).json({ error: 'Tamamlanan/iptal RFQya firma atanamaz.' }); return; }
+    const companyIds = Array.isArray(req.body?.companyIds) ? req.body.companyIds.map(String).slice(0, 50) : (req.body?.companyId ? [String(req.body.companyId)] : []);
+    if (!companyIds.length) { res.status(400).json({ error: 'En az bir firma seçin.' }); return; }
+    const note = str(req.body?.note, 500);
+    const now = new Date().toISOString();
+    let added = 0;
+    try {
+      for (const cid of companyIds) {
+        const comp = await db.prepare('SELECT id FROM companies WHERE id=? AND deleted_at IS NULL').get(cid) as { id: string } | undefined;
+        if (!comp) throw new Error('Firma bulunamadı.');
+        const r = await db.prepare('INSERT OR IGNORE INTO rfq_assignments(id,rfq_id,company_id,note,status,assigned_by,created_at) VALUES(?,?,?,?,?,?,?)').run(randomUUID(), rfq.id, cid, note, 'acik', session.username, now);
+        added += Number((r as unknown as { changes?: number }).changes || 0);
+      }
+      if (rfq.status === 'taslak') await db.prepare("UPDATE rfqs SET status='atanmis', updated_at=? WHERE id=?").run(now, rfq.id);
+      audit(kind, 'rfq.assigned', { by: session.username, rfqId: rfq.id, companies: companyIds.length, added }, '');
+      res.json({ ok: true, added, total: companyIds.length });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Atama başarısız.' }); }
+  });
+
+  // ── admin: RFQ düzenle / durum / sil ──
+  router.patch('/rfqs/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'RFQ düzenleme yalnız EXIMERA iç biriminde.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rfq = await db.prepare('SELECT id,status,deadline FROM rfqs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; status: string; deadline: string | null } | undefined;
+    if (!rfq) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      const sets: string[] = []; const vals: (string | number | null)[] = [];
+      const mapS: Array<[string, string, number]> = [['title', 'title', 200], ['description', 'description', 4000], ['sector', 'sector', 40], ['quantityUnit', 'quantity_unit', 20], ['targetCurrency', 'target_currency', 10], ['deliveryCountry', 'delivery_country', 80], ['deliveryCity', 'delivery_city', 80], ['buyerName', 'buyer_name', 150], ['buyerContact', 'buyer_contact', 150], ['buyerEmail', 'buyer_email', 200], ['buyerPhone', 'buyer_phone', 50], ['buyerRef', 'buyer_ref', 100], ['internalNote', 'internal_note', 1000], ['categoryId', 'category_id', 64]];
+      for (const [k, col, max] of mapS) {
+        if (b[k] === undefined) continue;
+        if (col === 'title' && !String(b[k]).trim()) throw new Error('Başlık zorunlu.');
+        sets.push(`${col}=?`); vals.push(str(b[k], max));
+      }
+      if (b.quantity !== undefined) { sets.push('quantity=?'); vals.push(PN(b.quantity)); }
+      if (b.targetPrice !== undefined) { sets.push('target_price=?'); vals.push(PN(b.targetPrice, 1000000000000)); }
+      if (b.deadline !== undefined) { const d = str(b.deadline, 10); if (d && !DATE_RE.test(d)) throw new Error('Teklif son tarihi YYYY-AA-GG olmalı.'); sets.push('deadline=?'); vals.push(d); }
+      if (b.incoterm !== undefined) { const ic = str(b.incoterm, 5)?.toUpperCase() || null; if (ic && !INCOTERMS.includes(ic)) throw new Error('Geçersiz teslim şekli.'); sets.push('incoterm=?'); vals.push(ic); }
+      const statusReq = typeof b.status === 'string' ? b.status : null;
+      if (statusReq) {
+        if (!['taslak', 'iptal'].includes(statusReq)) throw new Error('Durum yalnız taslak/iptal olarak değiştirilir (atanmis/teklif_alindi/tamamlandi otomatik).');
+        if (statusReq === 'taslak' && rfq.status === 'tamamlandi') throw new Error('Tamamlanan RFQ taslağa alınamaz.');
+        sets.push('status=?'); vals.push(statusReq);
+      }
+      if (!sets.length) { res.json({ ok: true, changed: false }); return; }
+      sets.push('updated_at=?'); vals.push(new Date().toISOString());
+      await db.prepare(`UPDATE rfqs SET ${sets.join(',')} WHERE id=?`).run(...vals, rfq.id);
+      audit(kind, 'rfq.updated', { by: session.username, rfqId: rfq.id, status: statusReq }, '');
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.delete('/rfqs/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'RFQ silme yalnız EXIMERA iç biriminde.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rfq = await db.prepare('SELECT id,status FROM rfqs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; status: string } | undefined;
+    if (!rfq) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+    if (rfq.status === 'tamamlandi') { res.status(400).json({ error: 'Tamamlanan RFQ silinemez (kayıt bütünlüğü).' }); return; }
+    await db.prepare('UPDATE rfqs SET deleted_at=? WHERE id=?').run(new Date().toISOString(), rfq.id);
+    audit(kind, 'rfq.deleted', { by: session.username, rfqId: rfq.id }, '');
+    res.json({ ok: true });
+  });
+
+  // ── üretici: teklif gönder (EXM-QUO) ──
+  router.post('/quotes', guard, requireModule('rfq', 'edit'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici' || !session.companyId) { res.status(400).json({ error: 'Teklif yalnız üretici firma oturumu ile verilir.' }); return; }
+    const companyId = session.companyId;
+    const db = getWorkStore(kind).db;
+    try {
+      const rfqId = String(req.body?.rfqId || '');
+      const rfq = await db.prepare('SELECT id,rfq_no,status,deadline FROM rfqs WHERE id=? AND deleted_at IS NULL').get(rfqId) as { id: string; rfq_no: string; status: string; deadline: string | null } | undefined;
+      if (!rfq) { res.status(404).json({ error: 'RFQ bulunamadı.' }); return; }
+      const asg = await db.prepare("SELECT id FROM rfq_assignments WHERE rfq_id=? AND company_id=? AND status='acik'").get(rfqId, companyId) as { id: string } | undefined;
+      if (!asg) { res.status(403).json({ error: 'Bu RFQ size atanmadı.' }); return; }
+      if (rfq.status === 'iptal') throw new Error('RFQ iptal edilmiş — teklif verilemez.');
+      if (rfq.status === 'tamamlandi') throw new Error('RFQ tamamlandı — teklif verilemez.');
+      if (rfq.deadline && DATE_RE.test(rfq.deadline) && rfq.deadline < today()) throw new Error(`Teklif son tarihi geçti (${rfq.deadline}).`);
+      const existing = await db.prepare('SELECT id FROM quotes WHERE rfq_id=? AND company_id=? AND deleted_at IS NULL').get(rfqId, companyId) as { id: string } | undefined;
+      if (existing) throw new Error('Bu RFQ için teklifiniz zaten var — güncelleme için teklifi düzenleyin.');
+      const price = PN(req.body?.price, 1000000000000);
+      if (price === null) throw new Error('Teklif fiyatı zorunlu.');
+      const leadTimeDays = req.body?.leadTimeDays === '' || req.body?.leadTimeDays === null || req.body?.leadTimeDays === undefined ? null : (() => { const n = Number(req.body.leadTimeDays); if (!Number.isInteger(n) || n < 1 || n > 730) throw new Error('Termin 1-730 gün olmalı.'); return n; })();
+      const validUntil = str(req.body?.validUntil, 10);
+      if (validUntil && !DATE_RE.test(validUntil)) throw new Error('Geçerlilik tarihi YYYY-AA-GG olmalı.');
+      const id = randomUUID(); const now = new Date().toISOString();
+      const quoteNo = await nextSeqNo(db, 'quotes', 'quote_no', 'EXM-QUO');
+      const currency = str(req.body?.currency, 10)?.toUpperCase() || 'USD';
+      const note = str(req.body?.note, 2000);
+      db.exec('BEGIN TRANSACTION');
+      try {
+        await db.prepare(`INSERT INTO quotes(id,quote_no,rfq_id,company_id,status,price,currency,lead_time_days,valid_until,note,version_no,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?)`)
+          .run(id, quoteNo, rfqId, companyId, 'gonderildi', price, currency, leadTimeDays, validUntil, note, now, now);
+        const payload = JSON.stringify({ price, currency, leadTimeDays, validUntil, note });
+        await db.prepare('INSERT INTO quote_versions(id,quote_id,version_no,payload,changed_by,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), id, 1, payload, session.username, now);
+        if (rfq.status === 'atanmis') await db.prepare("UPDATE rfqs SET status='teklif_alindi', updated_at=? WHERE id=?").run(now, rfqId);
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      audit(kind, 'quote.submitted', { by: session.username, companyId, rfqId, quoteId: id, quoteNo, version: 1 }, companyId);
+      res.json({ ok: true, id, quoteNo, version: 1 });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Teklif kaydedilemedi.' }); }
+  });
+
+  // ── teklif listesi: üretici → kendi teklifleri; admin → ?rfqId= filtreli (firma adıyla) ──
+  router.get('/quotes', guard, requireModule('rfq', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    if (kind !== 'uretici') { res.json({ quotes: [] }); return; }
+    if (session.role === 'admin') {
+      const rfqId = String(req.query.rfqId || '');
+      const rows = await db.prepare(`SELECT q.*, c.name AS company_name, r.rfq_no, r.title AS rfq_title FROM quotes q LEFT JOIN companies c ON c.id=q.company_id LEFT JOIN rfqs r ON r.id=q.rfq_id WHERE q.deleted_at IS NULL ${rfqId ? 'AND q.rfq_id=?' : ''} ORDER BY q.created_at DESC`).all(...(rfqId ? [rfqId] : [])) as Record<string, unknown>[];
+      res.json({ quotes: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ quotes: [] }); return; }
+    const rows = await db.prepare(`SELECT q.id,q.quote_no,q.rfq_id,q.status,q.price,q.currency,q.lead_time_days,q.valid_until,q.note,q.version_no,q.decided_by,q.decided_at,q.decision_note,q.created_at,q.updated_at, r.rfq_no, r.title AS rfq_title FROM quotes q LEFT JOIN rfqs r ON r.id=q.rfq_id WHERE q.company_id=? AND q.deleted_at IS NULL ORDER BY q.created_at DESC`).all(session.companyId) as Record<string, unknown>[];
+    res.json({ quotes: rows });
+  });
+
+  // ── teklif güncelleme/karar ──
+  router.patch('/quotes/:id', guard, requireModule('rfq', 'edit'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    if (kind !== 'uretici') { res.status(403).json({ error: 'Teklif modülü yalnız üretici portalındadır.' }); return; }
+    const quote = await db.prepare('SELECT q.*, r.status AS rfq_status, r.deadline AS rfq_deadline FROM quotes q LEFT JOIN rfqs r ON r.id=q.rfq_id WHERE q.id=? AND q.deleted_at IS NULL').get(String(req.params.id)) as (Record<string, unknown> & { rfq_status: string; rfq_deadline: string | null }) | undefined;
+    if (!quote) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
+    const b = req.body || {};
+    const isAdmin = session.role === 'admin';
+    try {
+      if (!isAdmin) {
+        if (!session.companyId || session.companyId !== quote.company_id) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
+        // ── üretici: çekilme ──
+        if (b.status === 'cekildi') {
+          if (!['gonderildi', 'revize'].includes(String(quote.status))) throw new Error('Bu durumda teklif çekilemez.');
+          await db.prepare("UPDATE quotes SET status='cekildi', updated_at=? WHERE id=?").run(new Date().toISOString(), String(quote.id));
+          audit(kind, 'quote.withdrawn', { by: session.username, companyId: String(session.companyId) }, String(session.companyId));
+          res.json({ ok: true, status: 'cekildi' });
+          return;
+        }
+        // ── üretici: içerik güncelleme → yeni versiyon ──
+        if (!['gonderildi', 'revize'].includes(String(quote.status))) throw new Error('Kabul/red görmüş teklif güncellenemez.');
+        if (quote.rfq_status === 'iptal') throw new Error('RFQ iptal edilmiş.');
+        if (quote.rfq_status === 'tamamlandi') throw new Error('RFQ tamamlandı.');
+        if (quote.rfq_deadline && DATE_RE.test(quote.rfq_deadline) && quote.rfq_deadline < today()) throw new Error(`Teklif son tarihi geçti (${quote.rfq_deadline}).`);
+        const price = b.price !== undefined ? PN(b.price, 1000000000000) : (quote.price as number | null);
+        if (price === null) throw new Error('Teklif fiyatı zorunlu.');
+        const currency = b.currency !== undefined ? str(b.currency, 10)?.toUpperCase() || 'USD' : (quote.currency as string | null);
+        const leadTimeDays = b.leadTimeDays !== undefined ? (b.leadTimeDays === '' || b.leadTimeDays === null ? null : (() => { const n = Number(b.leadTimeDays); if (!Number.isInteger(n) || n < 1 || n > 730) throw new Error('Termin 1-730 gün olmalı.'); return n; })()) : (quote.lead_time_days as number | null);
+        const validUntil = b.validUntil !== undefined ? str(b.validUntil, 10) : (quote.valid_until as string | null);
+        if (validUntil && !DATE_RE.test(validUntil)) throw new Error('Geçerlilik tarihi YYYY-AA-GG olmalı.');
+        const note = b.note !== undefined ? str(b.note, 2000) : (quote.note as string | null);
+        const now = new Date().toISOString();
+        const newVersion = Number(quote.version_no) + 1;
+        db.exec('BEGIN TRANSACTION');
+        try {
+          await db.prepare('UPDATE quotes SET price=?,currency=?,lead_time_days=?,valid_until=?,note=?,version_no=?,status=?,updated_at=? WHERE id=?').run(price, currency, leadTimeDays, validUntil, note, newVersion, 'gonderildi', now, String(quote.id));
+          const payload = JSON.stringify({ price, currency, leadTimeDays, validUntil, note });
+          await db.prepare('INSERT INTO quote_versions(id,quote_id,version_no,payload,changed_by,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), String(quote.id), newVersion, payload, session.username, now);
+          db.exec('COMMIT');
+        } catch (err) { db.exec('ROLLBACK'); throw err; }
+        audit(kind, 'quote.updated', { by: session.username, companyId: String(session.companyId) }, String(session.companyId));
+        res.json({ ok: true, version: newVersion, status: 'gonderildi' });
+        return;
+      }
+      // ── admin kararları ──
+      if (!['kabul', 'red', 'revize'].includes(String(b.status))) throw new Error('Karar kabul/red/revize olmalı.');
+      if (!['gonderildi', 'revize'].includes(String(quote.status))) throw new Error('Bu teklif zaten karara bağlanmış.');
+      if (!['atanmis', 'teklif_alindi'].includes(quote.rfq_status)) throw new Error('RFQ bu durumda karar alamaz.');
+      const decisionNote = str(b.decisionNote, 500);
+      const now = new Date().toISOString();
+      const st = String(b.status);
+      await db.prepare('UPDATE quotes SET status=?,decided_by=?,decided_at=?,decision_note=?,updated_at=? WHERE id=?').run(st, session.username, now, decisionNote, now, String(quote.id));
+      if (st === 'kabul') {
+        await db.prepare("UPDATE rfqs SET status='tamamlandi', winner_quote_id=?, updated_at=? WHERE id=?").run(String(quote.id), now, String(quote.rfq_id));
+      }
+      audit(kind, 'quote.decided', { by: session.username, quoteId: quote.id, decision: st, rfqId: quote.rfq_id }, quote.company_id as string);
+      res.json({ ok: true, status: st });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'İşlem başarısız.' }); }
+  });
+
+  // ── teklif sürüm geçmişi: sahibi veya admin ──
+  router.get('/quotes/:id/versions', guard, requireModule('rfq', 'view'), async (req, res) => {
+    const session = user(res);
+    const db = getWorkStore(kind).db;
+    const quote = await db.prepare('SELECT id,company_id,version_no FROM quotes WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; version_no: number } | undefined;
+    if (!quote) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
+    if (!(session.role === 'admin' || session.companyId === quote.company_id)) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,version_no,payload,changed_by,created_at FROM quote_versions WHERE quote_id=? ORDER BY version_no DESC').all(quote.id) as { id: string; version_no: number; payload: string; changed_by: string | null; created_at: string }[];
+    res.json({ versions: rows.map(v => ({ ...v, payload: JSON.parse(v.payload) })) });
   });
 
   router.get('/onboarding', guard, async (req, res) => {

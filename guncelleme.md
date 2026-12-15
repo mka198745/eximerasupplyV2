@@ -1064,11 +1064,69 @@ kapatın → **Fabrika Çıkış Onayı** verin (engel varsa liste döner) →
 
 ---
 
+## 20) v28 — Üretici portalı P1.7: sipariş faturaları + ödemeler + PO bazlı mesajlaşma (Master FAZ 7)
+
+- **Şema v8** (uretici.sqlite — ilk boot'ta v7→v8 OTOMATİK göç):
+  `po_invoices` (EXM-INV-2026-…; proforma/final; bekliyor → kismi_odendi →
+  odendi; iptal) + `po_payments` (havale/kredi_karti/cek/senet/diger +
+  referans) + `po_messages` (PO bazlı thread; taraf: firma/eximera; okundu
+  takibi read_at).
+- **Fatura & Ödemeler bölümü (üretici portalı):** fatura listesi (tutar,
+  ödenen, kalan bakiye, vade) + fatura detayı (kalem listesi + ödeme
+  geçmişi). **Fatura kesme ve ödeme kaydı yalnız EXIMERA iç birımında** —
+  üretici yalnız izler (RBAC 'finance': tüm üretici rolleri v1e0; employee v0).
+- **Fatura kuralları (sunucuda zorunlu):** fatura yalnız **üretici kabulü
+  yapılmış** siparişte kesilir; tutar > 0; geçersiz para birimi PO para
+  birimine düşer; **ödeme toplamı fatura tutarını aşamaz** (kalan tutar
+  hata mesajında); tamamlanınca durum otomatik 'odendi'; ödenmiş fatura
+  iptal edilemez; iptal faturaya ödeme yazılamaz. Ödeme kayıtları
+  eklemeli (append-only) tutulur.
+- **Mesajlar bölümü (üretici portalı):** sipariş bazlı sohbet — EXIMERA
+  ile yazışma. Karşı taraf thread'i açtığında mesajlar otomatik "okundu"
+  olur; sipariş listesinde "● N yeni mesaj" rozeti; EXIMERA tarafında
+  gelen kutusu (firma/durum başına okunmamış sayacı).
+- **EXIMERA yönetim görünümü:** firma detayında Finans & Mesajlaşma
+  bloğu — sipariş seç → fatura kes (proforma/final + kalem + vade) →
+  ödeme kaydet (yöntem + referans) → fatura iptal; mesaj sekmesinde
+  thread + cevap. PO satırlarında ÖDENDİ/KISMİ ÖDENDİ + yeni mesaj
+  rozetleri.
+- **integration_events:** invoice.created, invoice.status_changed,
+  payment.recorded, message.sent (idempotency anahtarlı).
+
+### 20a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v28 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v28-$(date +%F) && cp data/*.sqlite ~/yedek-v28-$(date +%F)/
+```
+
+İlk boot'ta uretici.sqlite **v7→v8 göçü otomatik** (mevcut veriler korunur).
+
+### 20b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 8
+```
+
+Tarayıcı: EXIMERA girişinde firma detay → Finans & Mesajlaşma → sipariş
+seç → fatura kes → ödeme kaydet (kalan bakiye sıfırlanır). Üretici
+girişinde **Fatura & Ödemeler** (durumlar) ve **Mesajlar** (sohbet)
+bölümleri görünür.
+
+### 20c) Bir sonraki faz
+
+**P1.8 (zip v29):** 8 AI asistanı (Master FAZ 8). Ardından P1.9 raporlar.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v27 (güncel)** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
+| **v28 (güncel)** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
+| **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
 | **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
 | v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
 | v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |

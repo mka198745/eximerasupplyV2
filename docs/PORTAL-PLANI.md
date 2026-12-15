@@ -400,3 +400,11 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > görünür; çare mix-blend-multiply; (2) App.tsx client router'da
 > /giris rotası UnifiedLogin render eder — düzen yalnız return bloğunda
 > değişti, mantık satırları dokunulmadı.
+
+> **P2.5 DURUMU: TAMAMLANDI** (v36). Admin giriş sayfası (ADMIN_MODE kök)
+> 2 sütun: sol %42 krem (#F5EFE0) + eximera-logo-full.png, sağ — mevcut
+> açık tema giriş kartı (passkey/geçici/şifresiz akışlar aynen). Login.tsx
+> yalnız return sarmalaması — signIn/verifyPasskey/finishLogin satırları
+> dokunulmadı. v35 ile aynı görsel dil. Test: admin kök 200 + passkey/
+> status 200 (port 3001 izole kurulum). Ders: pkill -f kendi bash
+> komut satırını da yakalar — "[s]" regex hilesi kullan.

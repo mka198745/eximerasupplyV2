@@ -76,7 +76,14 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-between relative overflow-hidden font-sans">
+    <div className="min-h-screen flex flex-col lg:flex-row">
+      {/* Sol sütun — şirket logosu, krem arka plan (v36) */}
+      <div className="lg:w-[42%] bg-[#F5EFE0] flex items-center justify-center px-10 py-12 lg:px-14 lg:py-0 border-b lg:border-b-0 lg:border-r border-slate-300/60">
+        <img src="/eximera-logo-full.png" alt="EXIMERA Supply Chain — One Partner. Full Control." className="w-full max-w-[240px] lg:max-w-[360px] h-auto" />
+      </div>
+
+      {/* Sağ sütun — güvenli yönetici girişi */}
+      <div className="flex-1 bg-slate-50 text-slate-900 flex flex-col justify-between relative overflow-hidden font-sans">
       {/* Background Decorative Mesh Gradients for Light Theme */}
       <div className="absolute inset-0 pointer-events-none">
         <div className="absolute top-[-20%] left-[-10%] w-[600px] h-[600px] rounded-full bg-blue-500/10 blur-[140px]" />
@@ -302,6 +309,7 @@ export default function Login({ onLoginSuccess, onExit }: LoginProps) {
       <footer className="w-full text-center py-5 border-t border-slate-200/80 text-[11px] font-medium text-slate-500 bg-white/50 z-10">
         © {new Date().getFullYear()} EXIMERA TRADE INC. All rights reserved. Secure Portal Engine v2.4
       </footer>
+      </div>
     </div>
   );
 }

@@ -1365,11 +1365,31 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 ---
 
+## 28) v36 — Admin giriş sayfası 2 sütun revizyonu
+
+- **Admin paneli giriş ekranı (ADMIN_MODE kök adresi) 2 sütuna bölündü:**
+  - **Sol sütun (%42):** Şirket logosu (`eximera-logo-full.png`, şeffaf
+    PNG) **krem arka plan** üzerinde (`#F5EFE0`) — /giris ile aynı
+    görsel dil; mobilde üst bant.
+  - **Sağ sütun:** Mevcut güvenli giriş ekranı aynen korunur (açık tema
+    kartı, şifre + passkey 2FA akışı, geçici/şifresiz erişim panelleri,
+    üst bilgi + alt bilgi).
+- Giriş mantığı değişmedi — yalnız görsel düzen. `alt` metni eklendi.
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 28a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v36). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v35 (güncel)** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
+| **v36 (güncel)** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
+| **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
 | **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
 | **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
 | **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |

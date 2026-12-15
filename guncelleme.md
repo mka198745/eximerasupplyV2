@@ -284,7 +284,8 @@ curl -s https://mustafakadiradmin.eximerasupply.com/api/storage/passkey/status
 curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/
 #   → 200 — kök adres admin panelini DOĞRUDAN açar (iç rewrite, adres çubuğu temiz kalır)
 curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/wxm
-#   → 200 — eski rota da çalışmaya devam eder
+#   → 302 (Location: /) — eski rota köke CANONICAL edilir (server.ts; tasarım gereği,
+#     adres çubuğu temiz kalır). 302 Normal davranıştır; panel kökten 200 ile açılır.
 ```
 
 ### 8b) İlk passkey kaydı (admin subdomain tarayıcısında)

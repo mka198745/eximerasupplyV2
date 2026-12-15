@@ -233,7 +233,8 @@ curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply
 # → 200 (kök adres paneli doğrudan açar)
 
 curl -s -o /dev/null -w "%{http_code}\n" https://mustafakadiradmin.eximerasupply.com/wxm
-# → 200
+# → 302 — TASARIM GEREĞİ: /wxm köke canonical yönlendirilir (Location: /);
+#   panel kökten 200 ile açılır. 302 hata DEĞİL.
 ```
 
 Tarayıcı: admin subdomain → **parola + passkey iki adımlı giriş** → İç Birim

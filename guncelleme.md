@@ -872,7 +872,7 @@ Onayla → profil durumu "Onaylandı" → onboarding kartı **10/10**.
 
 ## 16) v24 — Üretici portalı P1.3: ürün kartı + versiyonlama + kategoriler + kapasite planı (Talep 28, Master FAZ 3)
 
-- **Şema v4** (ureteri.sqlite — ilk boot'ta v3→v4 OTOMATİK göç): ürün
+- **Şema v4** (uretici.sqlite — ilk boot'ta v3→v4 OTOMATİK göç): ürün
   kategorileri (EXIMERA yönetimli, 10 varsayılan), `manufacturer_products`,
   `product_versions` (sürüm geçmişi), `capacity_plans` (fabrika+ay).
 - **Ürün kartı:** ad/kod/kategori/HS-GTİP/birim/MOQ/termin/fiyat aralığı/
@@ -900,17 +900,17 @@ Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v24 zip'iyle) + ZORUNLU
 mkdir -p ~/yedek-v24-$(date +%F) && cp data/*.sqlite ~/yedek-v24-$(date +%F)/
 ```
 
-İlk boot'ta ureteri.sqlite **v3→v4 göçü otomatik** (mevcut veriler korunur);
+İlk boot'ta uretici.sqlite **v3→v4 göçü otomatik** (mevcut veriler korunur);
 10 ürün kategorisi ilk göçte otomatik açılır (admin panelinden yönetilir).
 
 ### 16b) Doğrulama
 
 ```bash
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,'| kategori:',db.prepare('SELECT COUNT(*) c FROM product_categories').get().c)"
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,'| kategori:',db.prepare('SELECT COUNT(*) c FROM product_categories').get().c)"
 # → şema: 4 | kategori: 10
 ```
 
-Tarayıcı: `/ureteri/fabrika` → owner girişi → **Ürünler** (kart aç → Yayın
+Tarayıcı: `/uretici/fabrika` → owner girişi → **Ürünler** (kart aç → Yayın
 Talebi) → **Kapasite** (fabrika+ay planla) → admin paneli → Üretici Detayı →
 Ürün Kartları → Yayınla → ürün rozeti "YAYINDA ✓" + Kapasite Planları görünür.
 
@@ -923,7 +923,7 @@ Talebi) → **Kapasite** (fabrika+ay planla) → admin paneli → Üretici Detay
 
 ## 17) v25 — Üretici portalı P1.4: RFQ (EXM-RFQ) + teklif versiyonlama + durum makinesi (Talep 28, Master FAZ 4)
 
-- **Şema v5** (ureteri.sqlite — ilk boot'ta v4→v5 OTOMATİK göç): `rfqs`,
+- **Şema v5** (uretici.sqlite — ilk boot'ta v4→v5 OTOMATİK göç): `rfqs`,
   `rfq_assignments`, `quotes`, `quote_versions`.
 - **İş akışı:** EXIMERA iç birimi alıcı talebini RFQ olarak girer
   (EXM-RFQ-2026-0001) → uygun üreticilere atar → üretici teklif verir
@@ -956,16 +956,16 @@ Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v25 zip'iyle) + ZORUNLU
 mkdir -p ~/yedek-v25-$(date +%F) && cp data/*.sqlite ~/yedek-v25-$(date +%F)/
 ```
 
-İlk boot'ta ureteri.sqlite **v4→v5 göçü otomatik** (mevcut veriler korunur).
+İlk boot'ta uretici.sqlite **v4→v5 göçü otomatik** (mevcut veriler korunur).
 
 ### 17b) Doğrulama
 
 ```bash
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
 # → şema: 5
 ```
 
-Tarayıcı: iç birim `/ureteri` → **Teklifler (RFQ)** → Yeni RFQ (alıcı bilgili) →
+Tarayıcı: iç birim `/uretici` → **Teklifler (RFQ)** → Yeni RFQ (alıcı bilgili) →
 Firma Ata → üretici girişi → aynı sekmede talep görünür (alıcı bilgisi YOK) →
 Teklif Ver → iç birim Detay & Karar → Kabul → üreticide "KABUL EDİLDİ ✓".
 
@@ -979,7 +979,7 @@ numune yönetimi + üretim planı + 12 aşamalı WIP + gecikme yönetimi
 
 ## 18) v26 — Üretici portalı P1.5: EXM-PO + numune + 12 aşamalı üretim takibi + gecikme (Talep 28, Master FAZ 5)
 
-- **Şema v6** (ureteri.sqlite — ilk boot'ta v5→v6 OTOMATİK göç):
+- **Şema v6** (uretici.sqlite — ilk boot'ta v5→v6 OTOMATİK göç):
   `purchase_orders` + `po_items` + `po_stages` + `samples` +
   `integration_events`.
 - **EXM-PO (sipariş):** EXIMERA iç birimi kabul edilmiş teklifi
@@ -1010,12 +1010,12 @@ Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v26 zip'iyle) + ZORUNLU
 mkdir -p ~/yedek-v26-$(date +%F) && cp data/*.sqlite ~/yedek-v26-$(date +%F)/
 ```
 
-İlk boot'ta ureteri.sqlite **v5→v6 göçü otomatik** (mevcut veriler korunur).
+İlk boot'ta uretici.sqlite **v5→v6 göçü otomatik** (mevcut veriler korunur).
 
 ### 18b) Doğrulama
 
 ```bash
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
 # → şema: 6
 ```
 
@@ -1033,7 +1033,7 @@ EXIMERA etiket PDF + fabrika çıkış hazırlığı (Master FAZ 6).
 
 ## 19) v27 — Üretici portalı P1.6: kalite kayıtları + NCR/CAPA + paketleme + EXIMERA etiketi + fabrika çıkış onayı (Master FAZ 6)
 
-- **Şema v7** (ureteri.sqlite — ilk boot'ta v6→v7 OTOMATİK göç):
+- **Şema v7** (uretici.sqlite — ilk boot'ta v6→v7 OTOMATİK göç):
   `qc_records` (malzeme_giris/inline/final/numune/diger + aşama no + sonuç
   uygun/kismen/uygunsuz) + `ncrs` (EXM-NCR-2026-…; ciddiyet kritik/major/minor;
   durum acik → kok_neden → capa_planlandi → capa_uygulaniyor → kapandi/iptal;
@@ -1067,12 +1067,12 @@ Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v27 zip'iyle) + ZORUNLU
 mkdir -p ~/yedek-v27-$(date +%F) && cp data/*.sqlite ~/yedek-v27-$(date +%F)/
 ```
 
-İlk boot'ta ureteri.sqlite **v6→v7 göçü otomatik** (mevcut veriler korunur).
+İlk boot'ta uretici.sqlite **v6→v7 göçü otomatik** (mevcut veriler korunur).
 
 ### 19b) Doğrulama
 
 ```bash
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
 # → şema: 7
 ```
 
@@ -1384,17 +1384,17 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 ---
 
-## 29) v37 — /ureteri sektör seçim sayfası kaldırıldı (tek giriş: /giris)
+## 29) v37 — /uretici sektör seçim sayfası kaldırıldı (tek giriş: /giris)
 
-- **/ureteri (sektörsüz) artık portal giriş sayfası DEĞİL** — açılışta
+- **/uretici (sektörsüz) artık portal giriş sayfası DEĞİL** — açılışta
   /giris'e yönlendirilir (client redirect; "Portala yönlendiriliyorsunuz…"
   ekranı). Portal girişinin tek noktası birleşik /giris sayfasıdır.
-- **/ureteri/<sektor> rotaları ETKİLENMEDİ** — /ureteri/fabrika,
-  /ureteri/orta_olcek vb. kendi bağımsız rotalarıdır; WorkPortal login +
+- **/uretici/<sektor> rotaları ETKİLENMEDİ** — /uretici/fabrika,
+  /uretici/orta_olcek vb. kendi bağımsız rotalarıdır; WorkPortal login +
   portal aynen çalışır (bu sayfalarda portalın kendi giriş ekranı da
   korunur). /hizmet landing'i isteğe bağlı kaldırılmadı.
 - **Edge case:** Şirket sektörü çözülemeyen üretici kullanıcısı
-  portal-resolve fallback'i artık /giris'e döner (eski /ureteri yerine).
+  portal-resolve fallback'i artık /giris'e döner (eski /uretici yerine).
 - **Şema değişikliği YOK** — v9 aynen geçerli.
 
 ### 29a) Canlıya alma
@@ -1408,7 +1408,7 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v37 (güncel)** | /ureteri sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /ureteri/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `b8336ad245f3` |
+| **v37 (güncel)** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
 | **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
 | **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
 | **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |

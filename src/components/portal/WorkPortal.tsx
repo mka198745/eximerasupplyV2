@@ -215,7 +215,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
     })();
   }, [loadMe]);
 
-  // Birleşik girişten /ureteri (sektörsüz) gelen oturumlu kullanıcı kendi
+  // Birleşik girişten /uretici (sektörsüz) gelen oturumlu kullanıcı kendi
   // sektör portalına otomatik iner (ayrı portal hissi korunur).
   useEffect(() => {
     if (!authed || sector || !me || me.internal) return;

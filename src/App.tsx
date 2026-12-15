@@ -52,8 +52,8 @@ import { AboutPage } from './components/sections/AboutPage';
 import { BuyerPortal } from './components/portal/BuyerPortal';
 import { WorkPortal, parseWorkPortalPath } from './components/portal/WorkPortal';
 
-/** v37 — /ureteri sektör seçim landing'i kaldırıldı: portal girişinin tek noktası /giris.
- *  /ureteri/<sektor> (örn. /ureteri/fabrika) ETKİLENMEZ — kendi rotasıdır. */
+/** v37 — /uretici sektör seçim landing'i kaldırıldı: portal girişinin tek noktası /giris.
+ *  /uretici/<sektor> (örn. /uretici/fabrika) ETKİLENMEZ — kendi rotasıdır. */
 function UreticiLandingRedirect() {
   useEffect(() => { window.location.replace('/giris'); }, []);
   return (

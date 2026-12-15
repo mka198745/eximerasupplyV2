@@ -1172,11 +1172,67 @@ curl -s https://ALANADINIZ/api/health
 
 ---
 
+## 22) v30 — Üretici portalı P1.8: 8 AI asistanı + DB-backed kurallar (Master FAZ 8)
+
+- **8 rol-odaklı asistan (LLM'siz, kural tabanlı — "uydurma yok" prensibi):**
+  ① Sipariş & Üretim (EXM-PO, aşama 1-12, gecikme) ② Kalite (QC, NCR,
+  paketleme, çıkış onayı) ③ Finans (EXM-INV, bakiye, ödemeler)
+  ④ Teklif (EXM-RFQ durumları) ⑤ Kapasite & Sevkiyat ⑥ Belge & Sertifika
+  (60/30 gün uyarı) ⑦ Kurulum & Denetim (onboarding, denetim puanı)
+  ⑧ Portal Bilgi (kullanım rehberi). Yanıtlar canlı kayıtlardan üretilir;
+  veri yoksa asistan açıkça söyler, tahmin üretmez.
+- **Şema v9** (uretici.sqlite — ilk boot'ta v8→v9 OTOMATİK göç):
+  `ai_rules` (admin yönetimli kurallar — motor yerleşik intent'lerden ÖNCE
+  bunları öncelik sırasıyla dener) + `assistant_sessions` +
+  `assistant_messages` (kalıcı sohbet geçmişi, şirketizolasyonlu).
+- **Onay kapılı aksiyonlar:** asistan mutasyon YAPMAZ; yalnız öneri döner
+  ("… ekranını aç" butonu). Aksiyon kullanıcı onayıyla gerçek ekrana/uca
+  yönlenir.
+- **RBAC:** 'ai' modülü tüm üretici rollerine view (employee dahil); modüllü
+  asistanlar ek olarak kendi modül yetkisini ister (örn. Finans asistanı
+  finance view ister) — employee yalnız Portal Bilgi asistanını kullanır.
+- **EXIMERA yönetimi:** "AI Kuralları" sekmesi (üretici portalı yönetimi) —
+  kural ekle (asistan + regex desen + yanıt + öncelik), aktif/pasif, sil.
+  Kurallara üretici erişemez (403).
+- **Soğuk başlangıç yanıtı örneği:** "açık NCR var mı?" → gerçek NCR listesi +
+  "açık NCR varken çıkış verilmez" uyarısı + ekran yönlendirmesi.
+
+### 22a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6; güncel sürüm zip'i v30). Yedek + eski dosya
+silme + veri koruma kuralları aynen geçerlidir.
+
+```bash
+mkdir -p ~/yedek-v30-$(date +%F) && cp data/*.sqlite ~/yedek-v30-$(date +%F)/
+bash scripts/restart.sh
+```
+
+İlk boot'ta uretici.sqlite **v8→v9 göçü otomatik** (mevcut veriler korunur).
+
+### 22b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 9
+```
+
+Tarayıcı: üretici girişinde **AI Asistanlar** bölümü — asistan kartına
+tıkla, örnek sorulardan birini sor (örn. "Siparişlerim"). EXIMERA
+girişinde üretici portalı yönetimi → **AI Kuralları** sekmesi.
+
+### 22c) Bir sonraki faz
+
+**P1.9 (zip v31):** raporlar + CSV/Excel dışa aktarma + performans skor
+kartı (Master FAZ 9 — son faz).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v29 (güncel)** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |
+| **v30 (güncel)** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
+| **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |
 | **v28** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
 | **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
 | **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |

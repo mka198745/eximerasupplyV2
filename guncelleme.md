@@ -918,6 +918,11 @@ Talebi) → **Kapasite** (fabrika+ay planla) → admin paneli → Üretici Detay
   karar notu (revizyon/red gerekçesi) üreticiye görünür.
 - **RBAC:** 'rfq' modülü — owner/admin/satış teklif düzenler; üretim/kalite/
   finans/izleyici görüntüler; depo/lojistik/çalışan erişemez.
+- **Görünürlük sınırı (iki yönlü):** P1.4 teklifleri alıcı portalında
+  OTOMATİK gösterilmez — üretici teklifi yalnız EXIMERA iç birimi görür,
+  alıcıya bilgi EXIMERA aracılığıyla gider. (Alıcı portalındaki eski "teklif
+  talebi" akışı — quotation_requests / QT numaralı teklifler — ayrı ve
+  bağımsız bir modüldür; P1.4 RFQ sistemiyle veri paylaşmaz.)
 
 ### 17a) Canlıya alma
 

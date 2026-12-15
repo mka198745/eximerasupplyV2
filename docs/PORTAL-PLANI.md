@@ -239,4 +239,29 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > production ok / finance 200+403, izolasyon 404, M-gate 403, internal_note
 > sızıntı YOK, onboarding/ürün regresyonu. Ders: INSERT kolonu şemada eksikse
 > ilk E2E'de yakalanır → şema+CREATE+ALTER üçlüsü birlikte güncellenmeli.
-> P1.6: kalite kayıtları + NCR + etiket PDF.
+
+> **P1.6 DURUMU: TAMAMLANDI** (v27). Şema v7 (qc_records + ncrs +
+> packaging_records + dispatch_approvals; v6→v7 otomatik göç), kalite
+> kayıtları (malzeme_giris/inline/final; sonuç uygun/kismen/uygunsuz;
+> items ≤40), NCR (EXM-NCR; üretici açar + CAPA girer; kapatma/iptal
+> yalnız EXIMERA; kapandı→closed_by/at), paketleme kaydı (upsert,
+> boxCount 1-10000), EXIMERA sevkiyat etiketi PDF (koli bazlı 283×425pt;
+> DejaVu Türkçe font gömülü; paketleme yokken 400), fabrika çıkış onayı
+> (admin-only; engel listesi: paketleme yok / son final != uygun / açık
+> NCR; onaylı→onaylandi + event) — Master kuralı sunucuda: **açık NCR /
+> uygun final QC / paketleme olmadan çıkış verilmez**; aşama kapıları
+> 9←final QC, 10←paketleme, 12←çıkış onayı. Client: üretici "Kalite &
+> Paketleme" bölümü + Kalite Dosyası modalı, admin firma detayında NCR +
+> ÇIKIŞ ONAYLI rozetleri, nav 'quality' (P1.5 nav index 7+1 kaydırdı).
+> RBAC 'quality' 11 rol (owner/admin/production/quality e1; v1e0;
+> employee v0; admin bypass). Test edildi: şema v7, aşama 9/10/12 kapı
+> 400→gider→ok zinciri, QC doğrulama 400×2, final uygunsuz→dispatch
+> 400+blockers+BEKLEMEDE, NCR tam akış (üretici kapatamaz 403, CAPA ok,
+> admin kapandı), paketleme 0→400, etiket yokken 400 / 200 %PDF 10
+> sayfa / DejaVu gömülü, dispatch idempotent, RBAC finance GET 200 +
+> POST 403 + dispatch 403 + PATCH 403, izolasyon B 0/404/0/PATCH 404,
+> M-gate /service/ncrs 403, onboarding/ürün/events regresyon, GET /ncrs
+> JOIN alias bug fix (ORDER BY/WHERE n. alias). Ders: JOIN'li listede
+> ORDER BY id / WHERE deleted_at alias'lı yazılmalı — ilk E2E'de
+> "ambiguous column" patlar; zip parça birleşiminde glob değil tam
+> parça listesi kullan.

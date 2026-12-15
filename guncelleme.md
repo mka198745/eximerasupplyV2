@@ -1007,11 +1007,69 @@ EXIMERA etiket PDF + fabrika çıkış hazırlığı (Master FAZ 6).
 
 ---
 
+## 19) v27 — Üretici portalı P1.6: kalite kayıtları + NCR/CAPA + paketleme + EXIMERA etiketi + fabrika çıkış onayı (Master FAZ 6)
+
+- **Şema v7** (ureteri.sqlite — ilk boot'ta v6→v7 OTOMATİK göç):
+  `qc_records` (malzeme_giris/inline/final/numune/diger + aşama no + sonuç
+  uygun/kismen/uygunsuz) + `ncrs` (EXM-NCR-2026-…; ciddiyet kritik/major/minor;
+  durum acik → kok_neden → capa_planlandi → capa_uygulaniyor → kapandi/iptal;
+  kök neden + düzeltici faaliyet + sorumlu + hedef tarih) +
+  `packaging_records` (koli sayısı + adet/koli + net/brüt ağırlık + ölçü) +
+  `dispatch_approvals` (fabrika çıkış onayı + engel listesi).
+- **Kalite & Paketleme bölümü (üretici portalı):** sipariş bazlı "Kalite
+  Dosyası" — QC kaydı girişi, NCR açma (uygunsuz QC kaydından tek tıkla),
+  kök neden/CAPA formu, paketleme kaydı, **EXIMERA Etiketi İndir (PDF)**.
+- **EXIMERA sevkiyat etiketi (koli bazlı PDF):** paketleme kaydı girildiğinde
+  her koli için bir sayfa — EXIMERA lacivert başlık, PO no, "KOLİ i / total",
+  takip kodu `<PO>-XX`, teslim/Incoterm/ağırlık. Türkçe karakterler DejaVu
+  fontla gömülü (`assets/fonts/`).
+- **NCR / CAPA iş bölümü:** üretici NCR açar + kök neden/düzeltici faaliyet/
+  sorumlu/hedef tarih girer; **NCR kapatma/iptal kararı yalnız EXIMERA'da**
+  (kapatma notu üreticiye görünür).
+- **Fabrika çıkış onayı (Master kuralı — sunucuda zorunlu):** EXIMERA onay
+  verdiğinde sunucu üç kapıyı kontrol eder: paketleme kaydı VAR, son final
+  QC sonucu **uygun**, açık NCR YOK. Engel varsa 400 + engel listesi
+  (dispatch_approvals'a BEKLEMEDE + engeller yazılır). Aşama kapıları:
+  9 ← final QC kaydı, 10 ← paketleme kaydı, 12 ← çıkış onayı
+  ("Fabrika çıkış onayı olmadan sevk edilemez").
+- **Yönetim (EXIMERA):** firma detayında NCR + ÇIKIŞ ONAYLI rozetleri,
+  NCR listesi (firma/durum filtreli, firma adı + PO no ile).
+
+### 19a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v27 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v27-$(date +%F) && cp data/*.sqlite ~/yedek-v27-$(date +%F)/
+```
+
+İlk boot'ta ureteri.sqlite **v6→v7 göçü otomatik** (mevcut veriler korunur).
+
+### 19b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 7
+```
+
+Tarayıcı: üretici girişinde **Kalite & Paketleme** bölümü görünür; sipariş
+detayında QC kaydı girin → uygunsuz sonuçta NCR açın → CAPA girin →
+paketleme kaydı girin → etiket PDF indirin. EXIMERA girişinde: NCR'yi
+kapatın → **Fabrika Çıkış Onayı** verin (engel varsa liste döner) →
+12. aşama sonrası sipariş "Tamamlandı".
+
+### 19c) Bir sonraki faz
+
+**P1.7 (zip v28):** finans (POS/sipariş faturaları + ödemeler) + mesajlaşma.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v26 (güncel)** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
+| **v27 (güncel)** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
+| **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
 | v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
 | v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
 | v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |

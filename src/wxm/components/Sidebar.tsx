@@ -21,6 +21,11 @@ import {
   FolderTree,
   Tag,
   MessageSquare,
+  Activity,
+  Package,
+  FileText,
+  ReceiptText,
+  Bot,
   Puzzle,
   Database,
   Server,
@@ -39,6 +44,8 @@ interface SidebarProps {
   activeBlogTab?: string;
   setActiveBlogTab?: (tab: any) => void;
   blogEnabled?: boolean;
+  activeProducerTab?: string;
+  setActiveProducerTab?: (tab: string) => void;
 }
 
 export function Sidebar({
@@ -47,9 +54,12 @@ export function Sidebar({
   onExit,
   activeBlogTab = 'posts',
   setActiveBlogTab,
-  blogEnabled = true
+  blogEnabled = true,
+  activeProducerTab = 'ozet',
+  setActiveProducerTab
 }: SidebarProps) {
   const [isBlogExpanded, setIsBlogExpanded] = useState(true);
+  const [isProducerExpanded, setIsProducerExpanded] = useState(false);
 
   const blogSubItems = [
     { id: 'posts', label: 'Tüm Yazılar', icon: List },
@@ -95,6 +105,34 @@ export function Sidebar({
     setActiveView('blog');
     if (setActiveBlogTab) {
       setActiveBlogTab(subId);
+    }
+  };
+
+  const producerSubItems = [
+    { id: 'ozet', label: 'Özet', icon: Activity },
+    { id: 'firmalar', label: 'Firmalar', icon: Building2 },
+    { id: 'urunler', label: 'Ürünler', icon: Package },
+    { id: 'teklifler', label: 'Teklifler', icon: FileText },
+    { id: 'siparisler', label: 'Siparişler', icon: ClipboardList },
+    { id: 'kalite', label: 'Kalite & Paketleme', icon: ShieldCheck },
+    { id: 'faturalar', label: 'Fatura & Ödemeler', icon: ReceiptText },
+    { id: 'faaliyetler', label: 'Faaliyetler', icon: List },
+    { id: 'ai', label: 'AI Kuralları', icon: Bot }
+  ];
+
+  const handleParentProducerClick = () => {
+    if (activeView !== 'producer_portal') {
+      setActiveView('producer_portal');
+      setIsProducerExpanded(true);
+    } else {
+      setIsProducerExpanded((prev) => !prev);
+    }
+  };
+
+  const handleSubProducerClick = (subId: string) => {
+    setActiveView('producer_portal');
+    if (setActiveProducerTab) {
+      setActiveProducerTab(subId);
     }
   };
 
@@ -202,6 +240,90 @@ export function Sidebar({
                               {sub.badge}
                             </span>
                           )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (item.id === 'producer_portal') {
+            return (
+              <div key={item.id} className="space-y-1">
+                {/* Parent Menu Item */}
+                <button
+                  onClick={handleParentProducerClick}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    isMainActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <IconComponent
+                      size={18}
+                      className={cn(
+                        "transition-transform duration-200 group-hover:scale-110",
+                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                          isMainActive ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {isProducerExpanded ? (
+                      <ChevronDown
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Sub Menu Items (Accordion) */}
+                {isProducerExpanded && (
+                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                    {producerSubItems.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = isMainActive && activeProducerTab === sub.id;
+
+                      return (
+                        <button
+                          key={sub.id}
+                          onClick={() => handleSubProducerClick(sub.id)}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                            isSubActive
+                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                          )}
+                        >
+                          <SubIcon
+                            size={14}
+                            className={cn(
+                              isSubActive
+                                ? "text-blue-600 dark:text-blue-400"
+                                : "text-slate-400 dark:text-slate-500"
+                            )}
+                          />
+                          <span>{sub.label}</span>
                         </button>
                       );
                     })}

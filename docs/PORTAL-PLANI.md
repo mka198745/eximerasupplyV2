@@ -351,3 +351,20 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > bozar — ham byte kontrolü curl çıktısında değil dosyada yapılmalı.
 > **MASTER FAZ PLANI TAMAMLANDI: P1.1–P1.9 ✓ (FAZ 1–9) — FAZ 10 güvenlik
 > setleri her paket kabulünde yürütüldü.**
+
+> **P2.1 DURUMU: TAMAMLANDI** (v32). Admin paneli 'Üretici Portalı' sekmesi
+> açılır akordeona çevrildi: Özet / Firmalar / Ürünler / Teklifler /
+> Siparişler / Kalite & Paketleme / Fatura & Ödemeler / Faaliyetler / AI
+> Kuralları. Üretici portalıyla bağlantı: /admin/overview|products|rfq|
+> orders|quality|finance uçları (admin-only, ?companyId= + ?q=, firma
+> kolonu, audit 'admin.view'); üretici rolü 403, hizmet M-gate 403.
+> Client: Sidebar akordeonu (blog deseni) + index'te activeProducerTab
+> state + WorkPortalAdminView 9 alt sekme (AggTable/chip/StatCard
+> yardımcıları). Dersler: (1) SQLite ESCADE yerine ESCAPE — SQL metninde
+> TEK backslash olmalı: JS şablon literali kaynağında 2 backslash
+> ('\\') yazılır; 4 backslash SQL'e 2 karakter olarak geçer ve "ESCAPE
+> expression must be a single character" verir (satır 265 firması zaten
+> doğruydu); (2) companies tablosunda 'active' kolonu yok — pasif =
+> soft-delete (deleted_at); (3) POST /quotes yalnız üretici firma oturumu
+> kabul eder, admin quote'u PATCH /quotes/:id ile onaylar; (4) aşama
+> güncelleme body'si {status:'devam_ediyor'|'tamamlandi'} ister.

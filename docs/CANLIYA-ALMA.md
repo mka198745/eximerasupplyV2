@@ -1,8 +1,9 @@
-# v31 — CANLIYA ALMA (eksiksiz · adım adım terminal kodları)
+# CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
 > **Paket:** `eximerasupply-prebuilt.zip` — üretici portalı P1.9 (raporlar + CSV/Excel +
-> performans skor kartı, Master FAZ 9 — son faz) dahil P1.1–P1.9'nun tamamı.
-> **sha256:** `83951fa0bfdb998fa825914a08f12a9a530fef3e7cc68c06b0f212a5ce294f28`
+> performans skor kartı) **+ v32: admin paneli 'Üretici Portalı' açılır alt sekmeleri**
+> dahil P1.1–P1.9 + admin revizyonunun tamamı.
+> **sha256:** `2f1fe9cdf863eb75c97df4413b3c13ff706dfeb000c0eb1e6008c18e641ae43e`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -62,7 +63,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-83951fa0bfdb998fa825914a08f12a9a530fef3e7cc68c06b0f212a5ce294f28
+2f1fe9cdf863eb75c97df4413b3c13ff706dfeb000c0eb1e6008c18e641ae43e
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -153,7 +154,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine 83951fa0bfdb…f28 olmalı (yeni indirme GEREKMEZ)
+# → yine 2f1fe9cdf863…43e olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

@@ -12,7 +12,9 @@ import { sectorsOfGroup, GROUP_LABELS, adminTitleOf, type PortalGroup } from '..
 import {
   Building2, Plus, RefreshCw, Users, Activity, Search, X, Check,
   ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Bot,
+  Package, FileText, ClipboardList, ShieldCheck, ReceiptText,
 } from 'lucide-react';
+import type { ReactNode } from 'react';
 
 interface CompanyRow { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
 interface PortalUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
@@ -292,6 +294,204 @@ function ProducerFinanceMessagesBlock({ apiBase, companyId, poRows, flash }: { a
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ── v32: admin 'Üretici Portalı' açılır alt sekmeleri — üretici portalıyla aynı veriyi okur (/admin/* uçları) ── */
+type AdminWorkTab = 'ozet' | 'firmalar' | 'urunler' | 'teklifler' | 'siparisler' | 'kalite' | 'faturalar' | 'faaliyetler' | 'ai';
+type AggCell = string | number | null | undefined | ReactNode;
+
+const T_OK = 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20';
+const T_WARN = 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20';
+const T_BAD = 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20';
+const T_INFO = 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-500/10 dark:text-sky-400 dark:border-sky-500/20';
+const T_BLUE = 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20';
+const T_MUTE = 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700';
+
+const ADMIN_PO_STATUS: Record<string, string> = { gonderildi: 'Onay Bekliyor', kabul: 'Kabul Edildi', reddedildi: 'Reddedildi', uretimde: 'Üretimde', hazir: 'Sevkiyata Hazır', sevk: 'Sevk Edildi', tamamlandi: 'Tamamlandı', iptal: 'İptal' };
+const ADMIN_PO_TONE: Record<string, string> = { gonderildi: T_WARN, kabul: T_INFO, reddedildi: T_BAD, uretimde: T_BLUE, hazir: T_INFO, sevk: T_INFO, tamamlandi: T_OK, iptal: T_MUTE };
+const ADMIN_QUOTE_STATUS: Record<string, string> = { gonderildi: 'Gönderildi', revize: 'Revizyon İstendi', kabul: 'Kabul Edildi', red: 'Reddedildi', cekildi: 'Çekildi' };
+const ADMIN_RFQ_STATUS: Record<string, string> = { taslak: 'Taslak', atanmis: 'Atanmış', teklif_alindi: 'Teklif Alındı', tamamlandi: 'Tamamlandı', iptal: 'İptal' };
+const ADMIN_PRODUCT_STATUS: Record<string, string> = { taslak: 'Taslak', onay_bekliyor: 'Onay Bekliyor', yayinda: 'Yayında', reddedildi: 'Reddedildi', arsiv: 'Arşiv' };
+const ADMIN_NCR_STATUS: Record<string, string> = { acik: 'Açık', kok_neden: 'Kök Neden Analizi', capa_planlandi: 'CAPA Planlandı', capa_uygulaniyor: 'CAPA Uygulanıyor', kapandi: 'Kapandı', iptal: 'İptal' };
+const ADMIN_NCR_TONE: Record<string, string> = { acik: T_BAD, kok_neden: T_BAD, capa_planlandi: T_WARN, capa_uygulaniyor: T_WARN, kapandi: T_OK, iptal: T_MUTE };
+
+function AggTable({ cols, rows, empty }: { cols: string[]; rows: AggCell[][]; empty: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <tr>{cols.map(c => <th key={c} className="px-4 py-3 whitespace-nowrap">{c}</th>)}</tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+          {rows.length === 0 && <tr><td colSpan={cols.length} className="px-4 py-8 text-center text-slate-400">{empty}</td></tr>}
+          {rows.map((r, i) => (
+            <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+              {r.map((cell, j) => <td key={j} className="px-4 py-3 whitespace-nowrap text-slate-700 dark:text-slate-200">{cell === '' || cell === null || cell === undefined ? '—' : cell}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function chip(text: string, tone: string): ReactNode {
+  return text ? <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${tone}`}>{text}</span> : '—';
+}
+
+function StatCard({ label, value, sub, tone }: { label: string; value: string | number; sub?: string; tone: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</div>
+      <div className={`mt-1 text-3xl font-extrabold ${tone}`}>{value}</div>
+      {sub && <div className="text-xs text-slate-400 mt-0.5">{sub}</div>}
+    </div>
+  );
+}
+
+function SearchBar({ q, setQ, onSearch, placeholder }: { q: string; setQ: (v: string) => void; onSearch: () => void; placeholder: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative flex-1 min-w-[220px]">
+        <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+        <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') onSearch(); }} placeholder={placeholder} className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+      </div>
+      <button onClick={onSearch} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+    </div>
+  );
+}
+
+function AdminProductsTab({ apiBase }: { apiBase: string }) {
+  const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
+  const [q, setQ] = useState('');
+  const load = useCallback(async (query: string) => {
+    try { const r = await apiRequest(`${apiBase}/admin/products${query ? `?q=${encodeURIComponent(query)}` : ''}`); setRows(r.products || []); } catch { setRows([]); }
+  }, [apiBase]);
+  useEffect(() => { load(''); }, [load]);
+  return (
+    <div className="space-y-4">
+      <SearchBar q={q} setQ={setQ} onSearch={() => load(q.trim())} placeholder="Ürün adı / kodu / firma ara…" />
+      <AggTable
+        cols={['Firma', 'Ürün', 'Kod', 'Kategori', 'MOQ', 'Teslim (gün)', 'Durum', 'v', 'Açılış']}
+        rows={(rows || []).map(p => [
+          String(p.company_name || '—'),
+          <span className="font-bold text-slate-900 dark:text-slate-100">{String(p.name)}</span>,
+          String(p.code || '—'), String(p.category_name || '—'),
+          p.moq_quantity != null ? `${p.moq_quantity} ${p.unit || ''}` : '—', String(p.lead_time_days ?? '—'),
+          chip(ADMIN_PRODUCT_STATUS[String(p.status)] || String(p.status), String(p.status) === 'yayinda' ? T_OK : String(p.status) === 'reddedildi' ? T_BAD : T_MUTE),
+          `v${p.version_no}`, fmtDay(String(p.created_at)),
+        ])}
+        empty="Ürün kaydı yok."
+      />
+    </div>
+  );
+}
+
+function AdminRfqTab({ apiBase }: { apiBase: string }) {
+  const [data, setData] = useState<{ rfqs: Record<string, unknown>[]; quotes: Record<string, unknown>[] } | null>(null);
+  useEffect(() => { (async () => { try { setData(await apiRequest(`${apiBase}/admin/rfq`)); } catch { setData({ rfqs: [], quotes: [] }); } })(); }, [apiBase]);
+  return (
+    <div className="space-y-4">
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300">RFQ Talepleri ({data?.rfqs.length ?? '…'})</div>
+      <AggTable cols={['RFQ No', 'Başlık', 'Durum', 'Son Tarih', 'Teklif', 'Açılış']}
+        rows={(data?.rfqs || []).map(r => [String(r.rfq_no), String(r.title), chip(ADMIN_RFQ_STATUS[String(r.status)] || String(r.status), T_MUTE), String(r.deadline || '—'), String(r.quote_count ?? 0), fmtDay(String(r.created_at))])}
+        empty="RFQ yok." />
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300 pt-2">Gelen Teklifler ({data?.quotes.length ?? '…'})</div>
+      <AggTable cols={['Teklif No', 'RFQ', 'Firma', 'Durum', 'Tutar', 'Teslim (gün)', 'v', 'Karar Notu', 'Tarih']}
+        rows={(data?.quotes || []).map(x => [
+          String(x.quote_no), String(x.rfq_no || '—'), String(x.company_name || '—'),
+          chip(ADMIN_QUOTE_STATUS[String(x.status)] || String(x.status), String(x.status) === 'kabul' ? T_OK : String(x.status) === 'red' ? T_BAD : T_INFO),
+          x.price != null ? `${x.price} ${x.currency || ''}` : '—', String(x.lead_time_days ?? '—'), `v${x.version_no}`,
+          String(x.decision_note || '—'), fmtDay(String(x.created_at)),
+        ])}
+        empty="Teklif yok." />
+    </div>
+  );
+}
+
+function AdminOrdersTab({ apiBase }: { apiBase: string }) {
+  const [rows, setRows] = useState<Record<string, unknown>[] | null>(null);
+  const [q, setQ] = useState('');
+  const [status, setStatus] = useState('');
+  const load = useCallback(async (query: string, st: string) => {
+    const sp = new URLSearchParams(); if (query) sp.set('q', query); if (st) sp.set('status', st);
+    try { const r = await apiRequest(`${apiBase}/admin/orders?${sp.toString()}`); setRows(r.orders || []); } catch { setRows([]); }
+  }, [apiBase]);
+  useEffect(() => { load('', ''); }, [load]);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(q.trim(), status); }} placeholder="PO no / başlık / firma ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+        </div>
+        <select value={status} onChange={e => { setStatus(e.target.value); load(q.trim(), e.target.value); }} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
+          <option value="">Tüm durumlar</option>
+          {Object.entries(ADMIN_PO_STATUS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <button onClick={() => load(q.trim(), status)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+      </div>
+      <AggTable cols={['PO No', 'Başlık', 'Firma', 'Durum', 'Aşama', 'Teslim', 'Gecikme', 'NCR', 'Çıkış', 'Tutar']}
+        rows={(rows || []).map(o => [
+          String(o.poNo), String(o.baslik).slice(0, 36), String(o.firma || '—'),
+          chip(String(o.durum), ADMIN_PO_TONE[String(o.durumKey)] || T_MUTE), String(o.asama), String(o.teslim || '—'),
+          o.gecikme ? chip('GECİKTİ', T_BAD) : '—', o.acikNcr ? chip('NCR', T_WARN) : '—',
+          o.cikis ? chip(String(o.cikis), String(o.cikis) === 'ONAYLI' ? T_OK : T_WARN) : '—', String(o.tutar || '—'),
+        ])}
+        empty="Sipariş yok."
+      />
+    </div>
+  );
+}
+
+function AdminQualityTab({ apiBase }: { apiBase: string }) {
+  const [data, setData] = useState<{ qc: Record<string, unknown>[]; ncrs: Record<string, unknown>[] } | null>(null);
+  useEffect(() => { (async () => { try { setData(await apiRequest(`${apiBase}/admin/quality`)); } catch { setData({ qc: [], ncrs: [] }); } })(); }, [apiBase]);
+  return (
+    <div className="space-y-4">
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Kalite Kontrol Kayıtları ({data?.qc.length ?? '…'})</div>
+      <AggTable cols={['Firma', 'PO', 'Kontrol', 'Tarih', 'Örneklem', 'Kusur', 'Sonuç', 'Kontrol Eden']}
+        rows={(data?.qc || []).map(x => [
+          String(x.firma || '—'), String(x.poNo || '—'), String(x.kontrol), String(x.tarih || '—'),
+          String(x.orneklem ?? '—'), String(x.kusur ?? 0),
+          chip(String(x.sonuc), String(x.sonuc) === 'UYGUN' ? T_OK : String(x.sonuc) === 'UYGUNSUZ' ? T_BAD : T_WARN),
+          String(x.kontrolEden || '—'),
+        ])}
+        empty="QC kaydı yok." />
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300 pt-2">NCR / CAPA ({data?.ncrs.length ?? '…'})</div>
+      <AggTable cols={['NCR No', 'Firma', 'PO', 'Başlık', 'Ciddiyet', 'Durum', 'Açılış', 'Kapanış']}
+        rows={(data?.ncrs || []).map(x => [
+          String(x.ncrNo || '—'), String(x.firma || '—'), String(x.poNo || '—'), String(x.baslik), String(x.ciddiyet),
+          chip(ADMIN_NCR_STATUS[String(x.durumKey)] || String(x.durum), ADMIN_NCR_TONE[String(x.durumKey)] || T_MUTE),
+          String(x.acilis || '—'), String(x.kapanis || '—'),
+        ])}
+        empty="NCR yok." />
+    </div>
+  );
+}
+
+function AdminFinanceTab({ apiBase }: { apiBase: string }) {
+  const [data, setData] = useState<{ invoices: Record<string, unknown>[]; payments: Record<string, unknown>[] } | null>(null);
+  useEffect(() => { (async () => { try { setData(await apiRequest(`${apiBase}/admin/finance`)); } catch { setData({ invoices: [], payments: [] }); } })(); }, [apiBase]);
+  return (
+    <div className="space-y-4">
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Faturalar ({data?.invoices.length ?? '…'})</div>
+      <AggTable cols={['Fatura No', 'Firma', 'PO', 'Tür', 'Durum', 'Fatura Tarihi', 'Vade', 'Tutar', 'Ödenen', 'Kalan']}
+        rows={(data?.invoices || []).map(i0 => [
+          String(i0.faturaNo), String(i0.firma || '—'), String(i0.poNo || '—'), String(i0.tur),
+          chip((ADMIN_INV_STATUS[String(i0.durumKey)] || [String(i0.durum), ''])[0], (ADMIN_INV_STATUS[String(i0.durumKey)] || ['', T_MUTE])[1]),
+          String(i0.faturaTarihi || '—'), String(i0.vade || '—'), `${i0.tutar} ${i0.para}`, `${i0.odenen} ${i0.para}`, `${i0.kalan} ${i0.para}`,
+        ])}
+        empty="Fatura yok." />
+      <div className="text-sm font-bold text-slate-700 dark:text-slate-300 pt-2">Ödemeler ({data?.payments.length ?? '…'})</div>
+      <AggTable cols={['Fatura', 'Firma', 'Tutar', 'Tarih', 'Yöntem', 'Referans', 'Kaydeden']}
+        rows={(data?.payments || []).map(x => [
+          String(x.faturaNo || '—'), String(x.firma || '—'), `${x.tutar} ${x.para}`, String(x.tarih || '—'),
+          String(x.yontem), String(x.referans || '—'), String(x.kaydeden || '—'),
+        ])}
+        empty="Ödeme yok." />
     </div>
   );
 }
@@ -644,13 +844,13 @@ function NewCompanyModal({ apiBase, sectors, onClose, onDone, flash }: { apiBase
   );
 }
 
-export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
+export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group: PortalGroup; initialTab?: string; onTabChange?: (t: string) => void }) {
   const apiBase = group === 'uretici' ? '/api/producer' : '/api/service';
   const sectors = sectorsOfGroup(group);
   const roles = ADMIN_WORK_ROLES[group];
   const sectorLabel = (id: string) => sectors.find(s => s.id === id)?.label || id;
 
-  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'faaliyetler' | 'ai'>('ozet');
+  const [tab, setTab] = useState<AdminWorkTab>('ozet');
   const [stats, setStats] = useState<{ companiesTotal: number; portalUsers: number } | null>(null);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -667,6 +867,13 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
 
   const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
+  const switchTab = (t: AdminWorkTab) => { setTab(t); onTabChange?.(t); };
+
+  // Sidebar açılır listesinden gelen alt sekme seçimi
+  useEffect(() => {
+    if (initialTab && ['ozet', 'firmalar', 'urunler', 'teklifler', 'siparisler', 'kalite', 'faturalar', 'faaliyetler', 'ai'].includes(initialTab)) setTab(initialTab as AdminWorkTab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
 
   const loadStats = useCallback(async () => {
     try { const d = await apiRequest(`${apiBase}/me`); setStats({ companiesTotal: d.stats?.companiesTotal || 0, portalUsers: d.stats?.portalUsers || 0 }); setError(''); }
@@ -690,6 +897,11 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
     finally { setLoading(false); }
   }, [apiBase]);
 
+  const [ov, setOv] = useState<{ companiesTotal: number; companiesActive: number; portalUsers: number; activePOs?: number; completedPOs?: number; delayedPOs?: number; openNCRs?: number; rfqOpen?: number; quoteTotal?: number; productTotal?: number; qcTotal?: number; invoiceCount?: number; invoiceOpen?: number } | null>(null);
+  useEffect(() => {
+    if (group !== 'uretici') return;
+    (async () => { try { setOv(await apiRequest(`${apiBase}/admin/overview`)); } catch { setOv(null); } })();
+  }, [group, apiBase]);
   useEffect(() => { loadStats(); }, [loadStats]);
   useEffect(() => {
     if (tab === 'firmalar') loadCompanies(1);
@@ -716,8 +928,11 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {([['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['faaliyetler', 'Faaliyetler', Users], ...(group === 'uretici' ? [['ai', 'AI Kuralları', Bot] as [string, string, typeof Activity]] : [])] as [string, string, typeof Activity][]).map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setTab(id as 'ozet' | 'firmalar' | 'faaliyetler' | 'ai')}
+        {((group === 'uretici'
+          ? [['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['urunler', 'Ürünler', Package], ['teklifler', 'Teklifler', FileText], ['siparisler', 'Siparişler', ClipboardList], ['kalite', 'Kalite & Paketleme', ShieldCheck], ['faturalar', 'Fatura & Ödemeler', ReceiptText], ['faaliyetler', 'Faaliyetler', Users], ['ai', 'AI Kuralları', Bot]]
+          : [['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['faaliyetler', 'Faaliyetler', Users]]
+        ) as [string, string, typeof Activity][]).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => switchTab(id as AdminWorkTab)}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
             <Icon size={15} /> {label}
           </button>
@@ -727,7 +942,19 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
       {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
       {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}
 
-      {tab === 'ozet' && (
+      {tab === 'ozet' && group === 'uretici' && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <StatCard label="Firmalar" value={ov?.companiesTotal ?? '…'} tone="text-blue-500" />
+          <StatCard label="Portal Kullanıcıları" value={ov?.portalUsers ?? '…'} tone="text-violet-500" />
+          <StatCard label="Aktif Sipariş" value={ov?.activePOs ?? '…'} sub={`tamamlanan: ${ov?.completedPOs ?? '…'}`} tone="text-sky-500" />
+          <StatCard label="Geciken Sipariş" value={ov?.delayedPOs ?? '…'} sub="teslim tarihi geçmiş aktif PO" tone="text-red-500" />
+          <StatCard label="Açık NCR" value={ov?.openNCRs ?? '…'} tone="text-amber-500" />
+          <StatCard label="Açık RFQ" value={ov?.rfqOpen ?? '…'} sub={`gelen teklif: ${ov?.quoteTotal ?? '…'}`} tone="text-blue-500" />
+          <StatCard label="Ürünler" value={ov?.productTotal ?? '…'} sub={`QC kaydı: ${ov?.qcTotal ?? '…'}`} tone="text-emerald-500" />
+          <StatCard label="Açık Fatura" value={ov?.invoiceOpen ?? '…'} sub={`toplam fatura: ${ov?.invoiceCount ?? '…'}`} tone="text-violet-500" />
+        </div>
+      )}
+      {tab === 'ozet' && group !== 'uretici' && (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"><div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Firmalar</div><div className="mt-1 text-3xl font-extrabold text-blue-500">{stats?.companiesTotal ?? '…'}</div></div>
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5"><div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Portal Kullanıcıları</div><div className="mt-1 text-3xl font-extrabold text-violet-500">{stats?.portalUsers ?? '…'}</div></div>
@@ -791,6 +1018,11 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
         </div>
       )}
 
+      {group === 'uretici' && tab === 'urunler' && <AdminProductsTab apiBase={apiBase} />}
+      {group === 'uretici' && tab === 'teklifler' && <AdminRfqTab apiBase={apiBase} />}
+      {group === 'uretici' && tab === 'siparisler' && <AdminOrdersTab apiBase={apiBase} />}
+      {group === 'uretici' && tab === 'kalite' && <AdminQualityTab apiBase={apiBase} />}
+      {group === 'uretici' && tab === 'faturalar' && <AdminFinanceTab apiBase={apiBase} />}
       {group === 'uretici' && tab === 'ai' && <AiRulesTab apiBase={apiBase} flash={flash} />}
 
       {tab === 'faaliyetler' && (
@@ -824,7 +1056,7 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
 }
 
 /** Admin panel sekmeleri (Sidebar + index.tsx bu iki bileşeni kullanır) */
-export function ProducerPortalView() { return <WorkPortalAdminView group="uretici" />; }
+export function ProducerPortalView(props: { initialTab?: string; onTabChange?: (t: string) => void } = {}) { return <WorkPortalAdminView group="uretici" {...props} />; }
 export function ServicePortalView() { return <WorkPortalAdminView group="hizmet" />; }
 
 /* ── P1.8: AI asistan kuralları yönetimi (yalnız EXIMERA iç birımı) ── */

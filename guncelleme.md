@@ -1273,10 +1273,37 @@ paketin kabul setinde yürütüldü. Yeni talepler P2 planlamasına girer.
 
 ---
 
+## 24) v32 — Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (üretici portalıyla bağlı)
+
+- **Sol sidebar:** 'Üretici Portalı' artık aşağı doğru açılır (chevron).
+  Alt sekmeler: **Özet · Firmalar · Ürünler · Teklifler · Siparişler ·
+  Kalite & Paketleme · Fatura & Ödemeler · Faaliyetler · AI Kuralları**.
+  Blog yönetimindeki akordeon deseninin aynısı; Hizmet Portalı değişmedi.
+- **Üretici portalıyla bağlantı:** Alt sekmeler üretici portalının AYNI
+  tablolarını okur. Yeni admin uçları: `GET /api/producer/admin/overview`
+  (8 KPI), `/admin/products`, `/admin/rfq`, `/admin/orders`, `/admin/quality`,
+  `/admin/finance` — tümü `?companyId=` firma filtresi + `?q=` arama destekler;
+  satırlarda firma kolonu bulunur.
+- **Güvenlik:** Yalnız EXIMERA iç birımı (admin) erişir — üretici rolleri 403;
+  hizmet portalında `/admin/products` vb. 403 (M-gate). Her okuma
+  `admin.view` olarak audit'e yazılır.
+- **Özet sekmesi** üretici portalı için 8 kartla genişletildi (firmalar,
+  kullanıcılar, aktif/geciken sipariş, açık NCR, açık RFQ, ürünler, açık
+  fatura). Firma araması ESCAPE davranışı da bu sürümde doğrulandı.
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 24a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md — v32 zip'i ile güncellenmiştir).
+Yedek + eski dosya silme + `unzip -x "data/*"` kuralları aynen geçerlidir.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
+| **v32 (güncel)** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
 | **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |
 | **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
 | **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |

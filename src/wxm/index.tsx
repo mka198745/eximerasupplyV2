@@ -108,6 +108,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
   const [headerFooterActiveTab, setHeaderFooterActiveTab] = useState<'stickyNav' | 'productSubmenu' | 'footer'>('stickyNav');
   const [isSystemReportOpen, setIsSystemReportOpen] = useState(false);
   const [isAdminProfileOpen, setIsAdminProfileOpen] = useState(false);
+  const [activeProducerTab, setActiveProducerTab] = useState<string>('ozet');
   const [activeBlogTab, setActiveBlogTab] = useState<'posts' | 'editor' | 'categories' | 'tags' | 'appearance' | 'plugins' | 'settings' | 'database'>('posts');
   const [themes] = useState<ThemeConfig[]>(() => {
     const saved = databaseState.getItem('wxm_themes');
@@ -342,6 +343,8 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         activeBlogTab={activeBlogTab}
         setActiveBlogTab={setActiveBlogTab}
         blogEnabled={blogEnabled}
+        activeProducerTab={activeProducerTab}
+        setActiveProducerTab={setActiveProducerTab}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -362,7 +365,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
             <BuyerPortalView />
           )}
           {activeView === 'producer_portal' && (
-            <ProducerPortalView />
+            <ProducerPortalView initialTab={activeProducerTab} onTabChange={setActiveProducerTab} />
           )}
           {activeView === 'service_portal' && (
             <ServicePortalView />

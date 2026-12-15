@@ -2504,6 +2504,124 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     res.json({ invoices: invRows, payments: payRows.map(x => ({ ...x, yontem: REPORT_PAY_METHOD[String(x.yontem)] || x.yontem })) });
   });
 
+  // ── admin: üretici portalı toplu görünümleri (v32 — admin sidebar 'Üretici Portalı' açılır alt sekmeleri) ──
+  // Sol sidebar alt sekmeleri (Özet/Ürünler/Teklifler/Siparişler/Kalite & Paketleme/Fatura & Ödemeler)
+  // üretici portalıyla AYNI tablolara bağlanır; ?companyId= ile firma daraltılır, ?q= ile arama yapılır.
+  // Yalnız EXIMERA iç birımı (admin) erişir; üretici rolü 403 alır. Her okuma audit'e 'admin.view' yazar.
+  router.get('/admin/overview', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companiesTotal = Number((await db.prepare('SELECT COUNT(*) c FROM companies WHERE deleted_at IS NULL').get() as { c: number }).c) || 0;
+    const companiesActive = Number((await db.prepare('SELECT COUNT(*) c FROM companies WHERE deleted_at IS NULL').get() as { c: number }).c) || 0; // companies tablosunda 'active' kolonu yok — pasif = soft-delete
+    const portalUsers = Number((await getMainStore().db.prepare("SELECT COUNT(*) c FROM users WHERE active=1 AND role IN (SELECT value FROM json_each(?))").get(JSON.stringify(Object.keys(WORK_ROLE_LABELS[kind]))) as { c: number }).c) || 0;
+    const out: Record<string, unknown> = { companiesTotal, companiesActive, portalUsers };
+    if (kind === 'uretici') {
+      const sc = async (sql: string, ...vals: string[]) => Number((await db.prepare(sql).get(...vals) as { c: number } | undefined)?.c) || 0;
+      out.activePOs = await sc("SELECT COUNT(*) c FROM purchase_orders WHERE deleted_at IS NULL AND status IN ('kabul','uretimde','hazir')");
+      out.completedPOs = await sc("SELECT COUNT(*) c FROM purchase_orders WHERE deleted_at IS NULL AND status='tamamlandi'");
+      out.delayedPOs = await sc("SELECT COUNT(*) c FROM purchase_orders WHERE deleted_at IS NULL AND status IN ('kabul','uretimde','hazir') AND COALESCE(revised_delivery_date, planned_delivery_date, '9999-99-99') < ?", todayStr);
+      out.openNCRs = await sc(`SELECT COUNT(*) c FROM ncrs WHERE deleted_at IS NULL AND status IN ${NCR_OPEN_STATUSES}`);
+      out.rfqOpen = await sc("SELECT COUNT(*) c FROM rfqs WHERE deleted_at IS NULL AND status IN ('atanmis','teklif_alindi')");
+      out.quoteTotal = await sc('SELECT COUNT(*) c FROM quotes WHERE deleted_at IS NULL');
+      out.productTotal = await sc('SELECT COUNT(*) c FROM manufacturer_products WHERE deleted_at IS NULL');
+      out.qcTotal = await sc('SELECT COUNT(*) c FROM qc_records WHERE deleted_at IS NULL');
+      out.invoiceCount = await sc("SELECT COUNT(*) c FROM po_invoices WHERE deleted_at IS NULL AND status!='iptal'");
+      out.invoiceOpen = await sc("SELECT COUNT(*) c FROM po_invoices WHERE deleted_at IS NULL AND status IN ('bekliyor','kismi_odendi')");
+    }
+    audit(kind, 'admin.view', { view: 'ozet' }, '');
+    res.json(out);
+  });
+
+  router.get('/admin/products', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companyId = String(req.query.companyId || '');
+    const q = String(req.query.q || '').trim();
+    const w: string[] = ['p.deleted_at IS NULL']; const vals: string[] = [];
+    if (companyId) { w.push('p.company_id=?'); vals.push(companyId); }
+    if (q) { w.push("(p.name LIKE ? ESCAPE '\\' OR COALESCE(p.code,'') LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')"); vals.push(like(q), like(q), like(q)); }
+    const rows = await db.prepare(`SELECT p.id, p.code, p.name, p.unit, p.moq_quantity, p.lead_time_days, p.status, p.version_no, p.created_at, c.name AS company_name, pc.name AS category_name FROM manufacturer_products p LEFT JOIN companies c ON c.id=p.company_id LEFT JOIN product_categories pc ON pc.id=p.category_id WHERE ${w.join(' AND ')} ORDER BY p.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    audit(kind, 'admin.view', { view: 'urunler', n: rows.length }, companyId);
+    res.json({ products: rows });
+  });
+
+  router.get('/admin/rfq', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companyId = String(req.query.companyId || '');
+    const qw = companyId ? 'AND q.company_id=?' : '';
+    const qvals: string[] = companyId ? [companyId] : [];
+    const quotes = await db.prepare(`SELECT q.id, q.quote_no, q.status, q.price, q.currency, q.lead_time_days, q.version_no, q.decision_note, q.created_at, r.rfq_no, r.title AS rfq_title, r.status AS rfq_status, r.deadline, c.name AS company_name FROM quotes q LEFT JOIN rfqs r ON r.id=q.rfq_id LEFT JOIN companies c ON c.id=q.company_id WHERE q.deleted_at IS NULL ${qw} ORDER BY q.created_at DESC LIMIT 300`).all(...qvals) as Record<string, unknown>[];
+    const rw = companyId ? 'AND r.id IN (SELECT rfq_id FROM rfq_assignments WHERE company_id=?)' : '';
+    const rfqs = await db.prepare(`SELECT r.id, r.rfq_no, r.title, r.status, r.deadline, r.created_at, (SELECT COUNT(*) FROM quotes q WHERE q.rfq_id=r.id AND q.deleted_at IS NULL AND q.status!='cekildi') AS quote_count FROM rfqs r WHERE r.deleted_at IS NULL ${rw} ORDER BY r.created_at DESC LIMIT 200`).all(...qvals) as Record<string, unknown>[];
+    audit(kind, 'admin.view', { view: 'teklifler', n: quotes.length }, companyId);
+    res.json({ rfqs, quotes });
+  });
+
+  router.get('/admin/orders', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companyId = String(req.query.companyId || '');
+    const q = String(req.query.q || '').trim();
+    const statusF = String(req.query.status || '');
+    const w: string[] = ['p.deleted_at IS NULL']; const vals: string[] = [];
+    if (companyId) { w.push('p.company_id=?'); vals.push(companyId); }
+    if (statusF) { w.push('p.status=?'); vals.push(statusF); }
+    if (q) { w.push("(p.po_no LIKE ? ESCAPE '\\' OR p.title LIKE ? ESCAPE '\\' OR c.name LIKE ? ESCAPE '\\')"); vals.push(like(q), like(q), like(q)); }
+    const rows = await db.prepare(`SELECT p.id, p.po_no, p.title, p.status, p.currency, p.total_amount, p.planned_delivery_date, p.revised_delivery_date, p.created_at, c.name AS company_name, (SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT n.status FROM ncrs n WHERE n.po_id=p.id AND n.deleted_at IS NULL AND n.status IN ${NCR_OPEN_STATUSES} LIMIT 1) AS open_ncr, (SELECT d.status FROM dispatch_approvals d WHERE d.po_id=p.id) AS dispatch_status FROM purchase_orders p LEFT JOIN companies c ON c.id=p.company_id WHERE ${w.join(' AND ')} ORDER BY p.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    const orders = rows.map(r => {
+      const target = r.revised_delivery_date ? String(r.revised_delivery_date) : (r.planned_delivery_date ? String(r.planned_delivery_date) : '');
+      return {
+        poNo: String(r.po_no), baslik: String(r.title), firma: r.company_name ? String(r.company_name) : '',
+        durum: REPORT_PO_STATUS[String(r.status)] || String(r.status), durumKey: String(r.status),
+        asama: `${r.stages_done}/12`, teslim: target,
+        gecikme: !DELAY_EXEMPT.includes(String(r.status)) && !!target && target < todayStr ? 'GECİKTİ' : '',
+        acikNcr: r.open_ncr ? 'VAR' : '', cikis: r.dispatch_status === 'onaylandi' ? 'ONAYLI' : (r.dispatch_status === 'beklemede' ? 'BEKLEMEDE' : ''),
+        tutar: r.total_amount !== null && r.total_amount !== undefined ? `${r.total_amount} ${r.currency || ''}` : '',
+      };
+    });
+    audit(kind, 'admin.view', { view: 'siparisler', n: orders.length }, companyId);
+    res.json({ orders });
+  });
+
+  router.get('/admin/quality', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companyId = String(req.query.companyId || '');
+    const w = companyId ? 'q.company_id=?' : '1=1';
+    const w2 = companyId ? 'n.company_id=?' : '1=1';
+    const vals: string[] = companyId ? [companyId] : [];
+    const qc = await db.prepare(`SELECT q.id, p.po_no, q.kind, q.stage_no, q.check_date, q.sample_size, q.defect_count, q.result, q.checked_by, q.created_at, c.name AS company_name FROM qc_records q LEFT JOIN purchase_orders p ON p.id=q.po_id LEFT JOIN companies c ON c.id=q.company_id WHERE q.deleted_at IS NULL AND ${w} ORDER BY q.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    const ncrs = await db.prepare(`SELECT n.id, n.ncr_no, n.title, n.severity, n.status, n.created_at, n.closed_at, p.po_no, c.name AS company_name FROM ncrs n LEFT JOIN purchase_orders p ON p.id=n.po_id LEFT JOIN companies c ON c.id=n.company_id WHERE n.deleted_at IS NULL AND ${w2} ORDER BY n.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    audit(kind, 'admin.view', { view: 'kalite', n: qc.length + ncrs.length }, companyId);
+    res.json({
+      qc: qc.map(r => ({ poNo: r.po_no || '', firma: r.company_name || '', kontrol: REPORT_QC_KIND[String(r.kind)] || String(r.kind), tarih: r.check_date, orneklem: r.sample_size ?? '', kusur: r.defect_count ?? 0, sonuc: String(r.result).toUpperCase(), kontrolEden: String(r.checked_by) })),
+      ncrs: ncrs.map(r => ({ ncrNo: r.ncr_no, poNo: r.po_no || '', firma: r.company_name || '', baslik: r.title, ciddiyet: String(r.severity).toUpperCase(), durum: REPORT_NCR_STATUS[String(r.status)] || String(r.status), durumKey: String(r.status), acilis: String(r.created_at).slice(0, 10), kapanis: r.closed_at ? String(r.closed_at).slice(0, 10) : '' })),
+    });
+  });
+
+  router.get('/admin/finance', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'Yalnız EXIMERA iç birımı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const companyId = String(req.query.companyId || '');
+    const w = companyId ? 'i.company_id=?' : '1=1';
+    const wf = companyId ? 'pm.company_id=?' : '1=1';
+    const vals: string[] = companyId ? [companyId] : [];
+    const invoices = await db.prepare(`SELECT i.id, i.invoice_no, p.po_no, i.kind, i.status, i.issue_date, i.due_date, i.currency, i.total_amount, i.paid_amount, i.created_at, c.name AS company_name FROM po_invoices i LEFT JOIN purchase_orders p ON p.id=i.po_id LEFT JOIN companies c ON c.id=i.company_id WHERE i.deleted_at IS NULL AND ${w} ORDER BY i.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    const payments = await db.prepare(`SELECT pm.id, i.invoice_no, pm.amount, pm.currency, pm.paid_at, pm.method, pm.reference, pm.recorded_by, c.name AS company_name FROM po_payments pm LEFT JOIN po_invoices i ON i.id=pm.invoice_id LEFT JOIN companies c ON c.id=pm.company_id WHERE ${wf} ORDER BY pm.paid_at DESC, pm.created_at DESC LIMIT 300`).all(...vals) as Record<string, unknown>[];
+    audit(kind, 'admin.view', { view: 'faturalar', n: invoices.length + payments.length }, companyId);
+    res.json({
+      invoices: invoices.map(r => ({ faturaNo: r.invoice_no, poNo: r.po_no || '', firma: r.company_name || '', tur: String(r.kind) === 'proforma' ? 'Proforma' : 'Final', durum: r.status, durumKey: String(r.status), faturaTarihi: r.issue_date, vade: r.due_date || '', para: r.currency, tutar: r.total_amount, odenen: r.paid_amount ?? 0, kalan: Math.max(0, Number(r.total_amount) - Number(r.paid_amount || 0)) })),
+      payments: payments.map(r => ({ faturaNo: r.invoice_no, firma: r.company_name || '', tutar: r.amount, para: r.currency, tarih: r.paid_at, yontem: REPORT_PAY_METHOD[String(r.method)] || String(r.method), referans: r.reference || '', kaydeden: r.recorded_by })),
+    });
+  });
+
   // ── admin: integration events (DevOps/QA görünürlüğü) ──
   router.get('/integration-events', guard, async (req, res) => {
     const session = user(res);

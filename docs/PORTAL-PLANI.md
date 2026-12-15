@@ -368,3 +368,16 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > soft-delete (deleted_at); (3) POST /quotes yalnız üretici firma oturumu
 > kabul eder, admin quote'u PATCH /quotes/:id ile onaylar; (4) aşama
 > güncelleme body'si {status:'devam_ediyor'|'tamamlandi'} ister.
+
+> **P2.2 DURUMU: TAMAMLANDI** (v33). Admin sidebar'da 'WXM Yönetim Portalı'
+> açılır grubu: 14 deneyim modülü (dashboard, performance, header-footer,
+> icon_library, blog, media, forms, seo, database, api_zero_trust,
+> analytics, security, scripts, system_pdf) tek akordeon altında;
+> blog çocuk öğesi ikinci kademe akordeonunu korur; 'İŞ PORTALLARI'
+> bölüm başlığı (Alıcı/Üretici/Hizmet). Görünüm id'leri değişmedi —
+> Dashboard hızlı eylemleri ve iç bağlantılar bozulmaz; bir WXM modülüne
+> atlanınca grup otomatik açılır (useEffect). Dersler: (1) gruplama
+> yapılırken view id'lerini KORUMAK refactor riskini sıfırlar — yalnız
+> Sidebar.tsx değişti; (2) client-rendered panelde (use client + auth
+> guard) SSR shell'de sidebar metni görünmez — doğrulama build chunk
+> grep'iyle yapılır (.next/static/chunks).

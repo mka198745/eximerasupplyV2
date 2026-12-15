@@ -1300,11 +1300,37 @@ Yedek + eski dosya silme + `unzip -x "data/*"` kuralları aynen geçerlidir.
 
 ---
 
+## 25) v33 — Admin paneli: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede)
+
+- **Sol sidebar yeniden düzenlendi:** 14 deneyim modülü (Panel Kontrolü,
+  Performans & Core Web Vitals, Üst & Alt Bilgi, İkon & Emoji Kütüphanesi,
+  Blog Yönetimi, Medya Kütüphanesi, Formlar, SEO Yönetimi, Veri Tabanı
+  Yönetimi, API & Sıfır Güvenlik Duvarı, Analitik & Raporlama, Güvenlik &
+  Günlükler, Özel Kodlar & CSS, Sistem & Mimari Raporu) tek **'WXM Yönetim
+  Portalı'** açılır grubunun altına toplandı (varsayılan açık; chevron ile
+  kapanır/açılır).
+- **Blog Yönetimi** çocuk öğesi kendi ikinci kademe akordeonunu korur
+  (Tüm Yazılar / Editör / Kategoriler / Etiketler / SQLite / Görünüm /
+  Eklentiler / Ayarlar).
+- **İŞ PORTALLARI** bölüm başlığı eklendi: Alıcı Portalı, Üretici Portalı
+  (v32 akordeonu aynen), Hizmet Portalı.
+- Görünüm id'leri DEĞİŞMEDİ — Dashboard hızlı eylemleri ve iç bağlantılar
+  çalışmaya devam eder; bir WXM modülüne atlanınca grup otomatik açılır.
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 25a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v33). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır (v31 rehberindeki A/B akışı).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v32 (güncel)** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
+| **v33 (güncel)** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
+| **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
 | **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |
 | **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
 | **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |

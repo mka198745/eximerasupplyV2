@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { cn } from '../../utils/cn';
 import { Logo } from '../../components/layout/Logo';
 import {
@@ -34,7 +34,8 @@ import {
   Smile,
   Building2,
   Factory,
-  Truck
+  Truck,
+  Layers
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -48,6 +49,9 @@ interface SidebarProps {
   setActiveProducerTab?: (tab: string) => void;
 }
 
+/** WXM modül id'leri — aktif görünüm bu listedeyse grup otomatik açılır */
+const WXM_IDS = ['dashboard', 'performance', 'header-footer', 'icon_library', 'blog', 'media', 'forms', 'seo', 'database', 'api_zero_trust', 'analytics', 'security', 'scripts', 'system_pdf'];
+
 export function Sidebar({
   activeView,
   setActiveView,
@@ -58,6 +62,7 @@ export function Sidebar({
   activeProducerTab = 'ozet',
   setActiveProducerTab
 }: SidebarProps) {
+  const [isWxmExpanded, setIsWxmExpanded] = useState(true);
   const [isBlogExpanded, setIsBlogExpanded] = useState(true);
   const [isProducerExpanded, setIsProducerExpanded] = useState(false);
 
@@ -72,25 +77,43 @@ export function Sidebar({
     { id: 'settings', label: 'Ayarlar', icon: Settings }
   ];
 
-  const menuItems = [
+  /* v33 — WXM Yönetim Portalı grubu: 14 deneyim modülü tek açılır sekme altında */
+  const wxmItems: { id: string; label: string; icon: typeof LayoutDashboard; badge?: string }[] = [
     { id: 'dashboard', label: 'Panel Kontrolü', icon: LayoutDashboard },
-    { id: 'buyer_portal', label: 'Alıcı Portalı', icon: Building2, badge: 'Yönetim' },
-    { id: 'producer_portal', label: 'Üretici Portalı', icon: Factory, badge: 'P0' },
-    { id: 'service_portal', label: 'Hizmet Portalı', icon: Truck, badge: 'P0' },
     { id: 'performance', label: 'Performans & Core Web Vitals', icon: Gauge },
-    { id: 'header-footer', label: 'Üst & Alt Bilgi (Header/Footer)', icon: LayoutGrid },
+    { id: 'header-footer', label: 'Üst & Alt Bilgi', icon: LayoutGrid },
     { id: 'icon_library', label: 'İkon & Emoji Kütüphanesi', icon: Smile, badge: 'Yeni' },
-    { id: 'blog', label: 'Blog Yönetimi (CMS)', icon: BookOpen, badge: blogEnabled ? 'Aktif' : 'Pasif' },
+    { id: 'blog', label: 'Blog Yönetimi', icon: BookOpen, badge: blogEnabled ? 'Aktif' : 'Pasif' },
     { id: 'media', label: 'Medya Kütüphanesi', icon: Image },
     { id: 'forms', label: 'Formlar', icon: ClipboardList, badge: 'Yeni' },
     { id: 'seo', label: 'SEO Yönetimi', icon: Search, badge: 'SEO' },
-    { id: 'database', label: 'Veritabanı Yönetimi', icon: Database, badge: 'SQLite' },
+    { id: 'database', label: 'Veri Tabanı Yönetimi', icon: Database, badge: 'SQLite' },
     { id: 'api_zero_trust', label: 'API & Sıfır Güvenlik Duvarı', icon: ShieldCheck, badge: 'Zero-Trust' },
     { id: 'analytics', label: 'Analitik & Raporlama', icon: BarChart3, badge: 'Canlı' },
     { id: 'security', label: 'Güvenlik & Günlükler', icon: ShieldCheck, badge: '96/100' },
     { id: 'scripts', label: 'Özel Kodlar & CSS', icon: Code },
     { id: 'system_pdf', label: 'Sistem & Mimari Raporu', icon: FileCheck, badge: 'PDF' }
   ];
+
+  const portalItems = [
+    { id: 'buyer_portal', label: 'Alıcı Portalı', icon: Building2, badge: 'Yönetim' },
+    { id: 'producer_portal', label: 'Üretici Portalı', icon: Factory, badge: 'P0' },
+    { id: 'service_portal', label: 'Hizmet Portalı', icon: Truck, badge: 'P0' }
+  ];
+
+  const isWxmChildActive = WXM_IDS.includes(activeView);
+
+  /* Başka bir görünümden WXM modülüne atlanırsa (ör. Dashboard hızlı eylemleri) grup açılır */
+  useEffect(() => {
+    if (WXM_IDS.includes(activeView)) setIsWxmExpanded(true);
+  }, [activeView]);
+
+  const handleParentWxmClick = () => setIsWxmExpanded((prev) => !prev);
+
+  const handleWxmClick = (id: string) => {
+    setActiveView(id);
+    setIsWxmExpanded(true);
+  };
 
   const handleParentBlogClick = () => {
     if (activeView !== 'blog') {
@@ -103,6 +126,7 @@ export function Sidebar({
 
   const handleSubBlogClick = (subId: string) => {
     setActiveView('blog');
+    setIsWxmExpanded(true);
     if (setActiveBlogTab) {
       setActiveBlogTab(subId);
     }
@@ -136,6 +160,23 @@ export function Sidebar({
     }
   };
 
+  const badgeChip = (badge: string, active: boolean, blogBadge = false) => (
+    <span
+      className={cn(
+        "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+        active
+          ? "bg-white/20 text-white"
+          : blogBadge
+            ? blogEnabled
+              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+              : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+            : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+      )}
+    >
+      {badge}
+    </span>
+  );
+
   return (
     <aside className="w-64 flex flex-col h-screen border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex-shrink-0 transition-all duration-300">
       {/* Brand & Emblem */}
@@ -145,109 +186,146 @@ export function Sidebar({
 
       {/* Navigation List */}
       <nav className="flex-1 overflow-y-auto p-4 space-y-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-slate-800">
-        <div className="px-3 mb-2 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-          DENEYİM MODÜLLERİ
-        </div>
-        {menuItems.map((item) => {
-          const IconComponent = item.icon;
-          const isMainActive = activeView === item.id;
+        {/* ── WXM Yönetim Portalı (v33 — 14 modül tek açılır grup) ── */}
+        <button
+          onClick={handleParentWxmClick}
+          className={cn(
+            "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+            isWxmChildActive
+              ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+          )}
+        >
+          <div className="flex items-center gap-3">
+            <Layers
+              size={18}
+              className={cn(
+                "transition-transform duration-200 group-hover:scale-110",
+                isWxmChildActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+              )}
+            />
+            <span>WXM Yönetim Portalı</span>
+          </div>
+          {isWxmExpanded ? (
+            <ChevronDown size={16} className={isWxmChildActive ? "text-white" : "text-slate-400"} />
+          ) : (
+            <ChevronRight size={16} className={isWxmChildActive ? "text-white" : "text-slate-400"} />
+          )}
+        </button>
 
-          if (item.id === 'blog') {
-            return (
-              <div key={item.id} className="space-y-1">
-                {/* Parent Menu Item */}
+        {isWxmExpanded && (
+          <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+            {wxmItems.map((item) => {
+              const IconComponent = item.icon;
+              const isMainActive = activeView === item.id;
+
+              if (item.id === 'blog') {
+                return (
+                  <div key={item.id} className="space-y-1">
+                    <button
+                      onClick={handleParentBlogClick}
+                      className={cn(
+                        "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer border",
+                        isMainActive
+                          ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border-blue-200 dark:border-blue-800/60 shadow-sm"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border-transparent"
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <IconComponent
+                          size={14}
+                          className={cn(isMainActive ? "text-blue-600 dark:text-blue-400" : "text-slate-400 dark:text-slate-500")}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </div>
+                      <div className="flex items-center gap-1 flex-shrink-0">
+                        {item.badge && badgeChip(item.badge, isMainActive, true)}
+                        {isBlogExpanded ? (
+                          <ChevronDown size={13} className={isMainActive ? "text-blue-600" : "text-slate-400"} />
+                        ) : (
+                          <ChevronRight size={13} className={isMainActive ? "text-blue-600" : "text-slate-400"} />
+                        )}
+                      </div>
+                    </button>
+
+                    {isBlogExpanded && (
+                      <div className="pl-3 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                        {blogSubItems.map((sub) => {
+                          const SubIcon = sub.icon;
+                          const isSubActive = activeView === 'blog' && activeBlogTab === sub.id;
+
+                          return (
+                            <button
+                              key={sub.id}
+                              onClick={() => handleSubBlogClick(sub.id)}
+                              className={cn(
+                                "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                                isSubActive
+                                  ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                              )}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <SubIcon
+                                  size={13}
+                                  className={cn(
+                                    isSubActive
+                                      ? "text-blue-600 dark:text-blue-400"
+                                      : "text-slate-400 dark:text-slate-500"
+                                  )}
+                                />
+                                <span className="truncate">{sub.label}</span>
+                              </div>
+                              {sub.badge && (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 flex-shrink-0">
+                                  {sub.badge}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
                 <button
-                  onClick={handleParentBlogClick}
+                  key={item.id}
+                  onClick={() => handleWxmClick(item.id)}
                   className={cn(
-                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer border",
                     isMainActive
-                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                      ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border-blue-200 dark:border-blue-800/60 shadow-sm"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border-transparent"
                   )}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <IconComponent
-                      size={18}
+                      size={14}
                       className={cn(
-                        "transition-transform duration-200 group-hover:scale-110",
-                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                        isMainActive
+                          ? "text-blue-600 dark:text-blue-400"
+                          : "text-slate-400 dark:text-slate-500"
                       )}
                     />
-                    <span>{item.label}</span>
+                    <span className="truncate">{item.label}</span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    {item.badge && (
-                      <span
-                        className={cn(
-                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
-                          isMainActive
-                            ? "bg-white/20 text-white"
-                            : item.id === 'blog'
-                              ? blogEnabled
-                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                                : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
-                              : "bg-slate-200 dark:bg-slate-800 text-slate-500"
-                        )}
-                      >
-                        {item.badge}
-                      </span>
-                    )}
-                    {isBlogExpanded ? (
-                      <ChevronDown
-                        size={16}
-                        className={isMainActive ? "text-white" : "text-slate-400"}
-                      />
-                    ) : (
-                      <ChevronRight
-                        size={16}
-                        className={isMainActive ? "text-white" : "text-slate-400"}
-                      />
-                    )}
-                  </div>
+                  {item.badge && <div className="flex-shrink-0">{badgeChip(item.badge, isMainActive)}</div>}
                 </button>
+              );
+            })}
+          </div>
+        )}
 
-                {/* Sub Menu Items (Accordion) */}
-                {isBlogExpanded && (
-                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
-                    {blogSubItems.map((sub) => {
-                      const SubIcon = sub.icon;
-                      const isSubActive = isMainActive && activeBlogTab === sub.id;
-
-                      return (
-                        <button
-                          key={sub.id}
-                          onClick={() => handleSubBlogClick(sub.id)}
-                          className={cn(
-                            "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
-                            isSubActive
-                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
-                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
-                          )}
-                        >
-                          <div className="flex items-center gap-2.5">
-                            <SubIcon
-                              size={14}
-                              className={cn(
-                                isSubActive
-                                  ? "text-blue-600 dark:text-blue-400"
-                                  : "text-slate-400 dark:text-slate-500"
-                              )}
-                            />
-                            <span>{sub.label}</span>
-                          </div>
-                          {sub.badge && (
-                            <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300">
-                              {sub.badge}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          }
+        {/* ── İş Portalları ── */}
+        <div className="px-3 pt-4 pb-1 text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+          İŞ PORTALLARI
+        </div>
+        {portalItems.map((item) => {
+          const IconComponent = item.icon;
+          const isMainActive = activeView === item.id;
 
           if (item.id === 'producer_portal') {
             return (

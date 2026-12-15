@@ -897,11 +897,63 @@ Talebi) → **Kapasite** (fabrika+ay planla) → admin paneli → Üretici Detay
 
 ---
 
+## 17) v25 — Üretici portalı P1.4: RFQ (EXM-RFQ) + teklif versiyonlama + durum makinesi (Talep 28, Master FAZ 4)
+
+- **Şema v5** (ureteri.sqlite — ilk boot'ta v4→v5 OTOMATİK göç): `rfqs`,
+  `rfq_assignments`, `quotes`, `quote_versions`.
+- **İş akışı:** EXIMERA iç birimi alıcı talebini RFQ olarak girer
+  (EXM-RFQ-2026-0001) → uygun üreticilere atar → üretici teklif verir
+  (EXM-QUO-2026-0001) → gerektiğinde revizyon turu → EXIMERA kararı
+  (Kabul = RFQ Tamamlandı; kazanan teklif kayda geçer).
+- **ALICI KİMLİĞİ HİÇ GÖRÜNMEZ (Master kuralı):** alıcı adı/iletişim/e-posta/
+  telefon/referans + iç not yalnız EXIMERA iç görünümündedir; üretici
+  ekranlarında ve API yanıtlarında bu alanlar hiç bulunmaz (otomatik testle
+  doğrulanır). Atama notlarında alıcı bilgisi YAZILMAMALI (panel uyarılı).
+- **Teklif versiyonlama:** her fiyat/termin/içerik güncellemesi yeni sürüm
+  oluşturur (v1, v2, …); sürüm geçmişi panelden görülebilir.
+- **Durumlar:** RFQ: Taslak → Atandı → Teklif Alındı → Tamamlandı / İptal;
+  Teklif: Gönderildi → Revizyon İstendi → Kabul / Red / Çekildi.
+- **Kurallar:** teklif son tarihi geçen RFQya teklif alınamaz; tamamlanan/
+  iptal RFQya atama ve teklif yok; karar sonrası teklif güncellenemez;
+  karar notu (revizyon/red gerekçesi) üreticiye görünür.
+- **RBAC:** 'rfq' modülü — owner/admin/satış teklif düzenler; üretim/kalite/
+  finans/izleyici görüntüler; depo/lojistik/çalışan erişemez.
+
+### 17a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v25 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v25-$(date +%F) && cp data/*.sqlite ~/yedek-v25-$(date +%F)/
+```
+
+İlk boot'ta ureteri.sqlite **v4→v5 göçü otomatik** (mevcut veriler korunur).
+
+### 17b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 5
+```
+
+Tarayıcı: iç birim `/ureteri` → **Teklifler (RFQ)** → Yeni RFQ (alıcı bilgili) →
+Firma Ata → üretici girişi → aynı sekmede talep görünür (alıcı bilgisi YOK) →
+Teklif Ver → iç birim Detay & Karar → Kabul → üreticide "KABUL EDİLDİ ✓".
+
+### 17c) Bir sonraki faz
+
+**P1.5 (zip v26):** EXM-PO aktarımı (integration_events + idempotency) +
+numune yönetimi + üretim planı + 12 aşamalı WIP + gecikme yönetimi
+(Master FAZ 5). Teknik onay olmaksızın seri üretim başlamaz (Master kuralı).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v24 (güncel)** | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
+| **v25 (güncel)** | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
+| v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
 | v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
 | **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |

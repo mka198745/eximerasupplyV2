@@ -211,3 +211,17 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 - Zip parça boyutu: her faz ayrı zip (v20+); canlıya alma aynı standart akış.
 - Satış partneri P3'e bırakıldı (kullanıcı önceki konuşmada 4 portal demişti;
   iskelet P0'da route+DB yer ayırır).
+
+> **P1.4 DURUMU: TAMAMLANDI** (v25). Şema v5 (rfqs + rfq_assignments + quotes +
+> quote_versions; v4→v5 otomatik göç, MySQL aynası), EXM-RFQ/EXM-QUO
+> numaralandırma, çift durum makinesi (RFQ: taslak→atanmis→teklif_alindi→
+> tamamlandi/iptal; Teklif: gonderildi→revize→kabul/red/cekildi), alıcı kimliği
+> tam gizliliği (SELECT listesinde yok + sanitizer + E2E sızıntı asserti),
+> teklif versiyonlama, admin atama (çoklu firma + üreticiye görünen not) ve
+> karar akışı (kabul→winner_quote_id), deadline/incoterm/geçerlilik
+> doğrulamaları, RBAC 'rfq' modülü. Test edildi: göç, numara üretimi, gizlilik
+> (list+detay), teklif v1→v2, revize/kabul/red, winner eşleşmesi, kilitler
+> (kabul sonrası güncelleme yok, iptal RFQya teklif yok, süre dolmuş RFQya
+> teklif yok), çekilme, RBAC production 403/finance 200+403, org izolasyonu
+> 404, M-gate 403, onboarding/ürün regresyonu. P1.5: EXM-PO + numune + WIP
+> (teknik onaysız seri üretim başlamaz).

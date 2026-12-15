@@ -265,3 +265,33 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > ORDER BY id / WHERE deleted_at alias'lı yazılmalı — ilk E2E'de
 > "ambiguous column" patlar; zip parça birleşiminde glob değil tam
 > parça listesi kullan.
+
+> **P1.7 DURUMU: TAMAMLANDI** (v28). Şema v8 (po_invoices + po_payments +
+> po_messages; v7→v8 otomatik göç), faturalar EXM-INV (proforma/final;
+> bekliyor/kismi_odendi/odendi/iptal; yalnız üretici kabulü yapılmış PO'da —
+> 400; yalnız EXIMERA iç birımı keser — requireModule + role çift koruma;
+> üretici tüm roller v1e0), ödemeler append-only (aşım koruması → kalan
+> tutar mesajda; tamamlanınca otomatik 'odendi'; ödenmiş iptal edilemez;
+> iptal faturaya ödeme yazılmaz), mesajlaşma PO bazlı thread (firma/eximera
+> tarafı; GET okundu işaretler — karşı tarafın mesajları; stageAgg
+> unread_messages rozetleri iki taraflı; admin gelen kutusu per-PO son
+> mesaj + unread), events invoice.created/status_changed + payment.recorded
+> + message.sent. RBAC 'finance' + 'messages' 11 rol (finance v1e0
+> employee v0; messages e1 viewer v1e0 employee v0). Client: üretici
+> Fatura & Ödemeler + Mesajlar bölümleri (nav 8/9), admin firma detayında
+> Finans & Mesajlaşma bloğu (fatura kes + ödeme kaydet + iptal + thread).
+> Test edildi: kabul öncesi fatura 400, üretici fatura 403, tutar 0/-5
+> 400, EXM-INV-2026-0001, 400→kismi_odendi, 700 aşım 400 (kalan 600
+> mesajda), 600→odendi, tamamlanmışa ödeme 400, ödenmiş iptal 400, iptal
+> faturaya ödeme 400, üretici liste 2 + PATCH/POST 403, admin liste
+> firma+po join, mesaj: üretici 2 yazdı → admin inbox unread 2 → thread
+> açma okundu ✓ → admin cevap → üretici okundu ✓, boş/4100 kar 400×2,
+> RBAC finance 200/403/403 + employee 403/403 + viewer 200/403, izolasyon
+> B 404×3 + liste 0+0, M-gate /service/invoices+messages 403, events 8,
+> onboarding regresyon. Dersler: (1) 'ureteri' typo 4. kez — yeni kodda
+> kind literali kaynaktan kopyalanmalı; (2) data/ureteri.sqlite 0-byte
+> tuzak — yanlış yol DatabaseSync ile dosya yaratır, gerçek work DB
+> uretici.sqlite; (3) token'ları dosyadan satır satır al (read IFS bozar);
+> (4) RFQ'da tek kazanan — ikinci firma için ayrı RFQ gerekir; (5)
+> invoice_status rozeti iptal faturalarıyı yoksunmalı (en güncel anlamlı
+> durum).

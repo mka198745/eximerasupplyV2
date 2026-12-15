@@ -88,6 +88,45 @@ const ROLE_LABELS: Record<string, string> = {
 };
 const PORTAL_ROLES = new Set(Object.keys(ROLE_LABELS));
 
+// ── P3.1: Rol bazlı modül yetki matrisi (Master §5/§10/§13) ─────────────────
+// buyer_role_permissions override'ı → yoksa varsayılan matris. owner/admin her
+// modülde tam yetkili; backend zorlaması ZORUNLU (yalnız frontend gizleme yok).
+export const BUYER_MODULES = ['dashboard', 'requests', 'orders', 'shipments', 'payments', 'documents', 'quality', 'support', 'reports'] as const;
+export type BuyerModule = typeof BUYER_MODULES[number];
+export const BUYER_MODULE_LABELS: Record<BuyerModule, string> = {
+  dashboard: 'Ana Dashboard', requests: 'Teklif Talepleri', orders: 'Siparişlerim', shipments: 'Sevkiyat',
+  payments: 'Ödemeler', documents: 'Belgeler', quality: 'Ürün & Kalite', support: 'Destek Talepleri', reports: 'Raporlarım',
+};
+const DEFAULT_BUYER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
+  company_owner:      { dashboard: { v: 1, e: 1 }, requests: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, shipments: { v: 1, e: 1 }, payments: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, support: { v: 1, e: 1 }, reports: { v: 1, e: 0 } },
+  company_admin:      { dashboard: { v: 1, e: 1 }, requests: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, shipments: { v: 1, e: 1 }, payments: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, support: { v: 1, e: 1 }, reports: { v: 1, e: 0 } },
+  purchasing_manager: { dashboard: { v: 1, e: 0 }, requests: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, shipments: { v: 1, e: 0 }, payments: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, support: { v: 1, e: 1 }, reports: { v: 1, e: 0 } },
+  finance_manager:    { dashboard: { v: 1, e: 0 }, requests: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, shipments: { v: 0, e: 0 }, payments: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, quality: { v: 0, e: 0 }, support: { v: 1, e: 1 }, reports: { v: 1, e: 0 } },
+  logistics_manager:  { dashboard: { v: 1, e: 0 }, requests: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, shipments: { v: 1, e: 1 }, payments: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, quality: { v: 0, e: 0 }, support: { v: 1, e: 1 }, reports: { v: 0, e: 0 } },
+  quality_manager:    { dashboard: { v: 1, e: 0 }, requests: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, shipments: { v: 0, e: 0 }, payments: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, quality: { v: 1, e: 1 }, support: { v: 1, e: 1 }, reports: { v: 0, e: 0 } },
+  viewer:             { dashboard: { v: 1, e: 0 }, requests: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, shipments: { v: 1, e: 0 }, payments: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, support: { v: 1, e: 0 }, reports: { v: 1, e: 0 } },
+};
+function buyerPermCell(role: string, module: string): { v: number; e: number } {
+  const row = getPortalStore().db.prepare('SELECT can_view, can_edit FROM buyer_role_permissions WHERE role=? AND module=?').get(role, module) as { can_view: number; can_edit: number } | undefined;
+  return row ? { v: Number(row.can_view), e: Number(row.can_edit) } : (DEFAULT_BUYER_MATRIX[role]?.[module] || { v: 0, e: 0 });
+}
+function canBuyerAccess(role: string, module: string, action: 'view' | 'edit'): boolean {
+  if (role === 'company_owner' || role === 'company_admin' || role === 'admin') return true;
+  const cell = buyerPermCell(role, module);
+  return action === 'edit' ? cell.e === 1 : cell.v === 1;
+}
+function buyerPermsFor(role: string): Record<string, { v: boolean; e: boolean }> {
+  return Object.fromEntries(BUYER_MODULES.map(m => { const c = buyerPermCell(role, m); return [m, { v: c.v === 1, e: c.e === 1 }]; }));
+}
+function requireBuyerModule(module: BuyerModule, action: 'view' | 'edit') {
+  return (req: any, res: any, next: any) => {
+    const session = res.locals.portalUser as PortalSession | undefined;
+    if (!session) { res.status(401).json({ error: 'Alıcı portalı oturumu gerekli.' }); return; }
+    if (!canBuyerAccess(session.role, module, action)) { res.status(403).json({ error: `Bu işlem için '${BUYER_MODULE_LABELS[module]}' modülünde ${action === 'edit' ? 'düzenleme' : 'görüntüleme'} yetkiniz yok.` }); return; }
+    next();
+  };
+}
+
 function isAdminCheck(session: PortalSession): boolean {
   return !session.companyId;
 }
@@ -119,6 +158,105 @@ function num(v: unknown): number {
 
 portalRouter.use((_req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
+// ── P3.1: Yetki matrisi yönetimi (yalnız EXIMERA iç birımı) ─────────────────
+portalRouter.get('/admin/buyer-permissions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Yetki matrisi yalnız EXIMERA iç birımı içindir.' }); return; }
+  const db = getPortalStore();
+  const overrides = await db.db.prepare('SELECT role, module, can_view, can_edit, updated_by, updated_at FROM buyer_role_permissions ORDER BY role, module').all() as Record<string, unknown>[];
+  audit('buyer.perm.view', { count: overrides.length }, '');
+  res.json({ modules: BUYER_MODULES, moduleLabels: BUYER_MODULE_LABELS, roles: Object.keys(ROLE_LABELS), roleLabels: ROLE_LABELS, defaults: DEFAULT_BUYER_MATRIX, overrides });
+});
+
+portalRouter.post('/admin/buyer-permissions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Yetki matrisi yalnız EXIMERA iç birımı içindir.' }); return; }
+  const b = req.body || {};
+  const role = String(b.role || '');
+  const module = String(b.module || '');
+  if (!(role in ROLE_LABELS)) { res.status(400).json({ error: 'Geçersiz rol.' }); return; }
+  if (!(BUYER_MODULES as readonly string[]).includes(module)) { res.status(400).json({ error: 'Geçersiz modül.' }); return; }
+  const canView = b.canView ? 1 : 0;
+  const canEdit = b.canEdit ? 1 : 0;
+  if (canEdit && !canView) { res.status(400).json({ error: 'Düzenleme yetkisi olmadan görüntüleme verilemez.' }); return; }
+  const db = getPortalStore();
+  await db.db.prepare(`INSERT INTO buyer_role_permissions(role, module, can_view, can_edit, updated_by, updated_at) VALUES(?,?,?,?,?,?)
+    ON CONFLICT(role, module) DO UPDATE SET can_view=excluded.can_view, can_edit=excluded.can_edit, updated_by=excluded.updated_by, updated_at=excluded.updated_at`)
+    .run(role, module, canView, canEdit, session.username, new Date().toISOString());
+  audit('buyer.perm.updated', { role, module, canView: canView === 1, canEdit: canEdit === 1 }, '');
+  res.json({ ok: true });
+});
+
+portalRouter.delete('/admin/buyer-permissions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Yetki matrisi yalnız EXIMERA iç birımı içindir.' }); return; }
+  const role = String(req.body?.role || req.query.role || '');
+  const module = String(req.body?.module || req.query.module || '');
+  if (!(role in ROLE_LABELS) || !(BUYER_MODULES as readonly string[]).includes(module)) { res.status(400).json({ error: 'Geçersiz rol veya modül.' }); return; }
+  const info = await getPortalStore().db.prepare('DELETE FROM buyer_role_permissions WHERE role=? AND module=?').run(role, module);
+  audit('buyer.perm.reset', { role, module, removed: Number(info.changes) || 0 }, '');
+  res.json({ ok: true, removed: Number(info.changes) || 0 });
+});
+
+// ── P3.3: Alıcı AI kuralları — DB-backed (motor kuralı intent'lerden ÖNCE dener) ──
+portalRouter.get('/ai/rules', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+  const rows = await getPortalStore().db.prepare('SELECT id,rule_key,assistant_id,pattern,reply,priority,enabled,updated_by,created_at,updated_at FROM ai_rules ORDER BY assistant_id ASC, priority ASC, created_at ASC').all() as Record<string, unknown>[];
+  res.json({ rules: rows, assistants: PORTAL_ASSISTANTS.map(a => a.id) });
+});
+
+portalRouter.post('/ai/rules', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+  try {
+    const b = req.body || {};
+    const assistantId = String(b.assistantId || '');
+    if (!PORTAL_ASSISTANTS.some(a => a.id === assistantId)) { res.status(400).json({ error: 'Geçersiz asistan.' }); return; }
+    const pattern = String(b.pattern || '').trim();
+    if (!pattern || pattern.length > 200) { res.status(400).json({ error: 'Desen 1-200 karakter olmalı.' }); return; }
+    try { new RegExp(pattern, 'i'); } catch { res.status(400).json({ error: 'Desen geçerli bir regex değil.' }); return; }
+    const reply = String(b.reply || '').trim();
+    if (!reply || reply.length > 2000) { res.status(400).json({ error: 'Yanıt 1-2000 karakter olmalı.' }); return; }
+    const priority = Math.max(1, Math.min(999, Number(b.priority) || 100));
+    const db = getPortalStore();
+    const id = randomUUID();
+    const key = `BRULE-${Date.now().toString(36).toUpperCase()}`;
+    await db.db.prepare('INSERT INTO ai_rules(id,rule_key,assistant_id,pattern,reply,priority,enabled,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?,?)')
+      .run(id, key, assistantId, pattern, reply, priority, session.username, new Date().toISOString(), new Date().toISOString());
+    audit('ai.rule.created', { ruleKey: key, assistantId }, '');
+    res.json({ ok: true, id, ruleKey: key });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Kural eklenemedi.' }); }
+});
+
+portalRouter.patch('/ai/rules/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+  const rule = await getPortalStore().db.prepare('SELECT id FROM ai_rules WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+  if (!rule) { res.status(404).json({ error: 'Kural bulunamadı.' }); return; }
+  const b = req.body || {};
+  const sets: string[] = []; const vals: (string | number)[] = [];
+  if (typeof b.enabled === 'boolean') { sets.push('enabled=?'); vals.push(b.enabled ? 1 : 0); }
+  if (typeof b.reply === 'string' && b.reply.trim() && b.reply.length <= 2000) { sets.push('reply=?'); vals.push(b.reply.trim()); }
+  if (typeof b.priority === 'number') { sets.push('priority=?'); vals.push(Math.max(1, Math.min(999, b.priority))); }
+  if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+  sets.push('updated_by=?'); vals.push(session.username);
+  sets.push('updated_at=?'); vals.push(new Date().toISOString());
+  await getPortalStore().db.prepare(`UPDATE ai_rules SET ${sets.join(',')} WHERE id=?`).run(...vals, rule.id);
+  audit('ai.rule.updated', { ruleId: rule.id }, '');
+  res.json({ ok: true });
+});
+
+portalRouter.delete('/ai/rules/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+  const rule = await getPortalStore().db.prepare('SELECT id,rule_key FROM ai_rules WHERE id=?').get(String(req.params.id)) as { id: string; rule_key: string } | undefined;
+  if (!rule) { res.status(404).json({ error: 'Kural bulunamadı.' }); return; }
+  await getPortalStore().db.prepare('DELETE FROM ai_rules WHERE id=?').run(rule.id);
+  audit('ai.rule.deleted', { ruleKey: rule.rule_key }, '');
+  res.json({ ok: true });
+});
+
 // Oturum probe — mount'ta cookie olmadan çağrılabilir; 401 değil, authenticated flag döndürür.
 // '/me' 401'i console'da "Failed to load resource" hatası bırakmasını önler.
 portalRouter.get('/session', async (req, res) => {
@@ -141,6 +279,7 @@ portalRouter.get('/me', async (req, res) => {
       user: { id: session.id, username: session.username, role: session.role, roleLabel: 'EXIMERA İç Birimi', email: selfEmail?.email || null },
       company: null,
       internal: true,
+      my: Object.fromEntries(BUYER_MODULES.map(m => [m, { v: true, e: true }])),
       stats: {
         companiesTotal: Number(companyCount.count) || 0,
         ordersTotal: Number(orderStats.total) || 0,
@@ -160,6 +299,7 @@ portalRouter.get('/me', async (req, res) => {
   const selfEmail = await getMainStore().db.prepare('SELECT email FROM users WHERE id=?').get(session.id) as { email: string | null } | undefined;
   res.json({
     user: { id: session.id, username: session.username, role: session.role, roleLabel: ROLE_LABELS[session.role] || session.role, email: selfEmail?.email || null },
+    my: buyerPermsFor(session.role),
     company: { id: company.id, name: company.name, taxId: company.tax_id, country: company.country, currency: company.currency, createdAt: company.created_at },
     stats: {
       companyUsers: Number(userCount.count) || 0,
@@ -295,7 +435,7 @@ portalRouter.patch('/company-users/:id', ((req: any, res: any, next: any) => { v
 });
 
 // ── FAZ 2: Teklif talepleri ───────────────────────────────────────────────
-portalRouter.get('/quotation-requests', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/quotation-requests', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('requests', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   // İç birim: tüm şirketlerin talepleri; alıcı: yalnızca kendi şirketi. (R6: sayfalama + arama)
@@ -332,7 +472,7 @@ portalRouter.get('/quotation-requests', ((req: any, res: any, next: any) => { vo
   });
 });
 
-portalRouter.post('/quotation-requests', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/quotation-requests', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('requests', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   if (!session.companyId) { res.status(403).json({ error: 'İç birim alıcı adına talep oluşturamaz.' }); return; }
   try {
@@ -357,7 +497,7 @@ portalRouter.post('/quotation-requests', ((req: any, res: any, next: any) => { v
   } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Talep oluşturulamadı.' }); return; }
 });
 
-portalRouter.get('/quotation-requests/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/quotation-requests/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('requests', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const row = (session.companyId
@@ -443,7 +583,7 @@ portalRouter.post('/quotations/:id/approve', ((req: any, res: any, next: any) =>
 });
 
 // ── FAZ 2: Sipariş yönetimi ───────────────────────────────────────────────
-portalRouter.get('/orders', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   // EXIMERA iç birimi (admin) tüm siparişleri yönetir; alıcı kendi şirketi siparişlerini görür. (R6: sayfalama + arama)
@@ -481,7 +621,7 @@ portalRouter.get('/orders', ((req: any, res: any, next: any) => { void requirePo
   });
 });
 
-portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = session.role === 'admin';
@@ -517,7 +657,7 @@ portalRouter.get('/orders/:id', ((req: any, res: any, next: any) => { void requi
 const QUALITY_STATUSES = new Set(['pending', 'passed', 'failed']);
 const QUALITY_STATUS_LABELS: Record<string, string> = { pending: 'Beklemede', passed: 'Onaylandı', failed: 'Uyumsuz' };
 
-portalRouter.patch('/orders/:id/product-quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/orders/:id/product-quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await db.db.prepare('SELECT id,company_id,order_number,lot_number,specification,quality_status,quality_note FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; order_number: string; lot_number: string | null; specification: string | null; quality_status: string | null; quality_note: string | null } | undefined;
@@ -550,7 +690,7 @@ portalRouter.patch('/orders/:id/product-quality', ((req: any, res: any, next: an
 // ── M1: Sevkiyat bilgileri güncelleme (EXIMERA iç birimi) ──────────────────
 const TRANSPORT_MODES = new Set(['sea', 'road', 'air', 'rail']);
 
-portalRouter.patch('/orders/:id/shipping', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/orders/:id/shipping', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('shipments', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
@@ -719,7 +859,7 @@ function formatBytes(n: number | null | undefined): string | null {
 
 const ORDER_STATUSES = new Set(['confirmed', 'prepayment_pending', 'in_production', 'quality_check', 'ready_to_ship', 'in_transit', 'delivered', 'closed', 'cancelled']);
 
-portalRouter.patch('/orders/:id/status', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/orders/:id/status', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const lookup = (session.role === 'admin'
@@ -754,7 +894,7 @@ async function accessibleOrder(db: ReturnType<typeof getPortalStore>, orderId: s
 }
 
 // Sipariş operasyonları listesi (alıcı: kendi şirketi siparişleri)
-portalRouter.get('/orders/:id/operations', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders/:id/operations', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
@@ -774,7 +914,7 @@ portalRouter.get('/orders/:id/operations', ((req: any, res: any, next: any) => {
 });
 
 // Operasyon güncelleme — EXIMERA iç birimi (admin) günceller; alıcı izler.
-portalRouter.post('/orders/:id/operations', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/orders/:id/operations', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await db.db.prepare('SELECT id,company_id FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
@@ -809,7 +949,7 @@ portalRouter.post('/orders/:id/operations', ((req: any, res: any, next: any) => 
 });
 
 // Operasyon güncelleme — EXIMERA iç birimi (admin) mevcut operasyonu günceller.
-portalRouter.patch('/orders/:id/operations/:opId', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/orders/:id/operations/:opId', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   if (session.role !== 'admin') { res.status(403).json({ error: 'Operasyon güncelleme yalnızca EXIMERA iç birimi içindir.' }); return; }
@@ -830,7 +970,7 @@ portalRouter.patch('/orders/:id/operations/:opId', ((req: any, res: any, next: a
 });
 
 // Teslimat onayı — alıcı kargoyu teslim aldığını işaretler (sistem "Teslim Edildi" adımını kaydet).
-portalRouter.post('/orders/:id/confirm-delivery', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/orders/:id/confirm-delivery', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('orders', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await db.db.prepare('SELECT id,company_id,status FROM orders WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), session.companyId) as { id: string; company_id: string; status: string } | undefined;
@@ -857,7 +997,7 @@ portalRouter.post('/orders/:id/confirm-delivery', ((req: any, res: any, next: an
 });
 
 // Belge listesi — belge + sürüm meta verisi (alıcı: kendi şirketi siparişleri)
-portalRouter.get('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
@@ -889,7 +1029,7 @@ portalRouter.get('/orders/:id/documents', ((req: any, res: any, next: any) => { 
 });
 
 // Belge yükle — EXIMERA iç birimi (admin). multipart/form-data (dosya) veya JSON (metin içerik, eski akış).
-portalRouter.post('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/orders/:id/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await db.db.prepare('SELECT id,company_id FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
@@ -933,7 +1073,7 @@ portalRouter.post('/orders/:id/documents', ((req: any, res: any, next: any) => {
 });
 
 // Belge meta verisi güncelle — EXIMERA iç birimi (admin)
-portalRouter.patch('/documents/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/documents/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const doc = await db.db.prepare('SELECT id,company_id FROM documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string } | undefined;
@@ -959,7 +1099,7 @@ portalRouter.patch('/documents/:id', ((req: any, res: any, next: any) => { void 
 });
 
 // Yeni sürüm yükle — EXIMERA iç birimi (admin)
-portalRouter.post('/documents/:id/versions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/documents/:id/versions', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const doc = await db.db.prepare('SELECT d.id,d.order_id,d.company_id,d.category,d.title,d.current_version FROM documents d WHERE d.id=? AND d.deleted_at IS NULL').get(String(req.params.id)) as { id: string; order_id: string; company_id: string; category: string; title: string; current_version: number } | undefined;
@@ -1004,7 +1144,7 @@ portalRouter.delete('/documents/:id', ((req: any, res: any, next: any) => { void
 });
 
 // Belge indirme — yetkili erişim: admin tüm belgeler, alıcı kendi şirketinin belgeleri
-portalRouter.get('/documents/:id/download', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/documents/:id/download', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = session.role === 'admin';
@@ -1138,7 +1278,7 @@ portalRouter.post('/orders/:id/payments', ((req: any, res: any, next: any) => { 
 });
 
 // Ödemeler + bakiye özeti (alıcı: kendi şirketi; admin: tümü)
-portalRouter.get('/orders/:id/payments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders/:id/payments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('payments', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
@@ -1156,7 +1296,7 @@ portalRouter.get('/orders/:id/payments', ((req: any, res: any, next: any) => { v
 });
 
 // Ödeme aksiyonları — alıcı yalnız 'declare'; EXIMERA iç birimi doğrulama akışı.
-portalRouter.patch('/payments/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/payments/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('payments', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = session.role === 'admin';
@@ -1286,7 +1426,7 @@ portalRouter.post('/orders/:id/invoices', ((req: any, res: any, next: any) => { 
 });
 
 // Faturalar (alıcı: kendi şirketi; admin: tümü)
-portalRouter.get('/orders/:id/invoices', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/orders/:id/invoices', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('payments', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const order = await accessibleOrder(db, String(req.params.id), session);
@@ -1332,7 +1472,7 @@ portalRouter.patch('/invoices/:id', ((req: any, res: any, next: any) => { void r
 // ── M7: Raporlar + dışa aktarma (Excel/CSV/PDF-print) ─────────────────────
 // İzolasyon: alıcı kendi şirketi, admin tüm firmalar. Tüm rakamlar gerçek kayıtlardan.
 
-portalRouter.get('/reports', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/reports', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('reports', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = !session.companyId;
@@ -1388,7 +1528,7 @@ portalRouter.get('/reports', ((req: any, res: any, next: any) => { void requireP
 });
 
 // Excel dışa aktarma (.xlsx — exceljs, Türkçe güvenli)
-portalRouter.get('/reports/export.xlsx', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/reports/export.xlsx', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('reports', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = !session.companyId;
@@ -1433,7 +1573,7 @@ portalRouter.get('/reports/export.xlsx', ((req: any, res: any, next: any) => { v
 });
 
 // CSV dışa aktarma (UTF-8 BOM — Excel'de Türkçe düzgün açılır)
-portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('reports', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const companyWhere = isAdminCheck(session) ? '' : 'AND company_id=?';
@@ -1449,7 +1589,7 @@ portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { vo
 
 // ── M8: Portal genel ekranları — Sevkiyat / Ödemeler / Belgeler / Ürün & Kalite ──
 // (üst menü ekranları; sipariş detayı sekmelerinin şirket-geneli özetleri)
-portalRouter.get('/shipments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/shipments', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('shipments', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const companyWhere = session.companyId ? 'WHERE o.deleted_at IS NULL AND o.company_id=?' : 'WHERE o.deleted_at IS NULL';
@@ -1464,7 +1604,7 @@ portalRouter.get('/shipments', ((req: any, res: any, next: any) => { void requir
   })) });
 });
 
-portalRouter.get('/payments-overview', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/payments-overview', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('payments', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const companyWhere = session.companyId ? 'AND o.company_id=?' : '';
@@ -1486,7 +1626,7 @@ portalRouter.get('/payments-overview', ((req: any, res: any, next: any) => { voi
   })) });
 });
 
-portalRouter.get('/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/documents', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('documents', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const companyWhere = session.companyId ? 'WHERE d.deleted_at IS NULL AND d.company_id=?' : 'WHERE d.deleted_at IS NULL';
@@ -1500,7 +1640,7 @@ portalRouter.get('/documents', ((req: any, res: any, next: any) => { void requir
   })) });
 });
 
-portalRouter.get('/quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/quality', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const companyWhere = session.companyId ? 'WHERE o.deleted_at IS NULL AND o.company_id=?' : 'WHERE o.deleted_at IS NULL';
@@ -1632,7 +1772,7 @@ const TICKET_ACTIONS: Record<string, { admin: string[]; buyer: string[] }> = {
   cancelled: { admin: [], buyer: [] },
 };
 
-portalRouter.get('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('support', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const { page, pageSize, offset, q, status } = pageParams(req, 10);
@@ -1673,7 +1813,7 @@ portalRouter.get('/tickets', ((req: any, res: any, next: any) => { void requireP
 });
 
 // Yeni destek talebi — alıcı (sipariş bazlı veya genel)
-portalRouter.post('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/tickets', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('support', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   if (!session.companyId) { res.status(403).json({ error: 'Destek talebi alıcı firmalar içindir.' }); return; }
@@ -1707,7 +1847,7 @@ portalRouter.post('/tickets', ((req: any, res: any, next: any) => { void require
 });
 
 // Ticket detayı + mesajlar
-portalRouter.get('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.get('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('support', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = !session.companyId;
@@ -1733,7 +1873,7 @@ portalRouter.get('/tickets/:id', ((req: any, res: any, next: any) => { void requ
 });
 
 // Mesaj ekleme — alıcı yanıtı durumu in_progress'e döndürür; admin yanıtı waiting_buyer'a alır + bildirim.
-portalRouter.post('/tickets/:id/messages', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.post('/tickets/:id/messages', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('support', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = !session.companyId;
@@ -1764,7 +1904,7 @@ portalRouter.post('/tickets/:id/messages', ((req: any, res: any, next: any) => {
 });
 
 // Ticket durum aksiyonları
-portalRouter.patch('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+portalRouter.patch('/tickets/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('support', 'edit'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
   const isAdmin = !session.companyId;

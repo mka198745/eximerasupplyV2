@@ -466,6 +466,32 @@ export class SQLiteStore {
       `);
     }
     if (this.role === 'portal') {
+      // v10 — P3.1 alıcı rol-matrisi + P3.3 alıcı AI kuralları (DB-backed).
+      // buyer_role_permissions override'ları yalnız admin panelinden yazılır; yoksa
+      // portalRouter'daki DEFAULT_BUYER_MATRIX geçerlidir. ai_rules üretici deseniyle
+      // birebir aynıdır (motor kuralı intent'lerden ÖNCE dener).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS buyer_role_permissions(
+          role TEXT NOT NULL, module TEXT NOT NULL,
+          can_view INTEGER NOT NULL DEFAULT 0, can_edit INTEGER NOT NULL DEFAULT 0,
+          updated_by TEXT, updated_at TEXT,
+          PRIMARY KEY(role, module)
+        );
+        CREATE TABLE IF NOT EXISTS ai_rules(
+          id TEXT PRIMARY KEY, rule_key TEXT UNIQUE,
+          assistant_id TEXT NOT NULL,
+          pattern TEXT NOT NULL,
+          reply TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 100,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          updated_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_ai_rules_assistant ON ai_rules(assistant_id, enabled);
+        INSERT OR IGNORE INTO schema_migrations VALUES(10,datetime('now'));
+      `);
+    }
+    if (this.role === 'portal') {
       // FAZ 1: Buyer Portal
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);

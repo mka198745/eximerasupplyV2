@@ -23,6 +23,8 @@ export interface KnowledgeEntry {
   answer: string;
   category: string;
   priority: number;
+  /** Kod tarafı düzeltme sürümü: artırılırsa DB'deki eski girdi yeniden yazılır (seedKnowledgeBase). */
+  rev?: number;
 }
 
 const DEFAULT_KNOWLEDGE: KnowledgeEntry[] = [
@@ -188,14 +190,94 @@ const DEFAULT_KNOWLEDGE: KnowledgeEntry[] = [
     category: 'system',
     priority: 5,
   },
+  {
+    id: 'k-incoterms-fob',
+    intent: 'incoterms-fob',
+    keywords: ['fob', 'incoterms fob', 'fob ne demek', 'free on board'],
+    answer:
+      'FOB (Free On Board — Incoterms 2020): Satıcı malları yükleme limanında gemiye teslim eder; Risk tam olarak geminin bordasında alıcıya geçer. Navlun, sigorta, varış limanı masrafları ve ithalat gümrük işlemleri ALICIYA aittir. Bu projede FOB siparişlerde EXIMERA yükleme, gözetim ve belge akışını yönetir; navlun ve sigorta planlaması müşteriyle koordine edilir. ⓘ Bilgiler genel bilgilendirmedir; ticari geçerlilik tarihi işlem bazlıdır ve gümrük/hukuki konularda EXIMERA dış ticaret uzmanının onaylı görüşü esas alınır.',
+    category: 'trade',
+    priority: 8,
+  },
+  {
+    id: 'k-incoterms-cif',
+    intent: 'incoterms-cif',
+    keywords: ['cif', 'incoterms cif', 'cost insurance freight', 'cif ne demek'],
+    answer:
+      'CIF (Cost, Insurance and Freight — Incoterms 2020): Satıcı navlunu ve varış limanına kadar sigortayı öder; ANCAK risk yükleme limanında gemiye teslimde alıcıya geçer (CIF teslimde risk-navlun ayrımı en çok karıştırılan konudur). İthalat gümrük vergileri ve varış sonrası masraflar alıcıdadır. Bu projede CIF siparişlerde sigorta poliçesi ve konşimento EXIMERA tarafından belge merkezine yüklenir. ⓘ Bilgiler genel bilgilendirmedir; güncellik işlem bazlıdır ve hukuki konularda EXIMERA uzman onayı esas alınır.',
+    category: 'trade',
+    priority: 8,
+  },
+  {
+    id: 'k-incoterms-exw',
+    intent: 'incoterms-exw',
+    keywords: ['exw', 'incoterms exw', 'ex works', 'exw ne demek'],
+    answer:
+      'EXW (Ex Works — Incoterms 2020): Satıcı malını kendi tesisinde paketlenmiş şekilde hazır bırakır; yükleme, taşıma, ihracat gümrüğü dahil tüm masraflar ve risk ALICIYA aittir (en düşük satıcı yükümlülüğü). Bu projede EXW siparişlerde alıcı veya alıcının forwarder\'ı fabrika çıkışını planlar; EXIMERA yükleme öncesi kalite kontrol ve belge desteği sunar. ⓘ Genel bilgilendirme; işlem bazlı geçerlilik ve uzman onayı notu geçerlidir.',
+    category: 'trade',
+    priority: 8,
+  },
+  {
+    id: 'k-incoterms-ddp',
+    intent: 'incoterms-ddp',
+    keywords: ['ddp', 'incoterms ddp', 'delivered duty paid', 'ddp ne demek'],
+    answer:
+      'DDP (Delivered Duty Paid — Incoterms 2020): Satıcı malları ithalat gümrüğü tamamlanmış ve vergileri ödenmiş şekilde varış noktasında teslim eder (en yüksek satıcı yükümlülüğü). İthalat vergisi, KDV ve gümrük masrafları satıcıdadır. Bu projede DDP siparişlerde EXIMERA gümrük süreçlerini yönetir; teslimat bildirimi panel üzerinden yapılır. ⓘ Genel bilgilendirme; gümrük mevzuatı ülke bazlı değişebilir — EXIMERA uzman onayı esastır.',
+    category: 'trade',
+    priority: 8,
+  },
+  {
+    id: 'k-akreditif-ucp600',
+    intent: 'akreditif-ucp600',
+    keywords: ['akreditif', 'lc', 'l/c', 'ucp 600', 'ucp600', 'letter of credit', 'isbp'],
+    answer:
+      'Akreditif (L/C — UCP 600): Bankalar arası taahhüttür; ödeme, akreditif şartlarına UYGUN görülen belgelerin sunulması halinde yapılır (malın fiziksel durumu değil, belge uyumu esasdır — UCP 600 md. 5). ISBP 821 belge inceleme pratiklerini düzenler. Kritik noktalar: son nakliye tarihi, ibraz süresi (UCP 600 md. 14c), uygunsuz belge (discrepancy) riski ve şartlı ödeme türleri (görüşünde/kabulli vadeli). Bu projede akreditifli siparişlerde belge seti EXIMERA tarafından hazırlanır ve belge merkezinden paylaşılır. ⓘ Bilgiler genel bilgilendirmedir; güncellik bilgisi işlem bazlıdır — akreditif metni ve banka onayı esastır, kesin hukuki değerlendirme EXIMERA uzman personeline aittir.',
+    category: 'trade',
+    priority: 8,
+  },
+  {
+    id: 'k-odeme-yontemleri',
+    intent: 'odeme-yontemleri',
+    rev: 2,
+    keywords: ['ödeme yöntem', 'ödeme şekli', 'ödeme koşul', 'payment terms', 'havale', 'swift', 'cad', 'd/p', 'd/a', 'mal mukabili', 'vadeli', 'peşin'],
+    answer:
+      'Uluslararası ödeme yöntemleri (risk sırasıyla): Peşin Havale/SWIFT (alıcı riski en düşük), Akreditif L/C (banka taahhüdü), CAD (Belge Karşılığı Ödeme), D/P (Mal Mukabili Belge — mallar ödeme yapmadan teslim edilmez), D/A (Vadeli Mal Mukabili — mal teslim edilir, alıcı vade sonunda öder; satıcı için yüksek risk), Açık Hesap. Portalda ödeme planınız taksitler halinde görüntülenir; ödeme bildirimi yapabilirsiniz ancak ödeme EXIMERA doğrulaması ile kesinleşir. ⓘ Genel bilgilendirme; işlem bazlı şartlar teklif/sipariş metninde esas alınır.',
+    category: 'trade',
+    priority: 7,
+  },
+  {
+    id: 'k-gumruk-belgeleri',
+    intent: 'gumruk-belgeleri',
+    keywords: ['gümrük', 'ithalat belgeleri', 'ihracat belgeleri', 'gümrük beyannamesi', 'menşe', 'atr', 'eur1', 'eur.1'],
+    answer:
+      'Temel dış ticaret belgeleri: Ticari Fatura, Çeki Listesi, Konşimento (B/L) / AWB / CMR, Menşe Şahadetnamesi (gümrük indirimi için EUR.1 / ATR / Form A ayrımı anlaşma bazlıdır), Sigorta Poliçesi, Gümrük Beyannamesi, sektöre özel sertifikalar (fitosaniter, sağlık, analiz — CoA). Portalın Belge Merkezi\'nde kategorilere ayrılmış olarak bulunur; eksik belge uyarısı alırsınız. ⓘ Genel bilgilendirme; ülke/ürün bazlı güncel mevzuat için EXIMERA gümrük uzmanının onaylı görüşü esastır (güncellik tarihi işlem bazlıdır).',
+    category: 'trade',
+    priority: 7,
+  },
+  {
+    id: 'k-sigorta-yukumluluk',
+    intent: 'sigorta-yukumluluk',
+    keywords: ['sigorta', 'nakliyat sigortası', 'cargo insurance', 'poliçe', 'ticari risk'],
+    answer:
+      'Nakliyat sigortası Incoterms 2020 ile bağlantılıdır: CIF/CIP\'te satıcı minimum teminat sağlar (CIP için Incoterms 2020\'de artırılmış kapsam — Clauses A); FOB/EXW\'de sigorta alıcı sorumluluğundadır. Poliçe, hasar anında ihbar yükümlülüğü ve survey raporu talep hakkı içerir. Bu projede sigorta poliçesi belge merkezine yüklenir ve sigorta ile ilgili talepler destek bölümünden iletilebilir. ⓘ Genel bilgilendirme; poliçe şartları ve ülke mevzuatı işlem bazlıdır — EXIMERA uzman onayı esastır.',
+    category: 'trade',
+    priority: 7,
+  }
 ];
 
 /** Bilgi havuzu seed\'lenir; mevcut kayıtlar korunur. */
 export async function seedKnowledgeBase(): Promise<void> {
   const db = getPortalStore();
-  const existing = new Set((await db.records<KnowledgeEntry>('ai:knowledge')).map((e) => e.intent));
+  const stored = await db.records<KnowledgeEntry & { id?: string }>('ai:knowledge');
+  const byIntent = new Map<string, KnowledgeEntry & { id?: string }>();
+  for (const e of stored) if (e.intent) byIntent.set(e.intent, e);
   for (const entry of DEFAULT_KNOWLEDGE) {
-    if (!existing.has(entry.intent)) await db.addRecord('ai:knowledge', entry);
+    const cur = byIntent.get(entry.intent);
+    const needsUpsert = !cur || (typeof entry.rev === 'number' && entry.rev !== cur.rev);
+    if (!needsUpsert) continue;
+    // rev değişen girdi: eski satır silinir, güncel içerik yeniden yazılır (kod → DB tek yön senkron)
+    if (cur?.id) db.db.prepare('DELETE FROM records WHERE id=? AND collection=?').run(cur.id, 'ai:knowledge');
+    await db.addRecord('ai:knowledge', entry);
   }
 }
 
@@ -220,10 +302,11 @@ function scoreEntry(text: string, entry: KnowledgeEntry): number {
   return score * (entry.priority / 10);
 }
 
-export async function matchKnowledge(text: string): Promise<{ entry: KnowledgeEntry; score: number } | null> {
+export async function matchKnowledge(text: string, opts?: { category?: string }): Promise<{ entry: KnowledgeEntry; score: number } | null> {
   let best: KnowledgeEntry | null = null;
   let bestScore = 0;
   for (const entry of await getKnowledgeBase()) {
+    if (opts?.category && entry.category !== opts.category) continue;
     const s = scoreEntry(text, entry);
     if (s > bestScore) { bestScore = s; best = entry; }
   }

@@ -66,6 +66,20 @@ export const PORTAL_ASSISTANTS: PortalAssistantDef[] = [
     greeting: 'Bilgi asistanındayım. Portalın nasıl kullanılacağına dair sorularınızı yanıtlayabilirim.',
     suggestions: ['Portaldan sipariş durumumu nasıl takip ederim?', 'Belgeler nereden indirilir?', 'Bildirimler nasıl çalışır?'],
   },
+  {
+    id: 'quality',
+    name: 'Kalite Kontrol Asistanı',
+    description: 'Kalite kontrol durumları, kalite notları ve parti bilgileri (raporda olmayan sonuç üretilmez)',
+    greeting: 'Kalite kontrol asistanındayım. Sipariş numaranızla kalite durumunu sorabilir (örn. ORD-2026-0001 kalite kontrol) veya \"kalite durumlarım\" diye sorabilirsiniz. Laboratuvar/gözetim raporunda olmayan sonuç üretmem.',
+    suggestions: ['Kalite durumlarım', 'ORD-2026-0001 kalite kontrolünden geçti mi?', 'Kalite notlarım neler?'],
+  },
+  {
+    id: 'trade',
+    name: 'Dış Ticaret Operasyon Asistanı',
+    description: 'Incoterms 2020, ödeme yöntemleri, akreditif ve gümrük belgeleri (doğrulanmış bilgi havuzundan; güncellik + uzman onayı notuyla)',
+    greeting: 'Dış ticaret asistanındayım. Incoterms, ödeme yöntemleri, akreditif ve gümrük belgeleri hakkında doğrulanmış bilgi havuzumdan yanıt veririm. Mevzuat güncellik bilgisi ve uzman onayı gerektiren konularda sizi EXIMERA uzmanına yönlendiririm.',
+    suggestions: ['FOB teslimatta hangi operasyonlar takip edilmeli?', 'CIF tesliminde risk ne zaman alıcıya geçer?', 'Akreditifte hangi belgeler kritik?', 'Menşe belgesi nedir?'],
+  },
 ];
 
 export function assistantById(id: string): PortalAssistantDef | undefined {
@@ -436,6 +450,77 @@ async function handleGeneral(text: string, _ctx: PortalEngineContext): Promise<P
 // Ortak motor: asistan seçimi + intent yönlendirme
 // ---------------------------------------------------------------------------
 
+// ── P3.2: Kalite Kontrol Asistanı (raporda olmayan sonuç ÜRETİLMEZ) ──
+async function handleQuality(text: string, ctx: PortalEngineContext): Promise<PortalEngineResult> {
+  const t = norm(text);
+  const orderNo = ORDER_NO_RE.exec(text)?.[0];
+  const scopeWhere = ctx.isAdmin ? '' : 'AND company_id=?';
+  const scopeParams = ctx.isAdmin ? [] : [ctx.companyId];
+
+  // Sipariş bazlı kalite durumu
+  if (orderNo) {
+    const order = await qGet(`SELECT order_number, product_name, quality_status, quality_note, lot_number, specification FROM orders WHERE order_number=? AND deleted_at IS NULL ${scopeWhere}`, orderNo, ...scopeParams);
+    if (!order) return noOrderFound(orderNo);
+    const qs = String(order.quality_status || 'pending');
+    const qsLabel: Record<string, string> = { pending: 'Beklemede', approved: 'Onaylandı', partial: 'Şartlı onaylandı', rejected: 'Uygunsuz', recheck: 'Yeniden kontrol gerekiyor' };
+    const hasNote = !!order.quality_note;
+    return {
+      intent: 'QUALITY_STATUS',
+      reply: `${orderNo} (${order.product_name}) kalite durumu: **${qsLabel[qs] || qs}**.${order.lot_number ? `\nParti/Lot: ${order.lot_number}` : ''}${hasNote ? `\nKalite notu: ${order.quality_note}` : '\nSistemde bu sipariş için kayıtlı bir kalite notu veya gözetim raporu YOK — uydurma sonuç üretmem; resmi rapor EXIMERA tarafından belge merkezine yüklendiğinde burada görünür.'}${order.specification ? `\nSpesifikasyon: ${String(order.specification).slice(0, 200)}` : ''}`,
+      data: { orderNumber: orderNo, qualityStatus: qs, qualityNote: order.quality_note || null, lot: order.lot_number || null },
+      suggestions: ['Kalite durumlarım', 'Belgelerimde analiz raporu var mı?', 'Bu siparişin sevkiyatı ne zaman?'],
+    };
+  }
+
+  // Liste: kalite durum dağılımı
+  const rows = await qAll(`SELECT order_number, product_name, quality_status, quality_note FROM orders WHERE deleted_at IS NULL ${scopeWhere} ORDER BY updated_at DESC LIMIT 5`, ...scopeParams);
+  if (!rows.length) return { intent: 'QUALITY_LIST', reply: 'Sizin firmanıza ait kalite kaydı olan sipariş bulunmuyor — resmi kalite/gözetim sonuçları EXIMERA onayından sonra burada görünür.' };
+  const qsLabel: Record<string, string> = { pending: 'Beklemede', approved: 'Onaylandı', partial: 'Şartlı', rejected: 'Uygunsuz', recheck: 'Yeniden kontrol' };
+  const lines = rows.map(o => `• ${o.order_number} — ${o.product_name}: ${qsLabel[String(o.quality_status || 'pending')] || o.quality_status}${o.quality_note ? ' (not var)' : ''}`);
+  return {
+    intent: 'QUALITY_LIST',
+    reply: `Son siparişlerinizin kalite durumları:\n${lines.join('\n')}\n\nNot: Laboratuvar analizleri ve gözetim raporları EXIMERA belge merkezine resmi belge olarak yüklenir; sistemde kaydı olmayan sonuç üretmem.`,
+    suggestions: ['ORD-2026-0001 kalite kontrolünden geçti mi?', 'Eksik belgelerim neler?'],
+  };
+}
+
+// ── P3.2: Dış Ticaret Operasyon Asistanı (doğrulanmış KB; güncellik + uzman onayı notu) ──
+async function handleTrade(text: string, ctx: PortalEngineContext): Promise<PortalEngineResult> {
+  const t = norm(text);
+  // Siparişe bağlı belge soruları → orders asistanına yönlendir
+  if (ORDER_NO_RE.test(text)) {
+    return {
+      intent: 'TRADE_ORDER_REDIRECT',
+      reply: 'Siparişe özel belge/operasyon sorularınızı Sipariş veya Belge Asistanına sorabilirsiniz — ben genel dış ticaret bilgilerini (Incoterms, ödeme yöntemleri, akreditif, gümrük belgeleri) yanıtlıyorum.',
+      suggestions: ['FOB teslimatta hangi operasyonlar takip edilmeli?', 'Akreditifte hangi belgeler kritik?'],
+    };
+  }
+  // Doğrulanmış bilgi havuzu — ÖNCE dış ticaret kategorisi, sonra genel KB
+  const tradeMatch = await matchKnowledge(text, { category: 'trade' });
+  if (tradeMatch) {
+    return {
+      intent: `TRADE:${tradeMatch.entry.intent}`,
+      reply: tradeMatch.entry.answer,
+      data: { knowledgeIntent: tradeMatch.entry.intent, score: tradeMatch.score },
+      suggestions: ['Ödeme yöntemleri nelerdir?', 'Gümrük belgeleri nelerdir?', 'Nakliyat sigortası kimin sorumluluğunda?'],
+    };
+  }
+  const match = await matchKnowledge(text);
+  if (match && t.length > 6) {
+    return {
+      intent: 'TRADE_KNOWLEDGE',
+      reply: match.entry.answer,
+      data: { knowledgeIntent: match.entry.intent, score: match.score },
+      suggestions: ['FOB teslimatta hangi operasyonlar takip edilmeli?', 'Akreditifte hangi belgeler kritik?', 'CIF\'te risk ne zaman alıcıya geçer?'],
+    };
+  }
+  return {
+    intent: 'TRADE_NOT_FOUND',
+    reply: 'Bu soruyu bilgi havuzumda doğrulanmış bir kayıtla yanıtlayamıyorum — uydurma yapmam. Siparişe özel işlemler için destek talebi açın veya EXIMERA dış ticaret uzmanına yönlendirilmem görüşü isteyin. Şu konularda yardımcı olabilirim: Incoterms 2020 (FOB/CIF/EXW/DDP), ödeme yöntemleri (L/C, CAD, D/P, D/A), akreditif-UCP 600, gümrük belgeleri, nakliyat sigortası.',
+    suggestions: ['FOB ne demek?', 'CIF tesliminde risk ne zaman geçer?', 'Akreditifte hangi belgeler kritik?'],
+  };
+}
+
 const HANDLERS: Record<string, (text: string, ctx: PortalEngineContext) => Promise<PortalEngineResult>> = {
   orders: handleOrders,
   shipping: handleShipping,
@@ -443,9 +528,28 @@ const HANDLERS: Record<string, (text: string, ctx: PortalEngineContext) => Promi
   documents: handleDocuments,
   support: handleSupport,
   general: handleGeneral,
+  quality: handleQuality,
+  trade: handleTrade,
 };
 
+export const PORTAL_ASSISTANT_IDS = PORTAL_ASSISTANTS.map(a => a.id);
+
+// ── P3.3: DB-backed kurallar (ai_rules) — admin yönetimli; intent'lerden ÖNCE denenir ──
+async function checkDbRules(assistantId: string, text: string): Promise<PortalEngineResult | null> {
+  try {
+    const rows = await qAll('SELECT id,rule_key,pattern,reply FROM ai_rules WHERE assistant_id=? AND enabled=1 ORDER BY priority ASC, created_at ASC LIMIT 100', assistantId) as Array<{ id: string; rule_key: string | null; pattern: string; reply: string }>;
+    for (const r of rows) {
+      let re: RegExp;
+      try { re = new RegExp(r.pattern, 'i'); } catch { continue; }
+      if (re.test(text)) return { intent: `DB_RULE:${r.rule_key || r.id}`, reply: r.reply };
+    }
+  } catch { /* ai_rules tablosu yoksa (göç öncesi) sessizce geç */ }
+  return null;
+}
+
 export async function portalAssistantReply(assistantId: string, text: string, ctx: PortalEngineContext): Promise<PortalEngineResult> {
+  const dbRule = await checkDbRules(assistantId, text);
+  if (dbRule) return dbRule;
   const handler = HANDLERS[assistantId];
   if (!handler) {
     return { intent: 'INVALID_ASSISTANT', reply: 'Bilinmeyen asistan.' };

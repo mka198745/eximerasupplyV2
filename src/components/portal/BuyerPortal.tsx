@@ -13,6 +13,7 @@ interface PortalMe {
   user: { id: string; username: string; role: string; roleLabel: string; email?: string | null };
   company: { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string } | null;
   internal?: boolean;
+  my?: Record<string, { v: boolean; e: boolean }>;
   stats: { companyUsers?: number; ordersTotal: number; ordersActive: number; requestsTotal: number; requestsPending: number; companiesTotal?: number; portalUsers?: number };
 }
 interface PortalCompany { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string; users: number; requests: number; orders: number; }
@@ -341,6 +342,7 @@ export function BuyerPortal() {
     );
   }
 
+  const perms = me?.my;
   const navItems = isAdmin ? [
     { id: 'dashboard', label: 'İç Birim Paneli', icon: ClipboardList },
     { id: 'requests', label: 'Gelen Talepler', icon: FileText },
@@ -352,18 +354,20 @@ export function BuyerPortal() {
     { id: 'quality', label: 'Ürün & Kalite', icon: BadgeCheck },
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
     { id: 'reports', label: 'Raporlar', icon: BarChart3 },
-  ] : [
-    { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList },
-    { id: 'requests', label: 'Teklif Talepleri', icon: FileText },
-    { id: 'orders', label: 'Siparişlerim', icon: Package },
-    { id: 'shipments', label: 'Sevkiyat', icon: Ship },
-    { id: 'payments', label: 'Ödemeler', icon: Wallet },
-    { id: 'documents', label: 'Belgeler', icon: FolderOpen },
-    { id: 'quality', label: 'Ürün & Kalite', icon: BadgeCheck },
-    { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
-    { id: 'reports', label: 'Raporlarım', icon: BarChart3 },
+    { id: 'aikurallari', label: 'AI Kuralları', icon: Bot },
+    { id: 'yetkiler', label: 'Yetki Matrisi', icon: ShieldCheck },
+  ] : ([
+    { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList, module: 'dashboard' },
+    { id: 'requests', label: 'Teklif Talepleri', icon: FileText, module: 'requests' },
+    { id: 'orders', label: 'Siparişlerim', icon: Package, module: 'orders' },
+    { id: 'shipments', label: 'Sevkiyat', icon: Ship, module: 'shipments' },
+    { id: 'payments', label: 'Ödemeler', icon: Wallet, module: 'payments' },
+    { id: 'documents', label: 'Belgeler', icon: FolderOpen, module: 'documents' },
+    { id: 'quality', label: 'Ürün & Kalite', icon: BadgeCheck, module: 'quality' },
+    { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy, module: 'support' },
+    { id: 'reports', label: 'Raporlarım', icon: BarChart3, module: 'reports' },
     ...(isOwner ? [{ id: 'users', label: 'Kullanıcı Yönetimi', icon: UserCog }] : []),
-  ];
+  ] as Array<{ id: string; label: string; icon: typeof ClipboardList; module?: string }>).filter(item => !item.module || !perms || perms[item.module]?.v !== false);
 
   return (
     <div className="min-h-screen bg-slate-100 flex">
@@ -519,6 +523,12 @@ export function BuyerPortal() {
           )}
           {activeNav === 'reports' && (
             <ReportsScreen isAdmin={isAdmin} />
+          )}
+          {activeNav === 'aikurallari' && isAdmin && (
+            <AiRulesPanel flash={flash} />
+          )}
+          {activeNav === 'yetkiler' && isAdmin && (
+            <PermMatrixPanel flash={flash} />
           )}
           {activeNav === 'companies' && isAdmin && (
             <CompaniesScreen flash={flash} />
@@ -2193,6 +2203,152 @@ function PasswordModal({ open, onClose, onDone, email: initialEmail }: { open: b
 }
 
 /* ───────────────────────────── Alıcı Firma Yönetimi (EXIMERA admin) ───────────────────────────── */
+/* ── P3.3: Alıcı AI kuralları yönetimi (yalnız EXIMERA iç birımı) ── */
+interface AiRuleRow { id: string; rule_key: string; assistant_id: string; pattern: string; reply: string; priority: number; enabled: number; updated_by: string | null; updated_at: string | null }
+function AiRulesPanel({ flash }: { flash: (m: string) => void }) {
+  const [rules, setRules] = useState<AiRuleRow[] | null>(null);
+  const [assistants, setAssistants] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ assistantId: 'orders', pattern: '', reply: '', priority: '100' });
+  const inp = 'px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs';
+
+  const load = async () => {
+    try { const r = await apiRequest('/api/portal/ai/rules'); setRules(r.rules || []); setAssistants(r.assistants || []); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Kurallar alınamadı.'); }
+  };
+  useEffect(() => { load(); }, []);
+
+  const addRule = async () => {
+    if (!form.pattern.trim() || !form.reply.trim()) { setError('Desen ve yanıt zorunludur.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest('/api/portal/ai/rules', { method: 'POST', body: JSON.stringify({ ...form, priority: Number(form.priority) || 100 }) });
+      flash('Kural eklendi — motor bundan sonra öncelikli dener.');
+      setForm({ assistantId: form.assistantId, pattern: '', reply: '', priority: '100' });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kural eklenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const toggle = async (r0: AiRuleRow) => {
+    setBusy(true);
+    try { await apiRequest(`/api/portal/ai/rules/${r0.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !r0.enabled }) }); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const remove = async (r0: AiRuleRow) => {
+    if (!window.confirm(`"${r0.rule_key}" kuralı silinsin mi?`)) return;
+    setBusy(true);
+    try { await apiRequest(`/api/portal/ai/rules/${r0.id}`, { method: 'DELETE' }); flash('Kural silindi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Silinemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">DB-backed kurallar: motor, yerleşik intent'lerden <b>önce</b> bu kuralları dener (öncelik sırasıyla). Desen regex olabilir (en fazla 200 karakter).</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+        <div className="text-sm font-bold text-slate-700">Yeni Kural</div>
+        <div className="grid gap-2 md:grid-cols-5 items-end">
+          <label className="text-[11px] text-slate-500">Asistan<select value={form.assistantId} onChange={e => setForm({ ...form, assistantId: e.target.value })} className={`${inp} w-full mt-0.5`}>{(assistants.length ? assistants : ['orders', 'shipping', 'payments', 'documents', 'support', 'general', 'quality', 'trade']).map(a0 => <option key={a0} value={a0}>{a0}</option>)}</select></label>
+          <label className="text-[11px] text-slate-500 md:col-span-2">Desen (regex)<input value={form.pattern} onChange={e => setForm({ ...form, pattern: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="örn. indirim|iskonto" /></label>
+          <label className="text-[11px] text-slate-500 md:col-span-2">Yanıt<textarea value={form.reply} onChange={e => setForm({ ...form, reply: e.target.value })} rows={2} className={`${inp} w-full mt-0.5`} placeholder="Asistanın vereceği yanıt…" /></label>
+          <label className="text-[11px] text-slate-500">Öncelik<input type="number" min={1} max={999} value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+          <div className="flex items-end"><button disabled={busy} onClick={addRule} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Kural Ekle</button></div>
+        </div>
+      </div>
+      <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 bg-white">
+        {rules === null && <div className="px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {rules !== null && rules.length === 0 && <div className="px-4 py-6 text-center text-slate-400 text-sm">Kural yok — motor yerleşik intent'lerle çalışıyor.</div>}
+        {(rules || []).map(r0 => (
+          <div key={r0.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-800 flex items-center gap-2"><Bot size={13} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{r0.rule_key}</span> <span className="px-1.5 py-0.5 rounded-full border border-slate-200 text-[10px] font-bold">{r0.assistant_id}</span> <span className="text-[10px] text-slate-400">öncelik {r0.priority}</span></div>
+              <div className="text-xs text-slate-500 mt-0.5 truncate">desen: <span className="font-mono">{r0.pattern}</span></div>
+              <div className="text-xs text-slate-600 mt-0.5">{r0.reply}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button disabled={busy} onClick={() => toggle(r0)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${r0.enabled ? 'text-emerald-600 hover:bg-emerald-50' : 'text-slate-400 hover:bg-slate-100'}`}>{r0.enabled ? 'AKTİF — Pasifleştir' : 'PASİF — Aktifleştir'}</button>
+              <button disabled={busy} onClick={() => remove(r0)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Sil</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ── P3.1: Yetki matrisi yönetimi (yalnız EXIMERA iç birımı) ── */
+interface PermOverride { role: string; module: string; can_view: number; can_edit: number; updated_by: string | null; updated_at: string | null }
+function PermMatrixPanel({ flash }: { flash: (m: string) => void }) {
+  const [data, setData] = useState<{ modules: string[]; moduleLabels: Record<string, string>; roles: string[]; roleLabels: Record<string, string>; defaults: Record<string, Record<string, { v: number; e: number }>>; overrides: PermOverride[] } | null>(null);
+  const [busy, setBusy] = useState('');
+  const load = async () => { try { setData(await apiRequest('/api/portal/admin/buyer-permissions')); } catch { setData(null); } };
+  useEffect(() => { load(); }, []);
+  if (!data) return <div className="text-sm text-slate-400">Yükleniyor…</div>;
+  const cellOf = (role: string, module: string): { v: boolean; e: boolean } => {
+    const ov = data.overrides.find(o => o.role === role && o.module === module);
+    if (ov) return { v: ov.can_view === 1, e: ov.can_edit === 1 };
+    const d = data.defaults[role]?.[module];
+    return { v: d?.v === 1, e: d?.e === 1 };
+  };
+  const reset = async (role: string, module: string) => {
+    setBusy(role + module);
+    try { await apiRequest(`/api/portal/admin/buyer-permissions?role=${encodeURIComponent(role)}&module=${encodeURIComponent(module)}`, { method: 'DELETE' }); flash(`${role} × ${module} varsayılana döndürüldü.`); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Sıfırlanamadı.'); }
+    finally { setBusy(''); }
+  };
+  const save = async (role: string, module: string, patch: { v?: boolean; e?: boolean }) => {
+    const cur = cellOf(role, module);
+    const body = { role, module, canView: patch.v ?? cur.v, canEdit: patch.e ?? cur.e };
+    if (body.canEdit && !body.canView) { flash('Düzenleme için önce görüntüleme verin.'); return; }
+    setBusy(role + module);
+    try { await apiRequest('/api/portal/admin/buyer-permissions', { method: 'POST', body: JSON.stringify(body) }); flash(`${role} × ${module} güncellendi.`); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+    finally { setBusy(''); }
+  };
+  const isOverridden = (role: string, module: string) => data.overrides.some(o => o.role === role && o.module === module);
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">Rol × modül yetki matrisi. Değişiklikler backend'de zorlanır (yalnız arayüz gizlemesi değildir). Rozetli hücreler override edilmiştir.</p>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr><th className="px-4 py-3">Rol</th>{data.modules.map(m => <th key={m} className="px-3 py-3 whitespace-nowrap">{data.moduleLabels[m] || m}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {data.roles.map(role => (
+              <tr key={role} className="hover:bg-slate-50">
+                <td className="px-4 py-3 font-bold text-slate-800 whitespace-nowrap">{data.roleLabels[role] || role}<div className="text-[10px] font-mono text-slate-400">{role}</div></td>
+                {data.modules.map(m => {
+                  const c = cellOf(role, m);
+                  const busyKey = busy === role + m;
+                  return (
+                    <td key={m} className={`px-3 py-3 ${isOverridden(role, m) ? 'bg-blue-50/60' : ''}`}>
+                      <div className="flex items-center gap-1.5">
+                        <button disabled={busyKey} onClick={() => save(role, m, { v: !c.v })} title="Görüntüleme"
+                          className={`w-9 text-center text-[10px] font-bold rounded-md border py-1 ${c.v ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-400 border-slate-200'} disabled:opacity-50`}>{c.v ? 'G✓' : 'G✗'}</button>
+                        <button disabled={busyKey} onClick={() => save(role, m, { e: !c.e })} title="Düzenleme"
+                          className={`w-9 text-center text-[10px] font-bold rounded-md border py-1 ${c.e ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-slate-100 text-slate-400 border-slate-200'} disabled:opacity-50`}>{c.e ? 'D✓' : 'D✗'}</button>
+                        {isOverridden(role, m) && (
+                          <button disabled={busyKey} onClick={() => reset(role, m)} title="Override kaldır — varsayılana dön"
+                            className="text-[10px] font-bold text-orange-600 hover:bg-orange-50 rounded-md border border-orange-200 w-6 py-1 disabled:opacity-50">↺</button>
+                        )}
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-slate-400">G = görüntüleme · D = düzenleme. company_owner/company_admin matristen bağımsız olarak her modülde tam yetkilidir.</p>
+    </div>
+  );
+}
+
 function CompaniesScreen({ flash }: { flash: (m: string) => void }) {
   const [companies, setCompanies] = useState<PortalCompany[] | null>(null);
   const [showForm, setShowForm] = useState(false);

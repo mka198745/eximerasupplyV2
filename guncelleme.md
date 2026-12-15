@@ -1404,11 +1404,95 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 ---
 
+## 30) v38 — Alıcı portalı P3 Paket 1: yetki matrisi (P3.1) + 8 asistan (P3.2) + AI kuralları DB'de (P3.3)
+
+Bu bölümde belirtilen şema değişikliği: **portal v10 otomatik göç** — sunucu
+ilk açılışta portal.sqlite'ı v10'a yükseltir (`buyer_role_permissions` +
+`ai_rules` tabloları + `idx_portal_ai_rules_assistant` indeksi). Ayrıntılı
+denetim kaynağı: docs/ALICI-PORTALI-DENETIM.md (P3.1–P3.8 planı).
+
+### 30.1) P3.1 — Rol bazlı modül yetki matrisi (backend zorlama + admin paneli)
+
+- **Yeni tablo `buyer_role_permissions(role, module, can_view, can_edit,
+  updated_by, updated_at)`** — rol × modül override'ları. Tabloda satır yoksa
+  kod içi `DEFAULT_BUYER_MATRIX` geçerli (varsayılan matris):
+  - owner/admin: tüm modüller tam (route düzeyinde bypass da var);
+  - viewer: tüm modüller salt-okunur (yalnız görüntüleme);
+  - purchasing: requests/orders/support düzenlenebilir; shipments/payments/
+    documents/quality salt-okunur;
+  - finance: payments düzenlenebilir; shipments+quality GİZLİ (v=0);
+  - logistics: yalnız orders/shipments(documents)/support görüntüleme,
+    shipments düzenlenebilir;
+  - quality: orders/documents/quality/support görüntüleme, quality düzenler.
+- **9 modül:** dashboard, requests, orders, shipments, payments, documents,
+  quality, support, reports. **32 alıcı ucuna** `requireBuyerModule(modül,
+  gör/düzenle)` middleware'i eklendi — yetkisiz istek 403 döner (yalnız
+  arayüz gizlemesi DEĞİL, backend zorlaması). POST
+  /orders/:id/payments ve POST /orders/:id/invoices bilinçli sarılmadı
+  (zaten admin-only 403).
+- **/api/portal/me** artık `my` alanı döner (rolün modül bazlı v/e haritası);
+  alıcı sidebar'ı yetkisi olmayan modülleri GİZLER.
+- **Admin paneli — 'Yetki Matrisi' sekmesi:** 7 rol × 9 modül G/D hücre
+  düzenleme; override'lı hücreler mavi boyanır, ↺ ile varsayılana döner.
+- **Yeni uçlar (yalnız role='admin'):** GET/POST
+  `/api/portal/admin/buyer-permissions` + DELETE (override satırını siler →
+  varsayılana döner). Doğrulamalar: geçersiz rol/modül 400; canEdit=true
+  iken canView=false 400; tüm değişimler `buyer.perm.*` audit'e yazılır.
+
+### 30.2) P3.2 — Kalite Kontrol + Dış Ticaret Operasyon asistanları (6→8)
+
+- **Kalite Kontrol Asistanı (`quality`):** "kalite durumlarım" listesi +
+  "ORD-2026-0001 kalite kontrol" gibi sipariş bazlı durum (QUALITY_LIST /
+  QUALITY_STATUS). **Raporda olmayan sonuç ÜRETİLMEZ** — sistemde kayıt yoksa
+  açıkça söylenir; resmi gözetim/lab raporları belge merkezinden gelir.
+- **Dış Ticaret Operasyon Asistanı (`trade`):** doğrulanmış bilgi havuzundan
+  Incoterms 2020 (FOB/CIF/EXW/DDP), ödeme yöntemleri (havale/LC/CAD/D-P/D-A),
+  akreditif-UCP 600 (md.5/14-c, ISBP 821), gümrük belgeleri (EUR.1/ATR/
+  Form A), nakliyat sigortası (CIF/CIP Clauses A) — TRADE:<intent> etiketiyle.
+  Siparişe özel sorular sipariş/belge asistanına yönlendirilir; havuzda olmayan
+  soru uydurulmaz (TRADE_NOT_FOUND → destek/uzman yönlendirmesi). Her trade
+  yanıtında "genel bilgilendirme; güncellik işlem bazlı; EXIMERA uzman onayı
+  esastır" feragatname kalıbı.
+- Bilgi girdilerine `rev` alanı eklendi: kod tarafında rev artırılan KB
+  girdisi, sunucu açılışında DB'deki eski kopyasının ÜZERİNE yeniden yazılır
+  (tek yön senkron — canlı kurulumda kod düzeltmeleri otomatik işler).
+
+### 30.3) P3.3 — Alıcı AI kuralları DB'de (üretici P1.8 deseni alıcıya)
+
+- **Yeni tablo `ai_rules`** (üretici şemasıyla birebir): id, rule_key
+  (BRULE-<base36>), assistant_id, pattern (regex), reply, priority, enabled,
+  updated_by/updated_at + asistan bazlı indeks.
+- **Motor önceliği:** portal asistan yanıtı üretmeden ÖNCE
+  `ai_rules(assistant_id, enabled=1, priority ASC)` yüklenir; regex 'i'
+  eşleşmesinde DB kuralı döner (`DB_RULE:<rule_key>` intent'i) — yerleşik
+  intent'lerden ÖNCE. Kural yoksa/pasifse mevcut akış aynen sürer.
+- **Admin paneli — 'AI Kuralları' sekmesi:** kural ekleme (asistan + desen +
+  yanıt + öncelik), aktif/pasif anahtarı, silme. Doğrulamalar: geçersiz regex
+  400; geçersiz asistan 400; desen ≤200, yanıt ≤2000, öncelik 1–999;
+  değişimler `ai.rule.*` audit'e yazılır.
+- **Yeni uçlar (yalnız role='admin'):** GET/POST `/api/portal/ai/rules` +
+  PATCH/DELETE `/api/portal/ai/rules/:id`.
+- **Test kapsamı (sandbox smoke):** matris 403/200 doğrulamaları (finance
+  shipments 403 / payments 200; viewer GET 200 / POST 403; logistics payments
+  403), override + reset döngüsü, DB kuralı ekle→ateşle→pasifleştir→söndür→
+  sil→söndür zinciri, 8 trade intent'i, owner admin-uç 403'leri, audit
+  kayıtları (buyer.perm.*, ai.rule.*, ai.chat, user.created, company.created).
+
+### 30a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v38). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır. **v10 göçü otomatiktir** — ilk
+restart sonrası `logs/eximera.log` içinde göç satırı beklenmez; portal
+tablosu versiyonu 10'a yükselir (göç idempotent: zaten v10 ise dokunmaz).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v37 (güncel)** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
+| **v38 (güncel)** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama + admin paneli) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de (ai_rules + motor önceliği + admin paneli); portal şema v10 otomatik göç | `7eb88087e7fb` |
+| **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
 | **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
 | **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
 | **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |

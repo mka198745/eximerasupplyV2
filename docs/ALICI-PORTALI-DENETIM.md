@@ -24,8 +24,8 @@
 | §5.3H İletişim | ✅ TAM | tickets 7 durumlu akış + order bazlı mesaj + öncelik |
 | §6 Teklif & sipariş | ✅ TAM | quotation-requests → quotations → approve(admin) → order; "alıcı onayı ≠ kesinleşme" ✓ |
 | §7 Bildirim merkezi | ⚠️ KISMEN | portal_notifications + 23 olay noktası + e-posta (sendCompanyMail) + okundu takibi; **kullanıcı tercihleri eksik** (P3.4) |
-| §8-9 Kural tabanlı AI | ⚠️ KISMEN | 6 asistan + ortak motor (intent→entity→rule→DB→audit, LLM'siz, uydurma yok/NOT_FOUND); **Kalite ve Dış Ticaret asistanı ayrık yok** (P3.2); kurallar DB'de değil (P3.3); öğrenme adayları kaydı var, yönetimi yok (P3.6) |
-| §10 Roller | ⚠️ KISMEN | 7 rol birebir (company_owner/admin/purchasing/finance/logistics/quality/viewer) + kullanıcı yönetimi; **modül bazlı yetki matrisi backend'de yok** (P3.1) |
+| §8-9 Kural tabanlı AI | ✅ TAM* | **8 asistan** + ortak motor (intent→entity→rule→DB→audit, LLM'siz, uydurma yok/NOT_FOUND); Kalite Kontrol + Dış Ticaret Operasyon asistanları **v38 ile eklendi** (P3.2 ✓); kurallar DB'de — ai_rules + motor önceliği + admin paneli (P3.3 ✓); öğrenme adayları kaydı var, yönetimi yok (P3.6 — v40) |
+| §10 Roller | ✅ TAM* | 7 rol birebir + kullanıcı yönetimi + **rol×modül yetki matrisi (v38):** buyer_role_permissions + DEFAULT_BUYER_MATRIX + 32 uçta requireBuyerModule backend zorlaması + admin 'Yetki Matrisi' paneli (P3.1 ✓) |
 | §11 Admin entegrasyonu | ✅ TAM | Tek DB (SSOT); role='admin' iç panel; talepler/ödeme bildirimleri admin paneline düşer (Talep 27); durum değişimi alıcıya bildirim |
 | §13 Güvenlik | ⚠️ KISMEN | scrypt hash, oturum TTL, passkey 2FA, upload kontrol, portal_audit, şirket izolasyonu, work-rol kilidi ✓; **rate limiting + hesap kilitleme eksik** (P3.5) |
 | §14 Raporlar | ✅ TAM* | /reports + export.xlsx/csv + yazdır-PDF (*PDF üretimi tarayıcı yazdırma ile) |
@@ -59,9 +59,9 @@
 
 | # | Eksik | Master maddesi | Öneri | Öncelik |
 |---|---|---|---|---|
-| P3.1 | **Rol bazlı modül yetki matrisi** — ödeme/belge/kalite modülleri her portal rolüne açık; yalnız firma profili/kullanıcı yönetimi owner-a kısıtlı | §5/§10/§13 | Üretici portalındaki `role_permissions` matris deseni alıcıya: modül bazlı v/e + backend zorlama + admin paneli düzenleme | **YÜKSEK** |
-| P3.2 | **Kalite Kontrol + Dış Ticaret Operasyon asistanları** ayrık yok (QUALITY_STATUS / INCOTERMS intentleri 0) | §8.2, §8.5 | portalAssistant'a 2 asistan + intent setleri (raporda olmayan sonuç üretme kuralıyla) | **YÜKSEK** |
-| P3.3 | **Alıcı AI kuralları DB'de değil** — kod içi kalıplar | §9.3 | P1.8 üretici deseni (ai_rules tablosu + admin panel yönetimi) alıcı motoruna | **YÜKSEK** |
+| P3.1 | **Rol bazlı modül yetki matrisi** — ödeme/belge/kalite modülleri her portal rolüne açık; yalnız firma profili/kullanıcı yönetimi owner-a kısıtlı | §5/§10/§13 | Üretici portalındaki `role_permissions` matris deseni alıcıya: modül bazlı v/e + backend zorlama + admin paneli düzenleme | **YÜKSEK** — **✅ v38'de teslim edildi** |
+| P3.2 | **Kalite Kontrol + Dış Ticaret Operasyon asistanları** ayrık yok (QUALITY_STATUS / INCOTERMS intentleri 0) | §8.2, §8.5 | portalAssistant'a 2 asistan + intent setleri (raporda olmayan sonuç üretme kuralıyla) | **YÜKSEK** — **✅ v38'de teslim edildi** |
+| P3.3 | **Alıcı AI kuralları DB'de değil** — kod içi kalıplar | §9.3 | P1.8 üretici deseni (ai_rules tablosu + admin panel yönetimi) alıcı motoruna | **YÜKSEK** — **✅ v38'de teslim edildi (DB'de)** |
 | P3.4 | **Bildirim tercihleri** — kullanıcı baz kapat/aç yok | §7 | notification_preferences tablosu + panel + e-posta tercihe bağlı | ORTA |
 | P3.5 | **Rate limiting + hesap kilitleme** — login uçlarında kısıt yok | §13 | başarısız deneme sayacı + kilit + IP bazlı throttle | ORTA |
 | P3.6 | **Öğrenme adayları yönetimi** — eşleşmeyen sorular kaydediliyor, aday onay paneli yok | §9.5 | admin panelinde "cevaplanamayan sorular" listesi + synonym ekleme | ORTA |
@@ -80,9 +80,13 @@
   Geçiş kararı alındığında FAZ 9 test paketi (aynı senaryoların iki store ile
   koşusu) planlanır.
 
-## 6. SONUÇ
+## 5a) TESLİM DURUMU GÜNCELLEMESİ — v38 (P3 Paket 1)
 
-Alıcı portalı master prompt'un **FAZ 1–8'ini ve 19 kabul kriterinin tamamını**
-karşılamaktadır (birkaç '*' notuyla). 5 mimari kararın 5'i de uyumludur. Kalan
-açıklar P3.1–P3.8 listesinde olup ilk üçü (yetki matrisi, asistan seti, AI kural
-yönetimi) master'ın "özellikle dikkat et" maddeleriyle doğrudan ilişkilidir.
+- **P3.1 yetki matrisi, P3.2 asistan seti (6→8), P3.3 AI kuralları DB'de
+  teslim edildi** (portal şema v10; ayrıntılar guncelleme.md BÖLÜM 30).
+- Kalan: P3.4 bildirim tercihleri + P3.5 rate limit/hesap kilitleme (v39),
+  P3.6 öğrenme adayları paneli (v40), P3.7 PDF üretimi + P3.8 gözetim/
+  numune/lab tabloları (v41).
+- Kısmi işaretli satırlar (*) P3.4–P3.8 tamamlanınca TAM'a döner.
+
+## 6. SONUÇ

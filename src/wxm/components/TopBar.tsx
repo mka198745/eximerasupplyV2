@@ -3,56 +3,23 @@ import { ChevronDown } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { databaseUser } from '../../utils/databaseState';
 import {
-  Bell,
-  CheckCircle,
   Clock,
-  Eye,
-  RefreshCw,
-  Search,
-  User,
-  ExternalLink,
-  FileText
+  Search
 } from 'lucide-react';
 
+/**
+ * v34 — Üst header sadeleştirildi: "SQLITE VERİ KAYNAĞI" göstergesi,
+ * "Ayarları Kaydet", "Görsel Önizleme / Cihazlar" ve "PDF Raporu" kaldırıldı.
+ * Kaydetme arka planda otomatik yürür (startDatabaseSync + çıkışta flush).
+ * Kalan: arama, UTC saat, ayraç, profil.
+ */
 interface TopBarProps {
-  onPreviewToggle: () => void;
-  isSaving: boolean;
-  onManualSave: () => void;
   onOpenProfile: () => void;
 }
 
-export function TopBar({ onPreviewToggle, isSaving, onManualSave, onOpenProfile }: TopBarProps) {
+export function TopBar({ onOpenProfile }: TopBarProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const admin=databaseUser();
-
-  const handleOpenPdfTopBar = async () => {
-    try {
-      const response = await fetch('/api/download-system-pdf?format=base64');
-      const data = await response.json();
-      if (data && data.base64) {
-        const binaryString = atob(data.base64);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-          bytes[i] = binaryString.charCodeAt(i);
-        }
-        const blob = new Blob([bytes], { type: 'application/pdf' });
-        const blobUrl = URL.createObjectURL(blob);
-        const newWin = window.open(blobUrl, '_blank');
-        if (!newWin) {
-          const a = document.createElement('a');
-          a.href = blobUrl;
-          a.target = '_blank';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-        }
-        return;
-      }
-    } catch (e) {
-      console.error(e);
-    }
-    window.open('/Sistem_Teknoloji_ve_Mimari_Raporu.pdf', '_blank');
-  };
 
   return (
     <header className="h-16 border-b border-slate-200 dark:border-slate-800 bg-white/85 dark:bg-slate-950/85 backdrop-blur-md flex items-center justify-between px-8 select-none flex-shrink-0 z-10">
@@ -72,47 +39,6 @@ export function TopBar({ onPreviewToggle, isSaving, onManualSave, onOpenProfile 
 
       {/* Right Side Info & Utility */}
       <div className="flex items-center gap-6">
-        {/* Save Indicators */}
-        <div className="flex items-center gap-2">
-          {isSaving ? (
-            <span className="flex items-center gap-1.5 text-xs text-blue-500 font-medium">
-              <RefreshCw size={12} className="animate-spin" />
-              Değişiklikler kaydediliyor...
-            </span>
-          ) : (
-            <span className="flex items-center gap-1.5 text-xs text-emerald-500 font-medium font-mono">
-              <CheckCircle size={12} />
-              SQLITE VERİ KAYNAĞI
-            </span>
-          )}
-          <button
-            onClick={onManualSave}
-            disabled={isSaving}
-            className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
-          >
-            Ayarları Kaydet
-          </button>
-        </div>
-
-        {/* Live Staging preview */}
-        <button
-          onClick={onPreviewToggle}
-          className="flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-lg text-white bg-blue-600 hover:bg-blue-500 shadow-md shadow-blue-500/20 active:scale-95 transition-all cursor-pointer"
-        >
-          <Eye size={12} />
-          Görsel Önizleme / Cihazlar
-        </button>
-
-        {/* PDF Report Quick Link */}
-        <button
-          onClick={handleOpenPdfTopBar}
-          className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/20 transition-all cursor-pointer"
-          title="Sistem, Teknoloji ve Mimari Raporu PDF"
-        >
-          <FileText size={12} />
-          <span>PDF Raporu</span>
-        </button>
-
         {/* Audit Clock (UTC) */}
         <div className="hidden lg:flex items-center gap-1.5 text-slate-400 dark:text-slate-500 text-xs font-mono font-medium">
           <Clock size={12} />
@@ -120,7 +46,7 @@ export function TopBar({ onPreviewToggle, isSaving, onManualSave, onOpenProfile 
         </div>
 
         {/* Separator */}
-        <span className="h-5 w-[1px] bg-slate-200 dark:bg-slate-800" />
+        <span className={cn("h-5 w-[1px] bg-slate-200 dark:bg-slate-800")} />
 
         {/* Profile */}
         <button

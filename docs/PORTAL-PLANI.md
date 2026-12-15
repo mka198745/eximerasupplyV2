@@ -381,3 +381,13 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > Sidebar.tsx değişti; (2) client-rendered panelde (use client + auth
 > guard) SSR shell'de sidebar metni görünmez — doğrulama build chunk
 > grep'iyle yapılır (.next/static/chunks).
+
+> **P2.3 DURUMU: TAMAMLANDI** (v34). Admin üst header sadeleştirildi:
+> 'SQLITE VERİ KAYNAĞI' göstergesi, 'Ayarları Kaydet', 'Görsel Önizleme /
+> Cihazlar', 'PDF Raporu' kaldırıldı. Kalan: arama + UTC saat + profil.
+> TopBarProps 3 props düşürüldü (yalnız onOpenProfile kaldı);
+> handleOpenPdfTopBar silindi. Auto-save davranışı değişmedi
+> (startDatabaseSync + çıkışta flushDatabaseState). NOT: index.tsx'te
+> showStagingPreview modalı + handleManualSave artık erişilemez ölü kod —
+> görünmez/zararsız; ileriki temizlik paketinde silinir. PDF erişimi
+> korunur: Sistem & Mimari Raporu modülü + Dashboard hızlı eylem.

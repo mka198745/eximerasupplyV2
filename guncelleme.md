@@ -1325,11 +1325,31 @@ ADMİN klasörlerine ayrı ayrı uygulanır (v31 rehberindeki A/B akışı).
 
 ---
 
+## 26) v34 — Admin üst header sadeleştirme
+
+- **Kaldırılanlar (WXM üst header):** "SQLITE VERİ KAYNAĞI" göstergesi,
+  "Ayarları Kaydet" butonu, "Görsel Önizleme / Cihazlar" butonu ve
+  "PDF Raporu" hızlı bağlantısı. Sistem & Mimari Raporu PDF'i **kaldı
+  rılmadı** — 'Sistem & Mimari Raporu' modülünden (ve Dashboard hızlı
+  eyleminden) erişilebilir; yalnız üstteki kısayol gitti.
+- **Kalanlar:** arama, UTC saat, ayraç, profil (Yönetici + kullanıcı adı).
+- Kaydetme davranışı değişmedi: değişiklikler arka planda otomatik
+  kaydedilir (database sync + çıkışta flush) — manuel buton gereksizdi.
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 26a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v34). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v33 (güncel)** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
+| **v34 (güncel)** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
+| **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
 | **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
 | **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |
 | **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |

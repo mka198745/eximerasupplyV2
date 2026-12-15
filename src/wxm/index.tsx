@@ -350,9 +350,6 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top bar controls */}
         <TopBar
-          onPreviewToggle={() => setShowStagingPreview(true)}
-          isSaving={isSaving}
-          onManualSave={handleManualSave}
           onOpenProfile={() => setIsAdminProfileOpen(true)}
         />
 

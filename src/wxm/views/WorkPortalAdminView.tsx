@@ -134,6 +134,9 @@ const STATUS_TONE: Record<string, string> = {
 interface ProducerFactoryRow { id: string; name: string; country: string | null; city: string | null; production_area_m2: number | null; monthly_capacity: number | null; annual_capacity: number | null; capacity_unit: string; shift_count: number | null; lines: Array<{ id: string; name: string; monthly_capacity: number | null; status: string }>; }
 interface ProducerDocRow { id: string; category: string; title: string; doc_no: string | null; expiry_date: string | null; version_no: number; status: string; expiryState: string | null; file_name: string | null; verified_by: string | null; }
 interface ProducerAuditRow { id: string; audit_date: string; performed_by: string; total_score: number; max_score: number; status: string; note: string | null; }
+interface ProducerProductRow { id: string; code: string | null; name: string; category_name: string | null; hs_code: string | null; moq_quantity: number | null; unit: string | null; lead_time_days: number | null; status: string; status_note: string | null; version_no: number; published_by: string | null; }
+interface ProducerCategoryRow { id: string; name: string; sort_order: number; active: boolean }
+interface ProducerCapacityRow { id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; utilization: number | null; }
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
@@ -141,6 +144,10 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
   const [factories, setFactories] = useState<ProducerFactoryRow[] | null>(null);
   const [docs, setDocs] = useState<ProducerDocRow[] | null>(null);
   const [audits, setAudits] = useState<ProducerAuditRow[]>([]);
+  const [products, setProducts] = useState<ProducerProductRow[]>([]);
+  const [categories, setCategories] = useState<ProducerCategoryRow[]>([]);
+  const [capacityPlans, setCapacityPlans] = useState<ProducerCapacityRow[]>([]);
+  const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const q = `companyId=${company.id}`;
@@ -156,6 +163,9 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
         setProfile(p.profile); if (p.profile?.status) setStatus(String(p.profile.status));
         setFactories(f.factories || []); setDocs(d.documents || []);
         try { const a = await apiRequest(`${apiBase}/audits?${q}`); setAudits(a.audits || []); } catch { setAudits([]); }
+        try { const pr = await apiRequest(`${apiBase}/products?${q}`); setProducts(pr.products || []); } catch { setProducts([]); }
+        try { const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); } catch { setCategories([]); }
+        try { const cp = await apiRequest(`${apiBase}/capacity-plans?${q}`); setCapacityPlans(cp.plans || []); } catch { setCapacityPlans([]); }
       } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -169,6 +179,41 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
     finally { setBusy(false); }
   };
 
+  const decideProduct = async (prodId: string, decision: 'yayinda' | 'reddedildi') => {
+    setBusy(true); setError('');
+    try {
+      const note = decision === 'reddedildi' ? window.prompt('Red gerekçesi (ürün sahibine görünür):') || '' : undefined;
+      const body: Record<string, unknown> = { status: decision };
+      if (note !== undefined) body.statusNote = note;
+      await apiRequest(`${apiBase}/products/${prodId}?${q}`, { method: 'PATCH', body: JSON.stringify(body) });
+      flash(decision === 'yayinda' ? 'Ürün yayına alındı.' : 'Ürün yayından reddedildi.');
+      const pr = await apiRequest(`${apiBase}/products?${q}`); setProducts(pr.products || []);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Karar uygulanamadı.', true); }
+    finally { setBusy(false); }
+  };
+  const addCategory = async () => {
+    if (!newCategory.trim()) return;
+    setBusy(true);
+    try { await apiRequest(`${apiBase}/product-categories`, { method: 'POST', body: JSON.stringify({ name: newCategory.trim() }) }); setNewCategory(''); flash('Kategori eklendi.');
+      const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Kategori eklenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const toggleCategory = async (cat: ProducerCategoryRow) => {
+    setBusy(true);
+    try { await apiRequest(`${apiBase}/product-categories/${cat.id}?${q}`, { method: 'PATCH', body: JSON.stringify({ active: !cat.active }) }); flash(cat.active ? 'Kategori pasifleştirildi.' : 'Kategori aktifleştirildi.');
+      const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); }
+    finally { setBusy(false); }
+  };
+  const deleteCategory = async (cat: ProducerCategoryRow) => {
+    if (!window.confirm(`"${cat.name}" kategorisi silinsin mi? (bu kategoriyi kullanan ürünlerin kategorisi boşalır)`)) return;
+    setBusy(true);
+    try { await apiRequest(`${apiBase}/product-categories/${cat.id}?${q}`, { method: 'DELETE' }); flash('Kategori silindi.');
+      const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Silinemedi.', true); }
+    finally { setBusy(false); }
+  };
   const changeStatus = async (next: string) => {
     setBusy(true); setError('');
     try { await apiRequest(`${apiBase}/profile?${q}`, { method: 'PATCH', body: JSON.stringify({ status: next }) }); setStatus(next); flash(`${company.name} durumu: ${STATUS_OPTIONS.find(s => s[0] === next)?.[1] || next}`); }
@@ -265,6 +310,57 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               </div>
             );
           })}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Ürün Kartları ({products.length})</div>
+          {products.length === 0 && <div className="text-sm text-slate-400">Ürün kaydı yok.</div>}
+          {products.map(p => (
+            <div key={p.id} className="rounded-lg bg-slate-50 dark:bg-slate-800/50 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-800 dark:text-slate-200">{p.name} <span className="font-normal text-xs text-slate-500">· {p.code || '—'} · v{p.version_no}</span></div>
+                  <div className="text-xs text-slate-500">{p.category_name || 'kategori yok'} · HS {p.hs_code || '—'} · MOQ {p.moq_quantity ?? '—'} {p.unit || ''} · termin {p.lead_time_days ?? '—'}g</div>
+                  {p.status_note ? <div className="text-[11px] text-amber-600">Not: {p.status_note}</div> : null}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${p.status === 'yayinda' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20' : p.status === 'onay_bekliyor' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20' : p.status === 'reddedildi' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'}`}>{p.status === 'yayinda' ? 'YAYINDA ✓' : p.status === 'onay_bekliyor' ? 'ONAY BEKLİYOR' : p.status === 'reddedildi' ? 'REDDEDİLDİ' : p.status === 'arsiv' ? 'ARŞİV' : 'TASLAK'}</span>
+                  {p.status !== 'yayinda' && <button disabled={busy} onClick={() => decideProduct(p.id, 'yayinda')} className="px-2 py-1 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10 disabled:opacity-50">Yayınla</button>}
+                  {p.status !== 'reddedildi' && <button disabled={busy} onClick={() => decideProduct(p.id, 'reddedildi')} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50">Reddet</button>}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Kapasite Planları ({capacityPlans.length})</div>
+          {capacityPlans.length === 0 && <div className="text-sm text-slate-400">Kapasite planı kaydı yok.</div>}
+          {capacityPlans.slice(0, 12).map(cp => (
+            <div key={cp.id} className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">{cp.period}</span>
+              <span className="text-slate-600 dark:text-slate-300">{cp.factory_name || '—'}</span>
+              <span className="text-xs text-slate-500">plan {cp.planned_monthly ?? '—'} · gerçekleşen {cp.actual_monthly ?? '—'}</span>
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${cp.utilization !== null && cp.utilization > 100 ? 'bg-red-50 text-red-700 border-red-200' : cp.utilization !== null && cp.utilization >= 80 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>{cp.utilization !== null ? `%${cp.utilization}` : '—'}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Ürün Kategorileri (EXIMERA yönetimi)</div>
+          <div className="flex gap-2">
+            <input value={newCategory} onChange={e => setNewCategory(e.target.value)} placeholder="yeni kategori adı" className="flex-1 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+            <button disabled={busy || !newCategory.trim()} onClick={addCategory} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Ekle</button>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {categories.map(c => (
+              <span key={c.id} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-bold ${c.active ? 'bg-slate-50 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' : 'bg-slate-100 text-slate-400 border-slate-200 line-through dark:bg-slate-900'}`}>
+                {c.name}
+                <button onClick={() => toggleCategory(c)} disabled={busy} className="text-[10px] text-blue-600 hover:underline disabled:opacity-50">{c.active ? 'pasifleştir' : 'aktifleştir'}</button>
+                <button onClick={() => deleteCategory(c)} disabled={busy} className="text-[10px] text-red-500 hover:underline disabled:opacity-50">sil</button>
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>

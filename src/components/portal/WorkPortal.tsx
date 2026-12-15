@@ -7,11 +7,11 @@
  * Sektöre özel iş modülleri P1/P2'de bu iskelete biner.
  */
 import { useState, useEffect, useCallback } from 'react';
-import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users, LayoutDashboard, Globe2 } from 'lucide-react';
+import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users, LayoutDashboard, Globe2, Package, Gauge } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { SECTOR_PROFILES, sectorsOfGroup, GROUP_LABELS, apiBaseOf, type PortalGroup, type SectorProfile } from '../../lib/sectorProfiles';
 import { PortalPasskeyModal } from './PortalPasskeyModal';
-import { ProducerProfileSection, ProducerFactoriesSection, ProducerDocumentsSection, ProducerAuditsSection, ProducerOnboardingCard, type ProducerPerms } from './ProducerPanel';
+import { ProducerProfileSection, ProducerFactoriesSection, ProducerProductsSection, ProducerCapacitySection, ProducerDocumentsSection, ProducerAuditsSection, ProducerOnboardingCard, type ProducerPerms } from './ProducerPanel';
 import { cn } from '../../utils/cn';
 
 interface WorkMe {
@@ -308,12 +308,14 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
     ...(isProducer ? [
       { id: 'profile', label: profile!.nav[1]?.label || 'Firma Profilim', icon: Building2, show: moduleVisible('profile') },
       { id: 'factories', label: profile!.nav[2]?.label || 'Fabrikalarım', icon: Building2, show: moduleVisible('factories') },
-      { id: 'documents', label: profile!.nav[3]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
-      { id: 'audits', label: profile!.nav[4]?.label || 'Denetimler', icon: Building2, show: moduleVisible('audits') },
+      { id: 'products', label: profile!.nav[3]?.label || 'Ürünler', icon: Package, show: moduleVisible('products') },
+      { id: 'capacity', label: profile!.nav[4]?.label || 'Kapasite', icon: Gauge, show: moduleVisible('capacity') },
+      { id: 'documents', label: profile!.nav[5]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
+      { id: 'audits', label: profile!.nav[6]?.label || 'Denetimler', icon: Building2, show: moduleVisible('audits') },
     ] : [
       { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2, show: true },
     ]),
-    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 5 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
+    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 7 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
   ].filter(n => n.show);
   const roleOptions = WORK_ROLES[group];
 
@@ -371,6 +373,13 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
             <ProducerDocumentsSection apiBase={apiBase} perms={perms || {}} internal={!!isInternal} />
           )}
 
+          {isProducer && activeNav === 'products' && (
+            <ProducerProductsSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+          )}
+          {isProducer && activeNav === 'capacity' && (
+            <ProducerCapacitySection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
+          )}
+
           {isProducer && activeNav === 'audits' && (
             <ProducerAuditsSection apiBase={apiBase} internal={!!isInternal} />
           )}
@@ -412,7 +421,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
 
           {activeNav === 'users' && (
             <div className="space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 5 : 2]?.label || 'Kullanıcılar'}</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 7 : 2]?.label || 'Kullanıcılar'}</h2>
               {me.company ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
                   <button onClick={() => setUsersOpen(true)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Kullanıcı Yönetimini Aç</button>

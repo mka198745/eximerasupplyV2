@@ -123,21 +123,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -819,6 +819,268 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
   });
 
   // ══ P1.2: onboarding 10 adım durumu ══
+  // ══ P1.3: Ürün kartı + versiyonlama + admin yönetimli kategoriler + kapasite planı ══
+
+  const PRODUCT_STATUSES = ['taslak', 'onay_bekliyor', 'yayinda', 'reddedildi', 'arsiv'];
+  const PN = (v: unknown, max = 1000000000): number | null => { if (v === '' || v === null || v === undefined) return null; const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? n : null; };
+  interface ProductRow {
+    id: string; company_id: string; code: string | null; name: string; category_id: string | null; category_name?: string | null;
+    hs_code: string | null; description: string | null; unit: string | null; moq_quantity: number | null; moq_note: string | null;
+    lead_time_days: number | null; price_min: number | null; price_max: number | null; price_currency: string | null; specs: string | null;
+    status: string; status_note: string | null; version_no: number; published_by: string | null; published_at: string | null;
+    created_at: string; updated_at: string | null; deleted_at: string | null;
+  }
+  /** İçerik alanlarından sürüm anlık görüntüsü (payload client-dostu camelCase). */
+  const productPayload = (r: { code: string | null; name: string; category_id: string | null; hs_code: string | null; description: string | null; unit: string | null; moq_quantity: number | null; moq_note: string | null; lead_time_days: number | null; price_min: number | null; price_max: number | null; price_currency: string | null; specs: string | null }) =>
+    JSON.stringify({ code: r.code, name: r.name, categoryId: r.category_id, hsCode: r.hs_code, description: r.description, unit: r.unit, moqQuantity: r.moq_quantity, moqNote: r.moq_note, leadTimeDays: r.lead_time_days, priceMin: r.price_min, priceMax: r.price_max, priceCurrency: r.price_currency, specs: r.specs ? JSON.parse(r.specs) : [] });
+
+  router.get('/products', guard, requireModule('products', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare(`SELECT p.*, c.name AS category_name FROM manufacturer_products p LEFT JOIN product_categories c ON c.id=p.category_id WHERE p.company_id=? AND p.deleted_at IS NULL ORDER BY p.created_at DESC`).all(companyId) as (ProductRow & { category_name: string | null })[];
+    res.json({ products: rows.map(r => ({ ...r, specs: r.specs ? JSON.parse(r.specs) : [] })) });
+  });
+
+  router.get('/products/:id/versions', guard, requireModule('products', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const prod = await db.prepare('SELECT id FROM manufacturer_products WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string } | undefined;
+    if (!prod) { res.status(404).json({ error: 'Ürün bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,version_no,payload,changed_by,created_at FROM product_versions WHERE product_id=? ORDER BY version_no DESC').all(prod.id) as { id: string; version_no: number; payload: string; changed_by: string | null; created_at: string }[];
+    res.json({ versions: rows.map(v => ({ ...v, payload: JSON.parse(v.payload) })) });
+  });
+
+  router.post('/products', guard, requireModule('products', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const b = req.body || {};
+      const name = str(b.name, 200, true)!;
+      const code = str(b.code, 50);
+      let categoryId: string | null = null;
+      if (b.categoryId) {
+        const cat = await db.prepare('SELECT id FROM product_categories WHERE id=? AND active=1').get(String(b.categoryId)) as { id: string } | undefined;
+        if (!cat) throw new Error('Kategori bulunamadı veya pasif.');
+        categoryId = cat.id;
+      }
+      const hsCode = str(b.hsCode, 20);
+      if (hsCode && !/^[0-9.]{1,20}$/.test(hsCode)) throw new Error('HS/GTİP kodu yalnız rakam ve nokta içerebilir (örn. 6109.10).');
+      const moqQuantity = PN(b.moqQuantity);
+      const priceMin = PN(b.priceMin, 1000000000000);
+      const priceMax = PN(b.priceMax, 1000000000000);
+      if (priceMin !== null && priceMax !== null && priceMin > priceMax) throw new Error('Fiyat aralığı geçersiz (alt üstten büyük).');
+      const leadTimeDays = b.leadTimeDays === '' || b.leadTimeDays === null || b.leadTimeDays === undefined ? null : (() => { const n = Number(b.leadTimeDays); if (!Number.isInteger(n) || n < 1 || n > 730) throw new Error('Termin 1-730 gün olmalı.'); return n; })();
+      const specs = Array.isArray(b.specs)
+        ? JSON.stringify((b.specs as Array<{ label?: unknown; value?: unknown }>).slice(0, 30).map(s => ({ label: String(s?.label ?? '').slice(0, 80), value: String(s?.value ?? '').slice(0, 120) })).filter(s => s.label || s.value))
+        : null;
+      const id = randomUUID(); const now = new Date().toISOString();
+      db.exec('BEGIN TRANSACTION');
+      try {
+        await db.prepare(`INSERT INTO manufacturer_products(id,company_id,code,name,category_id,hs_code,description,unit,moq_quantity,moq_note,lead_time_days,price_min,price_max,price_currency,specs,status,version_no,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'taslak',1,?,?)`)
+          .run(id, companyId, code, name, categoryId, hsCode, str(b.description, 4000), str(b.unit, 20) || 'adet', moqQuantity, str(b.moqNote, 300), leadTimeDays, priceMin, priceMax, str(b.priceCurrency, 10)?.toUpperCase() || null, specs, now, now);
+        const row = await db.prepare('SELECT code,name,category_id,hs_code,description,unit,moq_quantity,moq_note,lead_time_days,price_min,price_max,price_currency,specs FROM manufacturer_products WHERE id=?').get(id) as Parameters<typeof productPayload>[0];
+        await db.prepare('INSERT INTO product_versions(id,product_id,version_no,payload,changed_by,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), id, 1, productPayload(row), session.username, now);
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      audit(kind, 'product.created', { by: session.username, companyId, productId: id, name }, companyId);
+      res.json({ ok: true, id, version: 1 });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Ürün kaydedilemedi.' }); }
+  });
+
+  router.patch('/products/:id', guard, requireModule('products', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const prod = await db.prepare('SELECT * FROM manufacturer_products WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as ProductRow | undefined;
+    if (!prod) { res.status(404).json({ error: 'Ürün bulunamadı.' }); return; }
+    try {
+      const b = req.body || {};
+      const now = new Date().toISOString();
+      const isAdmin = session.role === 'admin';
+      // ── durum geçişi ──
+      // (yayında içerik kuralı aşağıda: owner yayında ürünün içeriğini onaysız değiştiremez)
+      let statusReq: string | null = typeof b.status === 'string' ? b.status : null;
+      if (statusReq && !PRODUCT_STATUSES.includes(statusReq)) throw new Error('Geçersiz durum.');
+      if (statusReq && !isAdmin) {
+        if (!['taslak', 'onay_bekliyor', 'arsiv'].includes(statusReq)) throw new Error('Yayın kararı yalnız EXIMERA iç birimi tarafından verilir.');
+        if (prod.status === 'yayinda') throw new Error('Yayında ürünün durumu EXIMERA iç birimi tarafından yönetilir.');
+      }
+      if (b.statusNote !== undefined && !isAdmin) throw new Error('Durum notu yalnız EXIMERA iç birimi tarafından yazılır.');
+      // ── içerik alanları (her değişiklikte yeni sürüm) ──
+      const sets: string[] = []; const vals: (string | number | null)[] = [];
+      let contentChanged = false;
+      const catIdReq = b.categoryId !== undefined ? (b.categoryId ? String(b.categoryId) : null) : undefined;
+      if (catIdReq !== undefined) {
+        if (catIdReq) {
+          const cat = await db.prepare('SELECT id FROM product_categories WHERE id=? AND active=1').get(catIdReq) as { id: string } | undefined;
+          if (!cat) throw new Error('Kategori bulunamadı veya pasif.');
+        }
+        sets.push('category_id=?'); vals.push(catIdReq); contentChanged = true;
+      }
+      const hsReq = b.hsCode !== undefined ? str(b.hsCode, 20) : undefined;
+      if (hsReq !== undefined && hsReq !== null && !/^[0-9.]{1,20}$/.test(hsReq)) throw new Error('HS/GTİP kodu yalnız rakam ve nokta içerebilir (örn. 6109.10).');
+      if (hsReq !== undefined) { sets.push('hs_code=?'); vals.push(hsReq); contentChanged = true; }
+      const specsReq = b.specs !== undefined
+        ? (Array.isArray(b.specs) ? JSON.stringify((b.specs as Array<{ label?: unknown; value?: unknown }>).slice(0, 30).map(s => ({ label: String(s?.label ?? '').slice(0, 80), value: String(s?.value ?? '').slice(0, 120) })).filter(s => s.label || s.value)) : null)
+        : undefined;
+      const mapS: Array<[string, string, number]> = [['code', 'code', 50], ['name', 'name', 200], ['description', 'description', 4000], ['unit', 'unit', 20], ['moqNote', 'moq_note', 300], ['priceCurrency', 'price_currency', 10]];
+      for (const [k, col, max] of mapS) {
+        if (b[k] === undefined) continue;
+        const v = str(b[k], max, col === 'name');
+        sets.push(`${col}=?`); vals.push(v); contentChanged = true;
+      }
+      if (b.name !== undefined && !String(b.name).trim()) throw new Error('Ürün adı zorunlu.');
+      for (const [k, col] of [['moqQuantity', 'moq_quantity'], ['priceMin', 'price_min'], ['priceMax', 'price_max']] as const) {
+        if (b[k] === undefined) continue;
+        const v = PN(b[k], 1000000000000);
+        sets.push(`${col}=?`); vals.push(v); contentChanged = true;
+      }
+      if (b.leadTimeDays !== undefined) {
+        const n = b.leadTimeDays === '' || b.leadTimeDays === null ? null : (() => { const nn = Number(b.leadTimeDays); if (!Number.isInteger(nn) || nn < 1 || nn > 730) throw new Error('Termin 1-730 gün olmalı.'); return nn; })();
+        sets.push('lead_time_days=?'); vals.push(n); contentChanged = true;
+      }
+      if (specsReq !== undefined) { sets.push('specs=?'); vals.push(specsReq); contentChanged = true; }
+      if (b.priceMin !== undefined && b.priceMax !== undefined) {
+        const pmin = PN(b.priceMin, 1000000000000); const pmax = PN(b.priceMax, 1000000000000);
+        if (pmin !== null && pmax !== null && pmin > pmax) throw new Error('Fiyat aralığı geçersiz (alt üstten büyük).');
+      }
+      if (contentChanged && prod.status === 'yayinda' && !isAdmin) throw new Error('Yayında ürünün içeriği yalnız EXIMERA iç birimi tarafından değiştirilir; güncelleme için önce taslağa alınmalıdır.');
+      // ── yaz ──
+      db.exec('BEGIN TRANSACTION');
+      try {
+        if (contentChanged) sets.push('updated_at=?'), vals.push(now);
+        if (statusReq && statusReq !== prod.status) {
+          sets.push('status=?'); vals.push(statusReq);
+          if (statusReq === 'yayinda') { sets.push('published_by=?'); vals.push(session.username); sets.push('published_at=?'); vals.push(now); }
+          if (statusReq === 'taslak') { sets.push('published_by=NULL'); sets.push('published_at=NULL'); }
+        }
+        if (b.statusNote !== undefined) { sets.push('status_note=?'); vals.push(str(b.statusNote, 300)); }
+        if (!sets.length) { db.exec('ROLLBACK'); res.json({ ok: true, changed: false }); return; }
+        await db.prepare(`UPDATE manufacturer_products SET ${sets.join(',')} WHERE id=?`).run(...vals, prod.id);
+        if (contentChanged) {
+          const newVersion = prod.version_no + 1;
+          const row = await db.prepare('SELECT code,name,category_id,hs_code,description,unit,moq_quantity,moq_note,lead_time_days,price_min,price_max,price_currency,specs FROM manufacturer_products WHERE id=?').get(prod.id) as Parameters<typeof productPayload>[0];
+          await db.prepare('INSERT INTO product_versions(id,product_id,version_no,payload,changed_by,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), prod.id, newVersion, productPayload(row), session.username, now);
+          await db.prepare('UPDATE manufacturer_products SET version_no=? WHERE id=?').run(newVersion, prod.id);
+        }
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      audit(kind, contentChanged ? 'product.updated' : 'product.status', { by: session.username, companyId, productId: prod.id, status: statusReq }, companyId);
+      res.json({ ok: true, version: contentChanged ? prod.version_no + 1 : prod.version_no, status: statusReq || prod.status });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.delete('/products/:id', guard, requireModule('products', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const prod = await db.prepare('SELECT id,name,status FROM manufacturer_products WHERE id=? AND company_id=? AND deleted_at IS NULL').get(String(req.params.id), companyId) as { id: string; name: string; status: string } | undefined;
+    if (!prod) { res.status(404).json({ error: 'Ürün bulunamadı.' }); return; }
+    if (prod.status === 'yayinda' && session.role !== 'admin') { res.status(400).json({ error: 'Yayında ürün yalnız EXIMERA iç birimi tarafından kaldırılır.' }); return; }
+    await db.prepare('UPDATE manufacturer_products SET deleted_at=? WHERE id=?').run(new Date().toISOString(), prod.id);
+    audit(kind, 'product.deleted', { by: session.username, companyId, productId: prod.id, name: prod.name }, companyId);
+    res.json({ ok: true });
+  });
+
+  // ── Ürün kategorileri (admin yönetimli — Master FAZ 3) ──
+  router.get('/product-categories', guard, requireModule('products', 'view'), async (req, res) => {
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare('SELECT id,name,sort_order,active FROM product_categories ORDER BY sort_order, name').all() as { id: string; name: string; sort_order: number; active: number }[];
+    res.json({ categories: rows.map(c => ({ ...c, active: !!c.active })) });
+  });
+
+  router.post('/product-categories', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin') { res.status(403).json({ error: 'Ürün kategorileri yalnız EXIMERA iç birimi tarafından yönetilir.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const name = str(req.body?.name, 120, true)!;
+      const sortOrder = Number.isInteger(Number(req.body?.sortOrder)) ? Number(req.body.sortOrder) : 99;
+      const id = randomUUID();
+      await db.prepare('INSERT INTO product_categories(id,name,sort_order,active,created_at) VALUES(?,?,?,1,?)').run(id, name, sortOrder, new Date().toISOString());
+      audit(kind, 'category.created', { by: session.username, categoryId: id, name }, '');
+      res.json({ ok: true, id });
+    } catch (e) { res.status(400).json({ error: e instanceof Error && e.message.includes('UNIQUE') ? 'Bu kategori adı zaten var.' : e instanceof Error ? e.message : 'Kaydedilemedi.' }); }
+  });
+
+  router.patch('/product-categories/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin') { res.status(403).json({ error: 'Ürün kategorileri yalnız EXIMERA iç birimi tarafından yönetilir.' }); return; }
+    const db = getWorkStore(kind).db;
+    const cat = await db.prepare('SELECT id FROM product_categories WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+    if (!cat) { res.status(404).json({ error: 'Kategori bulunamadı.' }); return; }
+    try {
+      const sets: string[] = []; const vals: (string | number)[] = [];
+      if (req.body?.name !== undefined) { sets.push('name=?'); vals.push(str(req.body.name, 120, true)!); }
+      if (req.body?.sortOrder !== undefined && Number.isInteger(Number(req.body.sortOrder))) { sets.push('sort_order=?'); vals.push(Number(req.body.sortOrder)); }
+      if (req.body?.active !== undefined) { sets.push('active=?'); vals.push(req.body.active ? 1 : 0); }
+      if (!sets.length) { res.json({ ok: true }); return; }
+      await db.prepare(`UPDATE product_categories SET ${sets.join(',')} WHERE id=?`).run(...vals, cat.id);
+      audit(kind, 'category.updated', { by: session.username, categoryId: cat.id }, '');
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error && e.message.includes('UNIQUE') ? 'Bu kategori adı zaten var.' : e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.delete('/product-categories/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin') { res.status(403).json({ error: 'Ürün kategorileri yalnız EXIMERA iç birimi tarafından yönetilir.' }); return; }
+    const db = getWorkStore(kind).db;
+    const cat = await db.prepare('SELECT id FROM product_categories WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+    if (!cat) { res.status(404).json({ error: 'Kategori bulunamadı.' }); return; }
+    await db.prepare('UPDATE manufacturer_products SET category_id=NULL WHERE category_id=?').run(cat.id);
+    await db.prepare('DELETE FROM product_categories WHERE id=?').run(cat.id);
+    audit(kind, 'category.deleted', { by: session.username, categoryId: cat.id }, '');
+    res.json({ ok: true });
+  });
+
+  // ── Kapasite planı (plan/gerçekleşen + kullanım — Master FAZ 3) ──
+  router.get('/capacity-plans', guard, requireModule('capacity', 'view'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    const factoryId = String(req.query.factoryId || '');
+    const rows = await db.prepare(`SELECT cp.*, f.name AS factory_name FROM capacity_plans cp LEFT JOIN manufacturer_factories f ON f.id=cp.factory_id WHERE cp.company_id=? ${factoryId ? 'AND cp.factory_id=?' : ''} ORDER BY cp.period DESC, f.name`)
+      .all(...(factoryId ? [companyId, factoryId] : [companyId])) as Array<{ id: string; factory_id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; note: string | null; created_by: string | null; created_at: string; updated_at: string | null }>;
+    res.json({ plans: rows.map(p => ({ ...p, utilization: p.planned_monthly && p.planned_monthly > 0 && p.actual_monthly !== null ? Math.round((p.actual_monthly / p.planned_monthly) * 1000) / 10 : null })) });
+  });
+
+  router.post('/capacity-plans', guard, requireModule('capacity', 'edit'), async (req, res) => {
+    const session = user(res);
+    const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || req.body?.companyId || '') : '');
+    if (!companyId) { res.status(400).json({ error: 'companyId gerekli.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const factoryId = String(req.body?.factoryId || '');
+      const period = String(req.body?.period || '');
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw new Error('Dönem YYYY-AA biçiminde olmalı (örn. 2026-03).');
+      const factory = await db.prepare('SELECT id,name FROM manufacturer_factories WHERE id=? AND company_id=? AND deleted_at IS NULL').get(factoryId, companyId) as { id: string; name: string } | undefined;
+      if (!factory) throw new Error('Fabrika bulunamadı.');
+      const planned = PN(req.body?.plannedMonthly); const actual = PN(req.body?.actualMonthly);
+      const note = str(req.body?.note, 300);
+      const now = new Date().toISOString();
+      const existing = await db.prepare('SELECT id,created_at FROM capacity_plans WHERE factory_id=? AND period=?').get(factoryId, period) as { id: string; created_at: string } | undefined;
+      let id: string; let created: boolean;
+      if (existing) {
+        id = existing.id; created = false;
+        await db.prepare('UPDATE capacity_plans SET planned_monthly=?,actual_monthly=?,note=?,updated_at=? WHERE id=?').run(planned, actual, note, now, id);
+      } else {
+        id = randomUUID(); created = true;
+        await db.prepare('INSERT INTO capacity_plans(id,company_id,factory_id,period,planned_monthly,actual_monthly,note,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(id, companyId, factoryId, period, planned, actual, note, session.username, now, now);
+      }
+      audit(kind, 'capacity.updated', { by: session.username, companyId, factoryId, period, planned, actual, created }, companyId);
+      res.json({ ok: true, id, created, utilization: planned && planned > 0 && actual !== null ? Math.round((actual / planned) * 1000) / 10 : null });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Kapasite planı kaydedilemedi.' }); }
+  });
+
   router.get('/onboarding', guard, async (req, res) => {
     const session = user(res);
     const companyId = session.companyId || (session.role === 'admin' ? String(req.query.companyId || '') : '');

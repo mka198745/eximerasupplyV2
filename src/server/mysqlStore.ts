@@ -283,6 +283,76 @@ export class MySQLStore {
       }
     } catch { /* INFORMATION_SCHEMA kısıtlıysa şema CREATE'de zaten tam gelir */ }
     await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS product_categories (
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(120) NOT NULL UNIQUE,
+        sort_order INT NOT NULL DEFAULT 0,
+        active TINYINT(1) NOT NULL DEFAULT 1,
+        created_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS manufacturer_products (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        code VARCHAR(50) NULL,
+        name VARCHAR(200) NOT NULL,
+        category_id VARCHAR(64) NULL,
+        hs_code VARCHAR(20) NULL,
+        description TEXT NULL,
+        unit VARCHAR(20) NULL,
+        moq_quantity DOUBLE NULL,
+        moq_note VARCHAR(300) NULL,
+        lead_time_days INT NULL,
+        price_min DOUBLE NULL,
+        price_max DOUBLE NULL,
+        price_currency VARCHAR(10) NULL,
+        specs MEDIUMTEXT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'taslak',
+        status_note VARCHAR(300) NULL,
+        version_no INT NOT NULL DEFAULT 1,
+        published_by VARCHAR(100) NULL,
+        published_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_products_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS product_versions (
+        id VARCHAR(64) PRIMARY KEY,
+        product_id VARCHAR(64) NOT NULL,
+        version_no INT NOT NULL,
+        payload MEDIUMTEXT NOT NULL,
+        changed_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uk_product_version (product_id, version_no),
+        CONSTRAINT fk_product_versions_product FOREIGN KEY (product_id) REFERENCES manufacturer_products(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS capacity_plans (
+        id VARCHAR(64) PRIMARY KEY,
+        company_id VARCHAR(64) NOT NULL,
+        factory_id VARCHAR(64) NOT NULL,
+        period VARCHAR(7) NOT NULL,
+        planned_monthly DOUBLE NULL,
+        actual_monthly DOUBLE NULL,
+        note VARCHAR(300) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        UNIQUE KEY uk_capacity_factory_period (factory_id, period),
+        CONSTRAINT fk_capacity_plans_factory FOREIGN KEY (factory_id) REFERENCES manufacturer_factories(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    // v4 varsayılan ürün kategorileri (SQLite göçüyle aynı set)
+    const DEFAULT_PRODUCT_CATEGORIES = ['Tekstil / Hazır Giyim', 'Gıda ve Tarım Ürünleri', 'Makine ve Yedek Parça', 'Mobilya ve Ağaç Ürünleri', 'İnşaat Malzemeleri', 'Kimya ve Plastik', 'Elektrik ve Elektronik', 'Ambalaj ve Baskı', 'Otomotiv Yan Sanayi', 'Diğer'];
+    for (const [i, catName] of DEFAULT_PRODUCT_CATEGORIES.entries()) {
+      await this.pool.query(`INSERT IGNORE INTO product_categories (id, name, sort_order, active, created_at) VALUES (?, ?, ?, 1, NOW())`, [randomUUID(), catName, i]);
+    }
+    await this.pool.query(`
       CREATE TABLE IF NOT EXISTS role_permissions (
         id VARCHAR(64) PRIMARY KEY,
         role VARCHAR(50) NOT NULL,
@@ -293,6 +363,8 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (1, NOW()), (2, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (3, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (4, NOW())`);
   }
 
   private async ensureMainSchema() {

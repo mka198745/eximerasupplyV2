@@ -208,6 +208,50 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_audit_items_audit ON factory_audit_items(audit_id);
         INSERT OR IGNORE INTO schema_migrations VALUES(3,datetime('now'));
       `);
+      // v4 — Manufacturer Portal FAZ 3 (P1.3): ürün kartı + versiyonlama +
+      // admin yönetimli kategoriler + kapasite planı (plan/gerçekleşen + kullanım).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS product_categories(
+          id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+          sort_order INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS manufacturer_products(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL,
+          code TEXT, name TEXT NOT NULL, category_id TEXT,
+          hs_code TEXT, description TEXT,
+          unit TEXT DEFAULT 'adet', moq_quantity REAL, moq_note TEXT,
+          lead_time_days INTEGER, price_min REAL, price_max REAL, price_currency TEXT,
+          specs TEXT,
+          status TEXT NOT NULL DEFAULT 'taslak', status_note TEXT,
+          version_no INTEGER NOT NULL DEFAULT 1,
+          published_by TEXT, published_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_products_company ON manufacturer_products(company_id);
+        CREATE TABLE IF NOT EXISTS product_versions(
+          id TEXT PRIMARY KEY, product_id TEXT NOT NULL REFERENCES manufacturer_products(id) ON DELETE CASCADE,
+          version_no INTEGER NOT NULL, payload TEXT NOT NULL,
+          changed_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(product_id, version_no)
+        );
+        CREATE INDEX IF NOT EXISTS idx_product_versions_product ON product_versions(product_id);
+        CREATE TABLE IF NOT EXISTS capacity_plans(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL,
+          factory_id TEXT NOT NULL REFERENCES manufacturer_factories(id) ON DELETE CASCADE,
+          period TEXT NOT NULL, planned_monthly REAL, actual_monthly REAL,
+          note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT,
+          UNIQUE(factory_id, period)
+        );
+        CREATE INDEX IF NOT EXISTS idx_capacity_plans_company ON capacity_plans(company_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(4,datetime('now'));
+      `);
+      // varsayılan ürün kategorileri — admin yönetimli (ad UNIQUE; yeniden seed etmez)
+      const DEFAULT_PRODUCT_CATEGORIES = ['Tekstil / Hazır Giyim', 'Gıda ve Tarım Ürünleri', 'Makine ve Yedek Parça', 'Mobilya ve Ağaç Ürünleri', 'İnşaat Malzemeleri', 'Kimya ve Plastik', 'Elektrik ve Elektronik', 'Ambalaj ve Baskı', 'Otomotiv Yan Sanayi', 'Diğer'];
+      for (const [i, catName] of DEFAULT_PRODUCT_CATEGORIES.entries()) {
+        this.db.prepare('INSERT OR IGNORE INTO product_categories(id,name,sort_order,active,created_at) VALUES(?,?,?,?,?)')
+          .run(randomUUID(), catName, i, 1, new Date().toISOString());
+      }
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

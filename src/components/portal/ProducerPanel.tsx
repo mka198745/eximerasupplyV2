@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -539,3 +539,298 @@ const CRITERIA: { no: number; category: string; question: string }[] = [
   { no: 24, category: 'İhracat Hazırlığı', question: 'Paketleme ve etiketleme standartları uygulanıyor mu?' },
   { no: 25, category: 'İhracat Hazırlığı', question: 'Lojistik/vedya kabiliyeti (konteyner yükleme vb.) yeterli mi?' },
 ];
+
+/* ── Ürünler (P1.3 — ürün kartı + versiyonlama + admin onay akışı) ── */
+interface ProductRow {
+  id: string; code: string | null; name: string; category_id: string | null; category_name?: string | null;
+  hs_code: string | null; description: string | null; unit: string | null; moq_quantity: number | null; moq_note: string | null;
+  lead_time_days: number | null; price_min: number | null; price_max: number | null; price_currency: string | null;
+  specs: { label: string; value: string }[]; status: string; status_note: string | null; version_no: number;
+  published_by: string | null; published_at: string | null; created_at: string; updated_at: string | null;
+}
+interface CategoryRow { id: string; name: string; sort_order: number; active: boolean }
+interface VersionRow { id: string; version_no: number; payload: Record<string, unknown>; changed_by: string | null; created_at: string }
+
+const emptyProductForm = { code: '', name: '', categoryId: '', hsCode: '', unit: 'adet', moqQuantity: '', moqNote: '', leadTimeDays: '', priceMin: '', priceMax: '', priceCurrency: 'USD', description: '' };
+
+export function ProducerProductsSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const canEdit = !!perms.products?.e;
+  const [items, setItems] = useState<ProductRow[] | null>(null);
+  const [cats, setCats] = useState<CategoryRow[]>([]);
+  const [error, setError] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ ...emptyProductForm });
+  const [specs, setSpecs] = useState<{ label: string; value: string }[]>([]);
+  const [versions, setVersions] = useState<{ productId: string; name: string; rows: VersionRow[] } | null>(null);
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+
+  const load = useCallback(async () => {
+    try {
+      const [p, c] = await Promise.all([
+        apiRequest(`${apiBase}/products${qs}`),
+        apiRequest(`${apiBase}/product-categories${qs}`),
+      ]);
+      setItems(p.products); setCats(c.categories);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ürünler alınamadı.'); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+
+  const openEdit = (p: ProductRow) => {
+    setEditId(p.id);
+    setForm({
+      code: p.code || '', name: p.name, categoryId: p.category_id || '', hsCode: p.hs_code || '', unit: p.unit || 'adet',
+      moqQuantity: p.moq_quantity === null || p.moq_quantity === undefined ? '' : String(p.moq_quantity),
+      moqNote: p.moq_note || '', leadTimeDays: p.lead_time_days === null || p.lead_time_days === undefined ? '' : String(p.lead_time_days),
+      priceMin: p.price_min === null || p.price_min === undefined ? '' : String(p.price_min),
+      priceMax: p.price_max === null || p.price_max === undefined ? '' : String(p.price_max),
+      priceCurrency: p.price_currency || 'USD', description: p.description || '',
+    });
+    setSpecs(Array.isArray(p.specs) ? p.specs : []);
+    setShowForm(true); setError('');
+  };
+
+  const save = async () => {
+    if (!form.name.trim()) { setError('Ürün adı zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const body: Record<string, unknown> = { ...form, specs };
+      if (editId) await apiRequest(`${apiBase}/products/${editId}${qs}`, { method: 'PATCH', body: JSON.stringify(body) });
+      else await apiRequest(`${apiBase}/products${qs}`, { method: 'POST', body: JSON.stringify(body) });
+      flash(editId ? 'Ürün güncellendi (yeni sürüm kaydedildi).' : 'Ürün eklendi.');
+      setShowForm(false); setEditId(null); setForm({ ...emptyProductForm }); setSpecs([]);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const setStatus = async (p: ProductRow, status: string) => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/products/${p.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      flash(status === 'onay_bekliyor' ? 'Yayın talebi EXIMERA iç birimine gönderildi.' : status === 'taslak' ? 'Ürün taslağa çekildi.' : 'Ürün arşivlendi.');
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Durum değiştirilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const removeProd = async (p: ProductRow) => {
+    if (!window.confirm(`"${p.name}" silinsin mi? (sürüm geçmişiyle birlikte gizlenir)`)) return;
+    try { await apiRequest(`${apiBase}/products/${p.id}${qs}`, { method: 'DELETE' }); flash('Ürün silindi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Silinemedi.'); }
+  };
+
+  const openVersions = async (p: ProductRow) => {
+    try {
+      const r = await apiRequest(`${apiBase}/products/${p.id}/versions${qs}`);
+      setVersions({ productId: p.id, name: p.name, rows: r.versions });
+    } catch (e) { setError(e instanceof Error ? e.message : 'Sürüm geçmişi alınamadı.'); }
+  };
+
+  const statusBadge = (st: string) => st === 'yayinda'
+    ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">YAYINDA ✓</span>
+    : st === 'onay_bekliyor' ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200">ONAY BEKLİYOR</span>
+    : st === 'reddedildi' ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200">REDDEDİLDİ</span>
+    : st === 'arsiv' ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-slate-100 text-slate-500 border-slate-200">ARŞİV</span>
+    : <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-slate-100 text-slate-600 border-slate-200">TASLAK</span>;
+  const money = (p: ProductRow) => p.price_min === null && p.price_max === null ? '—' : `${p.price_min ?? '…'}–${p.price_max ?? '…'} ${p.price_currency || ''}`;
+
+  const inpCls = 'w-full px-3 py-2 rounded-lg border border-slate-300 text-sm';
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-extrabold text-slate-900">Ürün Kartları</h2>
+        {canEdit && !showForm && <button onClick={() => { setEditId(null); setForm({ ...emptyProductForm }); setSpecs([]); setShowForm(true); }} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"><Plus size={14} /> Ürün Ekle</button>}
+      </div>
+      <p className="text-sm text-slate-500">Ürün kartı: kategori (EXIMERA yönetimi), HS/GTİP, MOQ, termin, fiyat aralığı ve teknik özellikler. Her içerik değişikliği yeni sürüm oluşturur; yayınlama EXIMERA iç birimi onayıyla.</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      {showForm && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Ürün Adı *</span><input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Ürün Kodu</span><input value={form.code} onChange={e => setForm({ ...form, code: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kategori (EXIMERA yönetimi)</span>
+              <select value={form.categoryId} onChange={e => setForm({ ...form, categoryId: e.target.value })} className={inpCls}>
+                <option value="">— seçilmedi —</option>
+                {cats.filter(c => c.active).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">HS/GTİP Kodu</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} placeholder="6109.10" className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Birim</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Termin (gün)</span><input type="number" min={1} max={730} value={form.leadTimeDays} onChange={e => setForm({ ...form, leadTimeDays: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">MOQ (minimum sipariş)</span><input type="number" min={0} value={form.moqQuantity} onChange={e => setForm({ ...form, moqQuantity: e.target.value })} className={inpCls} /></label>
+            <label className="block sm:col-span-2"><span className="block text-xs font-bold text-slate-600 mb-1">MOQ Notu</span><input value={form.moqNote} onChange={e => setForm({ ...form, moqNote: e.target.value })} placeholder="örn. karışık model sepete uygun" className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Fiyat Alt</span><input type="number" min={0} value={form.priceMin} onChange={e => setForm({ ...form, priceMin: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Fiyat Üst</span><input type="number" min={0} value={form.priceMax} onChange={e => setForm({ ...form, priceMax: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Para Birimi</span>
+              <select value={form.priceCurrency} onChange={e => setForm({ ...form, priceCurrency: e.target.value })} className={inpCls}>
+                {['USD', 'EUR', 'TRY', 'GBP'].map(c => <option key={c} value={c}>{c}</option>)}
+              </select></label>
+          </div>
+          <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Açıklama</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={3} className={inpCls} /></label>
+          <div>
+            <span className="block text-xs font-bold text-slate-600 mb-1">Teknik Özellikler (en fazla 30)</span>
+            <div className="space-y-2">
+              {specs.map((sp, i) => (
+                <div key={i} className="flex gap-2">
+                  <input value={sp.label} onChange={e => setSpecs(specs.map((x, j) => j === i ? { ...x, label: e.target.value } : x))} placeholder="özellik (örn. Kumaş)" className={inpCls} />
+                  <input value={sp.value} onChange={e => setSpecs(specs.map((x, j) => j === i ? { ...x, value: e.target.value } : x))} placeholder="değer (örn. %100 pamuk)" className={inpCls} />
+                  <button onClick={() => setSpecs(specs.filter((_, j) => j !== i))} className="px-2 rounded-lg border border-slate-300 text-slate-500 hover:bg-slate-50"><X size={14} /></button>
+                </div>
+              ))}
+              {specs.length < 30 && <button onClick={() => setSpecs([...specs, { label: '', value: '' }])} className="text-xs font-bold text-blue-600 hover:underline">+ özellik ekle</button>}
+            </div>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => { setShowForm(false); setEditId(null); }} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+            <button onClick={save} disabled={busy || !form.name.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : editId ? 'Güncelle (yeni sürüm)' : 'Kaydet'}</button>
+          </div>
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr><th className="px-4 py-3">Ürün</th><th className="px-4 py-3">Kategori / HS</th><th className="px-4 py-3">MOQ / Termin</th><th className="px-4 py-3">Fiyat</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3 text-right">İşlem</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {items === null && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Yükleniyor…</td></tr>}
+            {items !== null && items.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Ürün kaydı yok. İlk ürün kartını ekleyin.</td></tr>}
+            {(items || []).map(p => (
+              <tr key={p.id} className="hover:bg-slate-50">
+                <td className="px-4 py-3"><div className="font-bold text-slate-900 flex items-center gap-2"><PackageIcon size={14} className="text-slate-400" /> {p.name}</div>
+                  <div className="text-xs text-slate-500">{p.code || '—'} · v{p.version_no}{p.updated_at ? ` · güncelleme ${fmtDay(p.updated_at)}` : ''}</div></td>
+                <td className="px-4 py-3 text-xs text-slate-600">{p.category_name || '—'}<br />HS: {p.hs_code || '—'}</td>
+                <td className="px-4 py-3 text-xs text-slate-600">{p.moq_quantity !== null ? `${p.moq_quantity} ${p.unit || ''}` : '—'}{p.moq_note ? ` (${p.moq_note})` : ''}<br />termin: {p.lead_time_days !== null ? `${p.lead_time_days} gün` : '—'}</td>
+                <td className="px-4 py-3 text-xs font-semibold text-slate-700">{money(p)}</td>
+                <td className="px-4 py-3">{statusBadge(p.status)}{p.status_note && <div className="text-[11px] text-slate-500 mt-1">{p.status_note}</div>}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                    <button onClick={() => openVersions(p)} className="px-2 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50"><span className="inline-flex items-center gap-1"><History size={12} /> Sürümler</span></button>
+                    {canEdit && <button onClick={() => openEdit(p)} className="px-2 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-blue-50"><span className="inline-flex items-center gap-1"><Pencil size={12} /> Düzenle</span></button>}
+                    {canEdit && (p.status === 'taslak' || p.status === 'reddedildi' || p.status === 'arsiv') && <button disabled={busy} onClick={() => setStatus(p, 'onay_bekliyor')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 disabled:opacity-50"><span className="inline-flex items-center gap-1"><Send size={12} /> Yayın Talebi</span></button>}
+                    {canEdit && p.status === 'onay_bekliyor' && <button disabled={busy} onClick={() => setStatus(p, 'taslak')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-50">Taslağa Çek</button>}
+                    {canEdit && p.status !== 'arsiv' && p.status !== 'yayinda' && <button disabled={busy} onClick={() => setStatus(p, 'arsiv')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-100 disabled:opacity-50">Arşivle</button>}
+                    {canEdit && p.status !== 'yayinda' && <button onClick={() => removeProd(p)} className="px-2 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50"><Trash2 size={12} /></button>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {versions && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setVersions(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[80vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Sürüm Geçmişi — {versions.name}</h3>
+              <button onClick={() => setVersions(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            {versions.rows.map(v => (
+              <div key={v.id} className="rounded-xl border border-slate-200 p-3">
+                <div className="text-xs font-bold text-slate-700">v{v.version_no} · {fmtDay(v.created_at)} · {v.changed_by || '—'}</div>
+                <div className="mt-1 text-xs text-slate-600 grid grid-cols-2 gap-x-4">
+                  <span>Ad: {String(v.payload.name || '—')}</span>
+                  <span>HS: {String(v.payload.hsCode || '—')}</span>
+                  <span>MOQ: {String(v.payload.moqQuantity ?? '—')} {String(v.payload.unit || '')}</span>
+                  <span>Termin: {v.payload.leadTimeDays ? `${String(v.payload.leadTimeDays)} gün` : '—'}</span>
+                  <span>Fiyat: {String(v.payload.priceMin ?? '—')}–{String(v.payload.priceMax ?? '—')} {String(v.payload.priceCurrency || '')}</span>
+                  <span>Kategori: {cats.find(c => c.id === v.payload.categoryId)?.name || '—'}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Kapasite Planı (P1.3 — plan/gerçekleşen + kullanım) ── */
+interface CapacityPlanRow { id: string; factory_id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; note: string | null; created_by: string | null; created_at: string; utilization: number | null }
+
+export function ProducerCapacitySection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const canEdit = !!perms.capacity?.e;
+  const [plans, setPlans] = useState<CapacityPlanRow[] | null>(null);
+  const [factories, setFactories] = useState<{ id: string; name: string }[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ factoryId: '', period: '', plannedMonthly: '', actualMonthly: '', note: '' });
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+
+  const load = useCallback(async () => {
+    try {
+      const [p, f] = await Promise.all([
+        apiRequest(`${apiBase}/capacity-plans${qs}`),
+        apiRequest(`${apiBase}/factories${qs}`),
+      ]);
+      setPlans(p.plans); setFactories(f.factories || []);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kapasite verileri alınamadı.'); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+
+  const save = async () => {
+    if (!form.factoryId || !form.period) { setError('Fabrika ve dönem zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/capacity-plans${qs}`, { method: 'POST', body: JSON.stringify({ ...form }) });
+      flash(r.created ? 'Kapasite planı kaydedildi.' : 'Kapasite planı güncellendi.');
+      setForm({ factoryId: form.factoryId, period: '', plannedMonthly: '', actualMonthly: '', note: '' });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const utilBadge = (u: number | null) => {
+    if (u === null) return <span className="text-xs text-slate-400">—</span>;
+    const tone = u > 100 ? 'bg-red-50 text-red-700 border-red-200' : u >= 80 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    return <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${tone}`}>%{u}</span>;
+  };
+  const inpCls = 'w-full px-3 py-2 rounded-lg border border-slate-300 text-sm';
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><GaugeIcon size={18} className="text-blue-600" /> Kapasite Planı</h2>
+      <p className="text-sm text-slate-500">Fabrika bazında aylık planlanan / gerçekleşen üretim kapasitesi. Kullanım %100'ü aşarsa kırmızı uyarı — P1.5 üretim planı (WIP) bu veriyle beslenecek.</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      {canEdit && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-5 gap-3">
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Fabrika *</span>
+              <select value={form.factoryId} onChange={e => setForm({ ...form, factoryId: e.target.value })} className={inpCls}>
+                <option value="">— seç —</option>
+                {factories.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+              </select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Dönem * (ay)</span><input type="month" value={form.period} onChange={e => setForm({ ...form, period: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Planlanan (aylık)</span><input type="number" min={0} value={form.plannedMonthly} onChange={e => setForm({ ...form, plannedMonthly: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Gerçekleşen</span><input type="number" min={0} value={form.actualMonthly} onChange={e => setForm({ ...form, actualMonthly: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Not</span><input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} className={inpCls} /></label>
+          </div>
+          <div className="flex justify-end"><button onClick={save} disabled={busy || !form.factoryId || !form.period} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'Kaydet'}</button></div>
+          <p className="text-xs text-slate-400">Aynı fabrika + dönem tekrar kaydedilirse mevcut plan güncellenir (geçmiş üzerine yazılmaz, tek kayıt).</p>
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr><th className="px-4 py-3">Dönem</th><th className="px-4 py-3">Fabrika</th><th className="px-4 py-3">Planlanan</th><th className="px-4 py-3">Gerçekleşen</th><th className="px-4 py-3">Kullanım</th><th className="px-4 py-3">Not</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {plans === null && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Yükleniyor…</td></tr>}
+            {plans !== null && plans.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Kapasite planı kaydı yok.</td></tr>}
+            {(plans || []).map(p => (
+              <tr key={p.id} className="hover:bg-slate-50">
+                <td className="px-4 py-3 font-bold text-slate-900">{p.period}</td>
+                <td className="px-4 py-3 text-slate-600">{p.factory_name || '—'}</td>
+                <td className="px-4 py-3 text-slate-600">{p.planned_monthly ?? '—'}</td>
+                <td className="px-4 py-3 text-slate-600">{p.actual_monthly ?? '—'}</td>
+                <td className="px-4 py-3">{utilBadge(p.utilization)}</td>
+                <td className="px-4 py-3 text-xs text-slate-500">{p.note || '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -968,6 +968,14 @@ export function ProducerRfqSection({ apiBase, perms, flash, internal }: { apiBas
     } catch (e) { setError(e instanceof Error ? e.message : 'Karar uygulanamadı.'); }
     finally { setBusy(false); }
   };
+  const convertQuote = async (quoteId: string) => {
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/orders${qs}`, { method: 'POST', body: JSON.stringify({ quoteId }) });
+      flash(r.existing ? `Bu teklif için sipariş zaten var (${r.poNo}).` : `Sipariş oluşturuldu (${r.poNo}) — Siparişler (EXM-PO) bölümünde.`);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Siparişe dönüştürülemedi.'); }
+    finally { setBusy(false); }
+  };
   const cancelRfq = async (rfq: RfqListRow) => {
     if (!window.confirm(`"${rfq.title}" iptal edilsin mi? (üreticiler teklif veremez)`)) return;
     try { await apiRequest(`${apiBase}/rfqs/${rfq.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status: 'iptal' }) }); flash('RFQ iptal edildi.'); await load(); }
@@ -1164,12 +1172,385 @@ export function ProducerRfqSection({ apiBase, perms, flash, internal }: { apiBas
                           <button disabled={busy} onClick={() => decide(q.id, 'revize')} className="px-2 py-1 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-50">Revizyon İste</button>
                           <button disabled={busy} onClick={() => decide(q.id, 'red')} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Reddet</button>
                         </>}
+                        {q.status === 'kabul' && <button disabled={busy} onClick={() => convertQuote(q.id)} className="px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Siparişe Dönüştür</button>}
                       </div>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Siparişler (EXM-PO) + Numuneler (P1.5) — 12 aşamalı WIP + teknik onay kapısı ── */
+const WIP_STAGES: { no: number; name: string; group: string }[] = [
+  { no: 1, name: 'Sipariş Kabulü & Teknik Dosya', group: 'Yönetim' },
+  { no: 2, name: 'Teknik Onay (EXIMERA)', group: 'Yönetim' },
+  { no: 3, name: 'Hammadde / Malzeme Temini', group: 'Tedarik' },
+  { no: 4, name: 'Malzeme Giriş Kalite Kontrolü', group: 'Tedarik' },
+  { no: 5, name: 'Ön Üretim Numunesi (PP Örneği)', group: 'Tedarik' },
+  { no: 6, name: 'Üretim Planlama & Hat Atama', group: 'Üretim' },
+  { no: 7, name: 'Seri Üretim', group: 'Üretim' },
+  { no: 8, name: 'Ara (Inline) Kalite Kontrolleri', group: 'Üretim' },
+  { no: 9, name: 'Final Kalite Kontrolü', group: 'Üretim' },
+  { no: 10, name: 'Paketleme & Etiketleme', group: 'Çıkış' },
+  { no: 11, name: 'Sevkiyat Hazırlığı', group: 'Çıkış' },
+  { no: 12, name: 'Sevk / Teslim', group: 'Çıkış' },
+];
+interface OrderRow {
+  id: string; po_no: string; quote_id: string | null; rfq_id: string | null; company_id: string;
+  title: string; description: string | null; quantity: number | null; quantity_unit: string | null;
+  unit_price: number | null; currency: string | null; total_amount: number | null;
+  incoterm: string | null; delivery_country: string | null; delivery_city: string | null;
+  order_date: string; planned_delivery_date: string | null; revised_delivery_date: string | null;
+  status: string; delay_note: string | null; delay_reported_by: string | null; delay_reported_at: string | null;
+  accepted_by: string | null; accepted_at: string | null; producer_note: string | null;
+  decided_by: string | null; decided_at: string | null; decision_note: string | null;
+  internal_note?: string | null; company_name?: string | null;
+  stages_done?: number; next_stage?: number | null; tech_status?: string | null; isDelayed?: boolean;
+  created_at: string; updated_at: string | null;
+}
+interface StageRow { stage_no: number; name: string; status: string; planned_date: string | null; started_at: string | null; completed_at: string | null; note: string | null; updated_by: string | null }
+interface SampleRow {
+  id: string; sample_no: string; rfq_id: string | null; po_id: string | null; title: string;
+  quantity: number | null; unit: string | null; note: string | null; status: string;
+  courier: string | null; tracking_no: string | null; sent_date: string | null; received_date: string | null;
+  decision_by: string | null; decision_at: string | null; decision_note: string | null; producer_note: string | null;
+  company_name?: string | null; created_at: string;
+}
+const PO_STATUS_LABEL: Record<string, string> = { gonderildi: 'Onay Bekliyor', kabul: 'Kabul Edildi', reddedildi: 'Reddedildi', uretimde: 'Üretimde', hazir: 'Sevkiyata Hazır', sevk: 'Sevk Edildi', tamamlandi: 'Tamamlandı', iptal: 'İptal' };
+const PO_STATUS_TONE: Record<string, string> = {
+  gonderildi: 'bg-amber-50 text-amber-700 border-amber-200', kabul: 'bg-blue-50 text-blue-700 border-blue-200',
+  reddedildi: 'bg-red-50 text-red-700 border-red-200', uretimde: 'bg-violet-50 text-violet-700 border-violet-200',
+  hazir: 'bg-sky-50 text-sky-700 border-sky-200', sevk: 'bg-teal-50 text-teal-700 border-teal-200',
+  tamamlandi: 'bg-emerald-50 text-emerald-700 border-emerald-200', iptal: 'bg-slate-100 text-slate-500 border-slate-200',
+};
+const SAMPLE_STATUS_LABEL: Record<string, string> = { talep: 'Talep', gonderildi: 'Sevk Edildi', alindi: 'Alındı', onaylandi: 'ONAYLANDI ✓', reddedildi: 'Reddedildi' };
+const SAMPLE_STATUS_TONE: Record<string, string> = {
+  talep: 'bg-amber-50 text-amber-700 border-amber-200', gonderildi: 'bg-blue-50 text-blue-700 border-blue-200',
+  alindi: 'bg-slate-100 text-slate-600 border-slate-200', onaylandi: 'bg-emerald-50 text-emerald-700 border-emerald-200', reddedildi: 'bg-red-50 text-red-700 border-red-200',
+};
+const emptySampleForm = { companyId: '', rfqId: '', poId: '', title: '', quantity: '', unit: 'adet', note: '' };
+const emptyPoForm = { companyId: '', title: '', quantity: '', quantityUnit: 'adet', unitPrice: '', currency: 'USD', leadTimeDays: '', plannedDeliveryDate: '', incoterm: '', deliveryCountry: '', deliveryCity: '', description: '' };
+
+export function ProducerOrdersSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const canEdit = internal || !!perms.orders?.e;
+  const [orders, setOrders] = useState<OrderRow[] | null>(null);
+  const [samples, setSamples] = useState<SampleRow[] | null>(null);
+  const [companies, setCompanies] = useState<CompanyPick[]>([]);
+  const [detail, setDetail] = useState<{ order: OrderRow; stages: StageRow[] } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [showPoForm, setShowPoForm] = useState(false);
+  const [poForm, setPoForm] = useState({ ...emptyPoForm });
+  const [showSampleForm, setShowSampleForm] = useState(false);
+  const [sampleForm, setSampleForm] = useState({ ...emptySampleForm });
+  const [shipFor, setShipFor] = useState<SampleRow | null>(null);
+  const [shipForm, setShipForm] = useState({ courier: '', trackingNo: '', sentDate: '' });
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+
+  const load = useCallback(async () => {
+    try {
+      const [o, sm] = await Promise.all([apiRequest(`${apiBase}/orders${qs}`), apiRequest(`${apiBase}/samples${qs}`)]);
+      setOrders(o.orders); setSamples(sm.samples);
+      if (internal) { const c = await apiRequest(`${apiBase}/companies${qs}`); setCompanies(c.companies || []); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Siparişler alınamadı.'); }
+  }, [apiBase, qs, internal]);
+  useEffect(() => { load(); }, [load]);
+
+  const openDetail = async (o: OrderRow) => {
+    try { const r = await apiRequest(`${apiBase}/orders/${o.id}${qs}`); setDetail({ order: r.order, stages: r.stages }); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
+  };
+  const decideOrder = async (o: OrderRow, decision: 'kabul' | 'reddedildi') => {
+    if (decision === 'reddedildi' && !window.confirm('Siparişi reddetmek istediğinizden emin misiniz?')) return;
+    setBusy(true); setError('');
+    try {
+      const note = decision === 'reddedildi' ? window.prompt('Red gerekçesi (EXIMERA iç birimine iletilir):') || '' : '';
+      await apiRequest(`${apiBase}/orders/${o.id}/accept${qs}`, { method: 'POST', body: JSON.stringify({ decision, note: note || undefined }) });
+      flash(decision === 'kabul' ? 'Sipariş kabul edildi — üretim takibi açıldı.' : 'Sipariş reddedildi.');
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Karar uygulanamadı.'); }
+    finally { setBusy(false); }
+  };
+  const updateStage = async (poId: string, stageNo: number, status: 'devam_ediyor' | 'tamamlandi') => {
+    setBusy(true); setError('');
+    try {
+      const note = status === 'tamamlandi' ? window.prompt(`Aşama ${stageNo} tamamlanma notu (isteğe bağlı):`) || '' : '';
+      await apiRequest(`${apiBase}/orders/${poId}/stages/${stageNo}${qs}`, { method: 'POST', body: JSON.stringify({ status, note: note || undefined }) });
+      flash(status === 'tamamlandi' ? `Aşama ${stageNo} tamamlandı.` : `Aşama ${stageNo} başlatıldı.`);
+      const r = await apiRequest(`${apiBase}/orders/${poId}${qs}`); setDetail({ order: r.order, stages: r.stages });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Aşama güncellenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const techApprove = async (poId: string) => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${poId}/technical-approval${qs}`, { method: 'POST', body: JSON.stringify({}) });
+      flash('Teknik onay verildi — seri üretim aşamaları açıldı.');
+      const r = await apiRequest(`${apiBase}/orders/${poId}${qs}`); setDetail({ order: r.order, stages: r.stages });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Teknik onay verilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const reportDelay = async (o: OrderRow) => {
+    const reason = window.prompt('Gecikme nedeni (EXIMERA iç birimine iletilir):');
+    if (!reason?.trim()) return;
+    const proposed = window.prompt('Önerilen yeni teslim tarihi (YYYY-AA-GG, isteğe bağlı):') || '';
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${o.id}/delay${qs}`, { method: 'POST', body: JSON.stringify({ reason: reason.trim(), proposedDate: proposed.trim() || undefined }) });
+      flash('Gecikme bildirildi.');
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Gecikme bildirilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const reviseDelivery = async (o: OrderRow) => {
+    const d = window.prompt('Yeni teslim tarihi (YYYY-AA-GG):');
+    if (!d?.trim()) return;
+    setBusy(true); setError('');
+    try { await apiRequest(`${apiBase}/orders/${o.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ revisedDeliveryDate: d.trim() }) }); flash('Teslim tarihi revize edildi.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Revize edilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const createPo = async () => {
+    if (!poForm.companyId || !poForm.title.trim()) { setError('Firma ve başlık zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/orders${qs}`, { method: 'POST', body: JSON.stringify(poForm) });
+      flash(`Sipariş oluşturuldu (${r.poNo}).`);
+      setShowPoForm(false); setPoForm({ ...emptyPoForm }); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Sipariş kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const createSample = async () => {
+    if (!sampleForm.companyId || !sampleForm.title.trim()) { setError('Firma ve numune başlığı zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/samples${qs}`, { method: 'POST', body: JSON.stringify(sampleForm) });
+      flash(`Numune talebi açıldı (${r.sampleNo}).`);
+      setShowSampleForm(false); setSampleForm({ ...emptySampleForm }); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Numune kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const shipSample = async () => {
+    if (!shipFor || !shipForm.courier.trim()) { setError('Kargo firması zorunlu.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/samples/${shipFor.id}/ship${qs}`, { method: 'POST', body: JSON.stringify(shipForm) });
+      flash('Numune sevk bilgileri kaydedildi.');
+      setShipFor(null); setShipForm({ courier: '', trackingNo: '', sentDate: '' }); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Sevk kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const decideSample = async (s0: SampleRow, status: 'alindi' | 'onaylandi' | 'reddedildi') => {
+    setBusy(true); setError('');
+    try {
+      const note = status === 'onaylandi' || status === 'reddedildi' ? window.prompt(status === 'reddedildi' ? 'Red gerekçesi:' : 'Onay notu (isteğe bağlı):') || '' : '';
+      await apiRequest(`${apiBase}/samples/${s0.id}${qs}`, { method: 'PATCH', body: JSON.stringify({ status, decisionNote: note || undefined }) });
+      flash(`Numune ${SAMPLE_STATUS_LABEL[status]?.toLowerCase()}.`);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Karar uygulanamadı.'); }
+    finally { setBusy(false); }
+  };
+
+  const stageDot = (st: StageRow) => st.status === 'tamamlandi' ? 'bg-emerald-500' : st.status === 'devam_ediyor' ? 'bg-blue-500 animate-pulse' : 'bg-slate-300';
+  const inpCls = 'w-full px-3 py-2 rounded-lg border border-slate-300 text-sm';
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><ClipboardList size={18} className="text-blue-600" /> Siparişler (EXM-PO) & Numuneler</h2>
+        {internal && <div className="flex gap-2">
+          {!showPoForm && <button onClick={() => setShowPoForm(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"><Plus size={14} /> Sipariş</button>}
+          {!showSampleForm && <button onClick={() => setShowSampleForm(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-600 text-blue-600 hover:bg-blue-50 text-sm font-bold"><Plus size={14} /> Numune Talebi</button>}
+        </div>}
+      </div>
+      <p className="text-sm text-slate-500">{internal
+        ? 'EXM-PO siparişleri ve numune talepleri. Seri üretim (aşama 7) ancak EXIMERA teknik onayı (aşama 2) ile başlar; gecikmeler raporlanır.'
+        : 'EXIMERA siparişleri ve numune talepleri. Aşamaları sıralı ilerletin; teknik onay aşamasını EXIMERA tamamlar. Teslim tarihi riskinde gecikme bildirin.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+
+      {internal && showPoForm && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="text-sm font-bold text-slate-800">Manuel Sipariş (EXM-PO) — kabul edilmiş tekliften doğanlar RFQ ekranından dönüştürülür</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Firma *</span>
+              <select value={poForm.companyId} onChange={e => setPoForm({ ...poForm, companyId: e.target.value })} className={inpCls}><option value="">— seç —</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="block sm:col-span-2"><span className="block text-xs font-bold text-slate-600 mb-1">Sipariş Başlığı *</span><input value={poForm.title} onChange={e => setPoForm({ ...poForm, title: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Miktar</span><input type="number" min={0} value={poForm.quantity} onChange={e => setPoForm({ ...poForm, quantity: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Birim</span><input value={poForm.quantityUnit} onChange={e => setPoForm({ ...poForm, quantityUnit: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Birim Fiyat</span><input type="number" min={0} value={poForm.unitPrice} onChange={e => setPoForm({ ...poForm, unitPrice: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Para Birimi</span>
+              <select value={poForm.currency} onChange={e => setPoForm({ ...poForm, currency: e.target.value })} className={inpCls}>{['USD', 'EUR', 'TRY'].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Termin (gün, tarih verilmezse)</span><input type="number" min={1} max={730} value={poForm.leadTimeDays} onChange={e => setPoForm({ ...poForm, leadTimeDays: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Planlanan Teslim</span><input type="date" value={poForm.plannedDeliveryDate} onChange={e => setPoForm({ ...poForm, plannedDeliveryDate: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Şekli</span>
+              <select value={poForm.incoterm} onChange={e => setPoForm({ ...poForm, incoterm: e.target.value })} className={inpCls}><option value="">—</option>{['EXW', 'FCA', 'FOB', 'CFR', 'CIF', 'DAP', 'DPU', 'DDP'].map(c => <option key={c} value={c}>{c}</option>)}</select></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Ülke</span><input value={poForm.deliveryCountry} onChange={e => setPoForm({ ...poForm, deliveryCountry: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Teslim Şehir</span><input value={poForm.deliveryCity} onChange={e => setPoForm({ ...poForm, deliveryCity: e.target.value })} className={inpCls} /></label>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setShowPoForm(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+            <button onClick={createPo} disabled={busy || !poForm.companyId || !poForm.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'Sipariş Oluştur'}</button>
+          </div>
+        </div>
+      )}
+
+      {internal && showSampleForm && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <div className="text-sm font-bold text-slate-800">Numune Talebi</div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Firma *</span>
+              <select value={sampleForm.companyId} onChange={e => setSampleForm({ ...sampleForm, companyId: e.target.value })} className={inpCls}><option value="">— seç —</option>{companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <label className="block sm:col-span-2"><span className="block text-xs font-bold text-slate-600 mb-1">Numune Başlığı *</span><input value={sampleForm.title} onChange={e => setSampleForm({ ...sampleForm, title: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Miktar</span><input type="number" min={0} value={sampleForm.quantity} onChange={e => setSampleForm({ ...sampleForm, quantity: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Birim</span><input value={sampleForm.unit} onChange={e => setSampleForm({ ...sampleForm, unit: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Not</span><input value={sampleForm.note} onChange={e => setSampleForm({ ...sampleForm, note: e.target.value })} className={inpCls} /></label>
+          </div>
+          <div className="flex gap-2 justify-end">
+            <button onClick={() => setShowSampleForm(false)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">İptal</button>
+            <button onClick={createSample} disabled={busy || !sampleForm.companyId || !sampleForm.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Talep Aç</button>
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-3">
+        {orders === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {orders !== null && orders.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400 text-sm">{internal ? 'Sipariş kaydı yok. Kabul edilmiş teklifi RFQ ekranından siparişe dönüştürün.' : 'Sipariş kaydı yok.'}</div>}
+        {(orders || []).map(o => (
+          <div key={o.id} className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-bold text-slate-900 flex items-center gap-2"><ClipboardList size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{o.po_no}</span> {o.title}</div>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  {o.quantity !== null ? `${o.quantity} ${o.quantity_unit || ''} · ` : ''}{o.unit_price !== null ? `birim ${o.unit_price} ${o.currency || ''}` : ''}{o.total_amount !== null ? ` · toplam ${o.total_amount} ${o.currency || ''}` : ''}{o.incoterm ? ` · ${o.incoterm}` : ''}
+                </div>
+                <div className="text-xs text-slate-500">
+                  Sipariş: {fmtDay(o.order_date)} · Teslim: {fmtDay(o.revised_delivery_date || o.planned_delivery_date)}{internal ? ` · ${o.company_name || ''}` : ''}
+                </div>
+                {o.delay_note && <div className="text-xs text-amber-700 mt-1">⚠ Gecikme ({o.delay_reported_by}): {o.delay_note}</div>}
+                {o.decision_note && <div className="text-xs text-slate-600 mt-1">Karar notu: {o.decision_note}</div>}
+              </div>
+              <div className="flex flex-col items-end gap-1.5">
+                <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${PO_STATUS_TONE[o.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{PO_STATUS_LABEL[o.status] || o.status}</span>
+                {o.isDelayed && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200">GECİKTİ</span>}
+                {o.stages_done !== undefined && <span className="text-[11px] text-slate-400">aşama {o.stages_done}/12</span>}
+              </div>
+            </div>
+            <div className="flex items-center gap-1">
+              {WIP_STAGES.map(st => (
+                <div key={st.no} className="flex-1 flex flex-col items-center gap-1" title={`${st.no}. ${st.name}`}>
+                  <div className={`h-2 w-full rounded-full ${st.no < (o.next_stage ?? 13) || (o.stages_done ?? 0) >= st.no ? 'bg-emerald-500' : st.no === (o.next_stage ?? -1) && o.tech_status === 'devam_ediyor' ? 'bg-blue-500 animate-pulse' : o.stages_done !== undefined && o.stages_done >= st.no ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                  <span className="text-[9px] text-slate-400">{st.no}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              <button onClick={() => openDetail(o)} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">Üretim Takibi</button>
+              {canEdit && o.status === 'gonderildi' && <>
+                <button disabled={busy} onClick={() => decideOrder(o, 'kabul')} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50">Siparişi Kabul Et</button>
+                <button disabled={busy} onClick={() => decideOrder(o, 'reddedildi')} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Reddet</button>
+              </>}
+              {canEdit && !['gonderildi', 'reddedildi', 'iptal', 'tamamlandi'].includes(o.status) && <button disabled={busy} onClick={() => reportDelay(o)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-50"><span className="inline-flex items-center gap-1"><AlertTriangle size={12} /> Gecikme Bildir</span></button>}
+              {internal && !['gonderildi', 'reddedildi', 'iptal', 'tamamlandi'].includes(o.status) && <button disabled={busy} onClick={() => reviseDelivery(o)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-blue-50 disabled:opacity-50">Tarih Revize</button>}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-x-auto">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+          <span className="text-sm font-bold text-slate-700">Numuneler ({samples?.length ?? 0})</span>
+        </div>
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr><th className="px-4 py-2.5">Numune</th><th className="px-4 py-2.5">Durum</th><th className="px-4 py-2.5">Kargo</th><th className="px-4 py-2.5">Tarihler</th><th className="px-4 py-2.5">Karar</th><th className="px-4 py-2.5 text-right">İşlem</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {samples === null && <tr><td colSpan={6} className="px-4 py-5 text-center text-slate-400">Yükleniyor…</td></tr>}
+            {samples !== null && samples.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Numune kaydı yok.</td></tr>}
+            {(samples || []).map(s0 => (
+              <tr key={s0.id} className="hover:bg-slate-50">
+                <td className="px-4 py-3"><div className="font-bold text-slate-900 flex items-center gap-2"><Truck size={14} className="text-slate-400" /> {s0.title}</div>
+                  <div className="text-xs text-slate-500">{s0.sample_no}{s0.quantity !== null ? ` · ${s0.quantity} ${s0.unit || ''}` : ''}{internal && s0.company_name ? ` · ${s0.company_name}` : ''}</div></td>
+                <td className="px-4 py-3"><span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${SAMPLE_STATUS_TONE[s0.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{SAMPLE_STATUS_LABEL[s0.status] || s0.status}</span></td>
+                <td className="px-4 py-3 text-xs text-slate-600">{s0.courier || '—'}<br />{s0.tracking_no || ''}</td>
+                <td className="px-4 py-3 text-xs text-slate-600">{s0.sent_date ? `sevk ${fmtDay(s0.sent_date)}` : '—'}<br />{s0.received_date ? `teslim ${fmtDay(s0.received_date)}` : ''}</td>
+                <td className="px-4 py-3 text-xs text-slate-600">{s0.decision_note ? <span className="text-amber-700">{s0.decision_note}</span> : '—'}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center justify-end gap-1.5">
+                    {canEdit && s0.status === 'talep' && <button onClick={() => setShipFor(s0)} className="px-2 py-1.5 rounded-lg text-xs font-bold text-blue-600 hover:bg-blue-50">Sevk Bilgisi</button>}
+                    {internal && s0.status === 'gonderildi' && <button disabled={busy} onClick={() => decideSample(s0, 'alindi')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-50">Alındı</button>}
+                    {internal && s0.status === 'alindi' && <>
+                      <button disabled={busy} onClick={() => decideSample(s0, 'onaylandi')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 disabled:opacity-50">Onayla</button>
+                      <button disabled={busy} onClick={() => decideSample(s0, 'reddedildi')} className="px-2 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50">Reddet</button>
+                    </>}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {shipFor && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setShipFor(null)}>
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">Numune Sevk — {shipFor.sample_no}</h3>
+              <button onClick={() => setShipFor(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Kargo Firması *</span><input value={shipForm.courier} onChange={e => setShipForm({ ...shipForm, courier: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Takip No</span><input value={shipForm.trackingNo} onChange={e => setShipForm({ ...shipForm, trackingNo: e.target.value })} className={inpCls} /></label>
+            <label className="block"><span className="block text-xs font-bold text-slate-600 mb-1">Sevk Tarihi</span><input type="date" value={shipForm.sentDate} onChange={e => setShipForm({ ...shipForm, sentDate: e.target.value })} className={inpCls} /></label>
+            <div className="flex gap-2 justify-end">
+              <button onClick={() => setShipFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
+              <button onClick={shipSample} disabled={busy || !shipForm.courier.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Kaydet</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setDetail(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-3" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">{detail.order.po_no} — Üretim Takibi</h3>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <p className="text-xs text-slate-500">Aşamalar sıralı ilerler. Aşama 2 (Teknik Onay) yalnız EXIMERA tarafından tamamlanır — onaysız seri üretim başlamaz.</p>
+            {detail.stages.map(st => {
+              const nextIdx = detail.stages.findIndex(x => x.status !== 'tamamlandi');
+              const isNext = detail.stages[nextIdx]?.stage_no === st.stage_no;
+              return (
+                <div key={st.stage_no} className={`rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2 ${st.status === 'tamamlandi' ? 'border-emerald-200 bg-emerald-50/40' : st.status === 'devam_ediyor' ? 'border-blue-200 bg-blue-50/40' : 'border-slate-200'}`}>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                      <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold text-white ${stageDot(st)}`}>{st.stage_no}</span>
+                      {st.name}
+                      {st.stage_no === 2 && <span className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded-full px-2">EXIMERA kapısı</span>}
+                    </div>
+                    {st.note && <div className="text-xs text-slate-500 mt-0.5">{st.note}{st.updated_by ? ` · ${st.updated_by}` : ''}</div>}
+                    <div className="text-[11px] text-slate-400">{st.started_at ? `başlangıç ${fmtDay(st.started_at)}` : ''}{st.completed_at ? ` · bitiş ${fmtDay(st.completed_at)}` : ''}</div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {st.status === 'tamamlandi' && <span className="text-xs font-bold text-emerald-600">✓ Tamamlandı</span>}
+                    {st.status === 'devam_ediyor' && <span className="text-xs font-bold text-blue-600">Devam ediyor…</span>}
+                    {canEdit && isNext && st.status === 'beklemede' && st.stage_no !== 2 && <button disabled={busy} onClick={() => updateStage(detail.order.id, st.stage_no, 'devam_ediyor')} className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Başlat</button>}
+                    {canEdit && st.status === 'devam_ediyor' && <button disabled={busy} onClick={() => updateStage(detail.order.id, st.stage_no, 'tamamlandi')} className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50">Tamamla</button>}
+                    {internal && isNext && st.stage_no === 2 && st.status === 'beklemede' && <button disabled={busy} onClick={() => techApprove(detail.order.id)} className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Teknik Onayı Ver</button>}
+                    {!canEdit && isNext && st.stage_no === 2 && <span className="text-xs text-slate-500">EXIMERA onayı bekleniyor</span>}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

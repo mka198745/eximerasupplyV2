@@ -138,6 +138,8 @@ interface ProducerProductRow { id: string; code: string | null; name: string; ca
 interface ProducerCategoryRow { id: string; name: string; sort_order: number; active: boolean }
 interface ProducerCapacityRow { id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; utilization: number | null; }
 interface ProducerQuoteRow { id: string; quote_no: string; rfq_no: string | null; rfq_title: string | null; status: string; price: number | null; currency: string | null; lead_time_days: number | null; version_no: number; decision_note: string | null; created_at: string; }
+interface ProducerPoRow { id: string; po_no: string; title: string; status: string; total_amount: number | null; currency: string | null; planned_delivery_date: string | null; revised_delivery_date: string | null; isDelayed?: boolean; stages_done?: number; }
+interface ProducerSampleRow { id: string; sample_no: string; title: string; status: string; sent_date: string | null; decision_note: string | null; }
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
@@ -149,6 +151,8 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
   const [categories, setCategories] = useState<ProducerCategoryRow[]>([]);
   const [capacityPlans, setCapacityPlans] = useState<ProducerCapacityRow[]>([]);
   const [quotes, setQuotes] = useState<ProducerQuoteRow[]>([]);
+  const [poRows, setPoRows] = useState<ProducerPoRow[]>([]);
+  const [sampleRows, setSampleRows] = useState<ProducerSampleRow[]>([]);
   const [newCategory, setNewCategory] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -169,6 +173,8 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
         try { const c = await apiRequest(`${apiBase}/product-categories?${q}`); setCategories(c.categories || []); } catch { setCategories([]); }
         try { const cp = await apiRequest(`${apiBase}/capacity-plans?${q}`); setCapacityPlans(cp.plans || []); } catch { setCapacityPlans([]); }
         try { const qt = await apiRequest(`${apiBase}/quotes?${q}`); setQuotes(qt.quotes || []); } catch { setQuotes([]); }
+        try { const po = await apiRequest(`${apiBase}/orders?${q}`); setPoRows(po.orders || []); } catch { setPoRows([]); }
+        try { const sm = await apiRequest(`${apiBase}/samples?${q}`); setSampleRows(sm.samples || []); } catch { setSampleRows([]); }
       } catch (e) { setError(e instanceof Error ? e.message : 'Detay alınamadı.'); }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -347,6 +353,30 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${cp.utilization !== null && cp.utilization > 100 ? 'bg-red-50 text-red-700 border-red-200' : cp.utilization !== null && cp.utilization >= 80 ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'}`}>{cp.utilization !== null ? `%${cp.utilization}` : '—'}</span>
             </div>
           ))}
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
+          <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Siparişler (EXM-PO) ({poRows.length})</div>
+          {poRows.length === 0 && <div className="text-sm text-slate-400">Sipariş kaydı yok.</div>}
+          {poRows.map(p0 => (
+            <div key={p0.id} className="flex flex-wrap items-center gap-3 text-sm">
+              <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">{p0.po_no}</span>
+              <span className="text-slate-600 dark:text-slate-300">{p0.title}</span>
+              <span className="text-xs text-slate-500">{p0.total_amount !== null ? `${p0.total_amount} ${p0.currency || ''}` : '—'} · aşama {p0.stages_done ?? 0}/12</span>
+              <span className="text-xs text-slate-500">teslim: {p0.revised_delivery_date || p0.planned_delivery_date || '—'}</span>
+              {p0.isDelayed && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">GECİKTİ</span>}
+            </div>
+          ))}
+          {sampleRows.length > 0 && <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Numuneler ({sampleRows.length})</div>
+            {sampleRows.map(s0 => (
+              <div key={s0.id} className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300">
+                <span className="font-mono font-bold">{s0.sample_no}</span><span>{s0.title}</span>
+                <span className="px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700">{s0.status}</span>
+                {s0.decision_note && <span className="text-amber-600">{s0.decision_note}</span>}
+              </div>
+            ))}
+          </div>}
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">

@@ -294,6 +294,61 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_quote_versions_quote ON quote_versions(quote_id);
         INSERT OR IGNORE INTO schema_migrations VALUES(5,datetime('now'));
       `);
+      // v6 — Manufacturer Portal FAZ 5 (P1.5): EXM-PO + 12 aşamalı WIP + numune +
+      // integration_events (idempotency — çift kayıt riskine karşı, Master kuralı).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS purchase_orders(
+          id TEXT PRIMARY KEY, po_no TEXT UNIQUE,
+          quote_id TEXT REFERENCES quotes(id), rfq_id TEXT,
+          company_id TEXT NOT NULL,
+          title TEXT NOT NULL, description TEXT,
+          quantity REAL, quantity_unit TEXT, unit_price REAL, currency TEXT, total_amount REAL,
+          incoterm TEXT, delivery_country TEXT, delivery_city TEXT,
+          order_date TEXT NOT NULL, planned_delivery_date TEXT, revised_delivery_date TEXT,
+          status TEXT NOT NULL DEFAULT 'gonderildi',
+          delay_note TEXT, delay_reported_by TEXT, delay_reported_at TEXT,
+          accepted_by TEXT, accepted_at TEXT, producer_note TEXT,
+          decided_by TEXT, decided_at TEXT, decision_note TEXT,
+          internal_note TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_pos_company ON purchase_orders(company_id);
+        CREATE TABLE IF NOT EXISTS po_items(
+          id TEXT PRIMARY KEY, po_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          product_id TEXT, name TEXT NOT NULL, quantity REAL, unit TEXT, unit_price REAL, specs TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_po_items_po ON po_items(po_id);
+        CREATE TABLE IF NOT EXISTS po_stages(
+          id TEXT PRIMARY KEY, po_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          stage_no INTEGER NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'beklemede',
+          planned_date TEXT, started_at TEXT, completed_at TEXT, note TEXT, updated_by TEXT,
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          UNIQUE(po_id, stage_no)
+        );
+        CREATE INDEX IF NOT EXISTS idx_po_stages_po ON po_stages(po_id);
+        CREATE TABLE IF NOT EXISTS samples(
+          id TEXT PRIMARY KEY, sample_no TEXT UNIQUE,
+          rfq_id TEXT, po_id TEXT, company_id TEXT NOT NULL,
+          title TEXT NOT NULL, product_id TEXT, quantity REAL, unit TEXT, note TEXT,
+          status TEXT NOT NULL DEFAULT 'talep',
+          courier TEXT, tracking_no TEXT, sent_date TEXT, received_date TEXT,
+          decision_by TEXT, decision_at TEXT, decision_note TEXT, producer_note TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_samples_company ON samples(company_id);
+        CREATE TABLE IF NOT EXISTS integration_events(
+          id TEXT PRIMARY KEY, event_type TEXT NOT NULL, idempotency_key TEXT UNIQUE,
+          entity_id TEXT, entity_table TEXT, payload TEXT,
+          status TEXT NOT NULL DEFAULT 'pending', processed_at TEXT, error TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_integration_events_entity ON integration_events(entity_table, entity_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(6,datetime('now'));
+      `);
+      // po_stages.created_at — v6 ilk şemasında eksik kalmıştı (mevcut DB için ALTER)
+      const poStageCols = this.db.prepare('PRAGMA table_info(po_stages)').all() as { name: string }[];
+      if (!poStageCols.some(c => c.name === 'created_at')) this.db.exec("ALTER TABLE po_stages ADD COLUMN created_at TEXT;");
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

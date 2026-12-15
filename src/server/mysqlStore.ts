@@ -435,6 +435,121 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS purchase_orders (
+        id VARCHAR(64) PRIMARY KEY,
+        po_no VARCHAR(40) UNIQUE NULL,
+        quote_id VARCHAR(64) NULL,
+        rfq_id VARCHAR(64) NULL,
+        company_id VARCHAR(64) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        description TEXT NULL,
+        quantity DOUBLE NULL,
+        quantity_unit VARCHAR(20) NULL,
+        unit_price DOUBLE NULL,
+        currency VARCHAR(10) NULL,
+        total_amount DOUBLE NULL,
+        incoterm VARCHAR(5) NULL,
+        delivery_country VARCHAR(80) NULL,
+        delivery_city VARCHAR(80) NULL,
+        order_date VARCHAR(10) NOT NULL,
+        planned_delivery_date VARCHAR(10) NULL,
+        revised_delivery_date VARCHAR(10) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'gonderildi',
+        delay_note VARCHAR(500) NULL,
+        delay_reported_by VARCHAR(100) NULL,
+        delay_reported_at VARCHAR(30) NULL,
+        accepted_by VARCHAR(100) NULL,
+        accepted_at VARCHAR(30) NULL,
+        producer_note VARCHAR(500) NULL,
+        decided_by VARCHAR(100) NULL,
+        decided_at VARCHAR(30) NULL,
+        decision_note VARCHAR(500) NULL,
+        internal_note VARCHAR(1000) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_pos_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS po_items (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        product_id VARCHAR(64) NULL,
+        name VARCHAR(200) NOT NULL,
+        quantity DOUBLE NULL,
+        unit VARCHAR(20) NULL,
+        unit_price DOUBLE NULL,
+        specs MEDIUMTEXT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_po_items_po (po_id),
+        CONSTRAINT fk_po_items_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS po_stages (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        stage_no INT NOT NULL,
+        name VARCHAR(150) NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'beklemede',
+        planned_date VARCHAR(10) NULL,
+        started_at VARCHAR(30) NULL,
+        completed_at VARCHAR(30) NULL,
+        note VARCHAR(500) NULL,
+        updated_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uk_po_stage (po_id, stage_no),
+        INDEX idx_po_stages_po (po_id),
+        CONSTRAINT fk_po_stages_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.ensureColumn('po_stages', 'created_at', 'created_at VARCHAR(30) NOT NULL');
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS samples (
+        id VARCHAR(64) PRIMARY KEY,
+        sample_no VARCHAR(40) UNIQUE NULL,
+        rfq_id VARCHAR(64) NULL,
+        po_id VARCHAR(64) NULL,
+        company_id VARCHAR(64) NOT NULL,
+        title VARCHAR(200) NOT NULL,
+        product_id VARCHAR(64) NULL,
+        quantity DOUBLE NULL,
+        unit VARCHAR(20) NULL,
+        note VARCHAR(500) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'talep',
+        courier VARCHAR(100) NULL,
+        tracking_no VARCHAR(100) NULL,
+        sent_date VARCHAR(10) NULL,
+        received_date VARCHAR(10) NULL,
+        decision_by VARCHAR(100) NULL,
+        decision_at VARCHAR(30) NULL,
+        decision_note VARCHAR(500) NULL,
+        producer_note VARCHAR(500) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_samples_company (company_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS integration_events (
+        id VARCHAR(64) PRIMARY KEY,
+        event_type VARCHAR(60) NOT NULL,
+        idempotency_key VARCHAR(120) UNIQUE NOT NULL,
+        entity_id VARCHAR(64) NULL,
+        entity_table VARCHAR(60) NULL,
+        payload MEDIUMTEXT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        processed_at VARCHAR(30) NULL,
+        error VARCHAR(500) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_integration_events_entity (entity_table, entity_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
       CREATE TABLE IF NOT EXISTS role_permissions (
         id VARCHAR(64) PRIMARY KEY,
         role VARCHAR(50) NOT NULL,
@@ -448,6 +563,7 @@ export class MySQLStore {
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (3, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (4, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (5, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (6, NOW())`);
   }
 
   private async ensureMainSchema() {

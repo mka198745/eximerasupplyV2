@@ -389,6 +389,47 @@ export class SQLiteStore {
         );
         INSERT OR IGNORE INTO schema_migrations VALUES(7,datetime('now'));
       `);
+      // v8 — Manufacturer Portal FAZ 7 (P1.7): sipariş faturaları + ödemeler +
+      // PO bazlı mesajlaşma (üretici ↔ EXIMERA iç birimi).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS po_invoices(
+          id TEXT PRIMARY KEY, invoice_no TEXT UNIQUE,
+          po_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL,
+          kind TEXT NOT NULL DEFAULT 'final',
+          status TEXT NOT NULL DEFAULT 'bekliyor',
+          issue_date TEXT NOT NULL, due_date TEXT,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          total_amount REAL NOT NULL, paid_amount REAL NOT NULL DEFAULT 0,
+          items TEXT, note TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_po_invoices_company ON po_invoices(company_id);
+        CREATE INDEX IF NOT EXISTS idx_po_invoices_po ON po_invoices(po_id);
+        CREATE TABLE IF NOT EXISTS po_payments(
+          id TEXT PRIMARY KEY,
+          invoice_id TEXT NOT NULL REFERENCES po_invoices(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL,
+          amount REAL NOT NULL, currency TEXT NOT NULL DEFAULT 'USD',
+          paid_at TEXT NOT NULL,
+          method TEXT NOT NULL DEFAULT 'havale',
+          reference TEXT, note TEXT,
+          recorded_by TEXT, created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_po_payments_invoice ON po_payments(invoice_id);
+        CREATE TABLE IF NOT EXISTS po_messages(
+          id TEXT PRIMARY KEY,
+          po_id TEXT NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL,
+          sender_side TEXT NOT NULL,
+          sender_name TEXT NOT NULL,
+          body TEXT NOT NULL,
+          read_at TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_po_messages_po ON po_messages(po_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(8,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

@@ -123,21 +123,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'finance', 'messages', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, finance: { v: 0, e: 0 }, messages: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -1098,7 +1098,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
   }
 
   /** Sıralı belge numarası: EXM-RFQ-2026-0001 / EXM-QUO-2026-0001 (çakışmada artırır). */
-  async function nextSeqNo(db: DBStore['db'], table: 'rfqs' | 'quotes' | 'purchase_orders' | 'samples' | 'ncrs', col: 'rfq_no' | 'quote_no' | 'po_no' | 'sample_no' | 'ncr_no', prefix: string): Promise<string> {
+  async function nextSeqNo(db: DBStore['db'], table: 'rfqs' | 'quotes' | 'purchase_orders' | 'samples' | 'ncrs' | 'po_invoices', col: 'rfq_no' | 'quote_no' | 'po_no' | 'sample_no' | 'ncr_no' | 'invoice_no', prefix: string): Promise<string> {
     const year = new Date().getFullYear();
     const like = `${prefix}-${year}-%`;
     const row = await db.prepare(`SELECT COUNT(*) c FROM ${table} WHERE ${col} LIKE ?`).get(like) as { c: number } | undefined;
@@ -1482,7 +1482,10 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const session = user(res);
     const db = getWorkStore(kind).db;
     if (kind !== 'uretici') { res.json({ orders: [] }); return; }
-    const stageAgg = `(SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT MIN(stage_no) FROM po_stages s WHERE s.po_id=p.id AND s.status!='tamamlandi') AS next_stage, (SELECT s.status FROM po_stages s WHERE s.po_id=p.id AND s.stage_no=2) AS tech_status, (SELECT d.status FROM dispatch_approvals d WHERE d.po_id=p.id) AS dispatch_status, (SELECT COUNT(*) FROM ncrs n WHERE n.po_id=p.id AND n.deleted_at IS NULL AND n.status IN ('acik','kok_neden','capa_planlandi','capa_uygulaniyor')) AS open_ncr_count`;
+    // stageAggFor: PO listesi rozet alt-sorguları. unreadSide = karşı tarafın okunmamış mesajları
+    // (üretici listesi 'eximera', EXIMERA listesi 'firma' — P1.7 mesajlaşma).
+    const stageAggFor = (unreadSide: 'firma' | 'eximera') => `(SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT MIN(stage_no) FROM po_stages s WHERE s.po_id=p.id AND s.status!='tamamlandi') AS next_stage, (SELECT s.status FROM po_stages s WHERE s.po_id=p.id AND s.stage_no=2) AS tech_status, (SELECT d.status FROM dispatch_approvals d WHERE d.po_id=p.id) AS dispatch_status, (SELECT COUNT(*) FROM ncrs n WHERE n.po_id=p.id AND n.deleted_at IS NULL AND n.status IN ('acik','kok_neden','capa_planlandi','capa_uygulaniyor')) AS open_ncr_count, (SELECT i.status FROM po_invoices i WHERE i.po_id=p.id AND i.deleted_at IS NULL AND i.status!='iptal' ORDER BY i.created_at DESC LIMIT 1) AS invoice_status, (SELECT COUNT(*) FROM po_messages m WHERE m.po_id=p.id AND m.sender_side='${unreadSide}' AND m.read_at IS NULL) AS unread_messages`;
+    const stageAgg = stageAggFor('firma');
     if (session.role === 'admin') {
       const companyId = String(req.query.companyId || '');
       const rows = await db.prepare(`SELECT p.*, c.name AS company_name, ${stageAgg} FROM purchase_orders p LEFT JOIN companies c ON c.id=p.company_id WHERE p.deleted_at IS NULL ${companyId ? 'AND p.company_id=?' : ''} ORDER BY p.created_at DESC`).all(...(companyId ? [companyId] : [])) as Record<string, unknown>[];
@@ -1490,7 +1493,7 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       return;
     }
     if (!session.companyId) { res.json({ orders: [] }); return; }
-    const rows = await db.prepare(`SELECT ${PO_PRODUCER_COLS}, ${stageAgg} FROM purchase_orders p WHERE p.company_id=? AND p.deleted_at IS NULL ORDER BY p.created_at DESC`).all(session.companyId) as Record<string, unknown>[];
+    const rows = await db.prepare(`SELECT ${PO_PRODUCER_COLS}, ${stageAggFor('eximera')} FROM purchase_orders p WHERE p.company_id=? AND p.deleted_at IS NULL ORDER BY p.created_at DESC`).all(session.companyId) as Record<string, unknown>[];
     res.json({ orders: rows.map(r => ({ ...r, isDelayed: !DELAY_EXEMPT.includes(String(r.status)) && !!((r.revised_delivery_date || r.planned_delivery_date) && String(r.revised_delivery_date || r.planned_delivery_date) < today()) })) });
   });
 
@@ -1989,6 +1992,192 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     await recordEvent(db, 'po.dispatch_approved', `po:${String(po.id)}:dispatch`, String(po.id), 'purchase_orders', { by: session.username });
     audit(kind, 'dispatch.approved', { by: session.username, poId: String(po.id), poNo: po.po_no }, String(po.company_id));
     res.json({ ok: true, status: 'onaylandi' });
+  });
+
+  // ══ P1.7: Finans (sipariş faturaları + ödemeler) + Mesajlaşma (Master FAZ 7) ══
+  // Kurallar: fatura/ödeme YAZMA işlemleri yalnız EXIMERA iç birımı (defense-in-depth:
+  // requireModule + role kontrolü); fatura yalnız üretici kabulü yapılmış PO'da kesilir;
+  // ödeme toplamı fatura tutarını aşamaz; iptal faturaya ödeme yazılmaz.
+  const FINANCE_CURRENCIES = ['TRY', 'USD', 'EUR'];
+  const PAYMENT_METHODS = ['havale', 'kredi_karti', 'cek', 'senet', 'diger'];
+  const money = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) && n > 0 && n <= 1000000000 ? Math.round(n * 100) / 100 : NaN; };
+
+  router.post('/orders/:id/invoices', guard, requireModule('finance', 'edit'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici' || session.role !== 'admin') { res.status(403).json({ error: 'Fatura işlemleri yalnız EXIMERA iç birımı tarafından yapılır.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const po = await db.prepare('SELECT id,po_no,company_id,currency,total_amount,accepted_by FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+      if (!po) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+      if (!po.accepted_by) { res.status(400).json({ error: 'Fatura yalnız üretici tarafından kabul edilmiş siparişte kesilebilir.' }); return; }
+      const b = req.body || {};
+      const invKind = b.kind === 'proforma' ? 'proforma' : 'final';
+      const total = money(b.totalAmount);
+      if (Number.isNaN(total)) { res.status(400).json({ error: 'Fatura tutarı 0’dan büyük bir sayı olmalı.' }); return; }
+      const currency = FINANCE_CURRENCIES.includes(String(b.currency)) ? String(b.currency) : (FINANCE_CURRENCIES.includes(String(po.currency)) ? String(po.currency) : 'USD');
+      const issueDate = str(b.issueDate, 10) || today();
+      if (!DATE_RE.test(issueDate)) { res.status(400).json({ error: 'Fatura tarihi YYYY-AA-GG olmalı.' }); return; }
+      const dueDate = str(b.dueDate, 10);
+      if (dueDate && !DATE_RE.test(dueDate)) { res.status(400).json({ error: 'Vade tarihi YYYY-AA-GG olmalı.' }); return; }
+      let items: unknown[] = [];
+      if (Array.isArray(b.items)) items = (b.items as Record<string, unknown>[]).slice(0, 40).map((x: Record<string, unknown>) => ({ name: str(x?.name, 200), quantity: Number(x?.quantity) || null, unitPrice: Number(x?.unitPrice) || null, amount: Number(x?.amount) || null }));
+      const id = randomUUID(); const now = new Date().toISOString();
+      const invoiceNo = await nextSeqNo(db, 'po_invoices', 'invoice_no', 'EXM-INV');
+      await db.prepare('INSERT INTO po_invoices(id,invoice_no,po_id,company_id,kind,status,issue_date,due_date,currency,total_amount,paid_amount,items,note,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, invoiceNo, String(po.id), String(po.company_id), invKind, 'bekliyor', issueDate, dueDate || null, currency, total, 0, items.length ? JSON.stringify(items) : null, str(b.note, 500), session.username, now, now);
+      await recordEvent(db, 'invoice.created', `invoice:${id}:created`, id, 'po_invoices', { invoiceNo, poId: String(po.id), total, currency, kind: invKind, by: session.username });
+      audit(kind, 'invoice.created', { by: session.username, invoiceId: id, invoiceNo, poId: String(po.id) }, String(po.company_id));
+      res.json({ ok: true, id, invoiceNo });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Fatura oluşturulamadı.' }); }
+  });
+
+  router.get('/orders/:id/invoices', guard, requireModule('finance', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const cols = session.role === 'admin' ? 'p.id,p.company_id' : 'p.id,p.company_id';
+    const po = await db.prepare(`SELECT ${cols} FROM purchase_orders p WHERE p.id=? AND p.deleted_at IS NULL`).get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,invoice_no,po_id,kind,status,issue_date,due_date,currency,total_amount,paid_amount,items,note,created_by,created_at,updated_at FROM po_invoices WHERE po_id=? AND deleted_at IS NULL ORDER BY created_at DESC').all(String(po.id)) as Record<string, unknown>[];
+    const out = [];
+    for (const r of rows) {
+      const pays = await db.prepare('SELECT id,amount,currency,paid_at,method,reference,note,recorded_by,created_at FROM po_payments WHERE invoice_id=? ORDER BY paid_at ASC, created_at ASC').all(String(r.id)) as Record<string, unknown>[];
+      out.push({ ...r, items: r.items ? JSON.parse(String(r.items)) : [], payments: pays });
+    }
+    res.json({ invoices: out });
+  });
+
+  router.get('/invoices', guard, requireModule('finance', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    if (session.role === 'admin') {
+      const companyId = String(req.query.companyId || ''); const status = String(req.query.status || '');
+      const conds = ['i.deleted_at IS NULL']; const vals: string[] = [];
+      if (companyId) { conds.push('i.company_id=?'); vals.push(companyId); }
+      if (status) { conds.push('i.status=?'); vals.push(status); }
+      const rows = await db.prepare(`SELECT i.*, c.name AS company_name, p.po_no FROM po_invoices i LEFT JOIN companies c ON c.id=i.company_id LEFT JOIN purchase_orders p ON p.id=i.po_id WHERE ${conds.join(' AND ')} ORDER BY i.created_at DESC LIMIT 200`).all(...vals) as Record<string, unknown>[];
+      res.json({ invoices: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ invoices: [] }); return; }
+    const rows = await db.prepare('SELECT i.id,i.invoice_no,i.po_id,i.kind,i.status,i.issue_date,i.due_date,i.currency,i.total_amount,i.paid_amount,i.items,i.note,i.created_by,i.created_at,i.updated_at, p.po_no FROM po_invoices i LEFT JOIN purchase_orders p ON p.id=i.po_id WHERE i.company_id=? AND i.deleted_at IS NULL ORDER BY i.created_at DESC').all(session.companyId) as Record<string, unknown>[];
+    res.json({ invoices: rows.map(r => ({ ...r, items: r.items ? JSON.parse(String(r.items)) : [] })) });
+  });
+
+  router.patch('/invoices/:id', guard, requireModule('finance', 'edit'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici' || session.role !== 'admin') { res.status(403).json({ error: 'Fatura işlemleri yalnız EXIMERA iç birımı tarafından yapılır.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const inv = await db.prepare('SELECT id,status,company_id,invoice_no FROM po_invoices WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+      if (!inv) { res.status(404).json({ error: 'Fatura bulunamadı.' }); return; }
+      const b = req.body || {};
+      const sets: string[] = []; const vals: (string | null)[] = [];
+      if (b.dueDate !== undefined) { const d = str(b.dueDate, 10); if (d && !DATE_RE.test(d)) { res.status(400).json({ error: 'Vade tarihi YYYY-AA-GG olmalı.' }); return; } sets.push('due_date=?'); vals.push(d || null); }
+      if (b.note !== undefined) { sets.push('note=?'); vals.push(str(b.note, 500)); }
+      if (b.status !== undefined) {
+        if (b.status !== 'iptal' && b.status !== 'bekliyor') { res.status(400).json({ error: 'Durum yalnız iptal/bekliyor olarak değiştirilebilir (ödeme durumları otomatik hesaplanır).' }); return; }
+        if (b.status === 'iptal' && String(inv.status) === 'odendi') { res.status(400).json({ error: 'Ödenmiş fatura iptal edilemez.' }); return; }
+        if (b.status === 'bekliyor' && ['odendi', 'kismi_odendi'].includes(String(inv.status))) { res.status(400).json({ error: 'Ödemesi olan fatura bekliyor durumuna alınamaz.' }); return; }
+        sets.push('status=?'); vals.push(String(b.status));
+        await recordEvent(db, 'invoice.status_changed', `invoice:${String(inv.id)}:status:${String(b.status)}:${new Date().toISOString()}`, String(inv.id), 'po_invoices', { invoiceNo: inv.invoice_no, status: b.status, by: session.username });
+        audit(kind, 'invoice.status_changed', { by: session.username, invoiceId: String(inv.id), status: b.status }, String(inv.company_id));
+      }
+      if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+      sets.push('updated_at=?'); vals.push(new Date().toISOString(), String(inv.id));
+      await db.prepare(`UPDATE po_invoices SET ${sets.join(',')} WHERE id=?`).run(...vals);
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.post('/invoices/:id/payments', guard, requireModule('finance', 'edit'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici' || session.role !== 'admin') { res.status(403).json({ error: 'Ödeme kaydı yalnız EXIMERA iç birımı tarafından yapılır.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const inv = await db.prepare('SELECT id,status,company_id,invoice_no,total_amount,paid_amount,currency FROM po_invoices WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+      if (!inv) { res.status(404).json({ error: 'Fatura bulunamadı.' }); return; }
+      if (String(inv.status) === 'iptal') { res.status(400).json({ error: 'İptal edilmiş faturaya ödeme kaydedilemez.' }); return; }
+      if (String(inv.status) === 'odendi') { res.status(400).json({ error: 'Bu fatura zaten tamamen ödendi.' }); return; }
+      const b = req.body || {};
+      const amount = money(b.amount);
+      if (Number.isNaN(amount)) { res.status(400).json({ error: 'Ödeme tutarı 0’dan büyük bir sayı olmalı.' }); return; }
+      const paidAt = str(b.paidAt, 10) || today();
+      if (!DATE_RE.test(paidAt)) { res.status(400).json({ error: 'Ödeme tarihi YYYY-AA-GG olmalı.' }); return; }
+      const method = PAYMENT_METHODS.includes(String(b.method)) ? String(b.method) : 'havale';
+      const prev = Number(inv.paid_amount) || Number((await db.prepare('SELECT COALESCE(SUM(amount),0) s FROM po_payments WHERE invoice_id=?').get(String(inv.id)) as { s: number }).s);
+      if (prev + amount > Number(inv.total_amount) + 0.009) { res.status(400).json({ error: `Ödeme toplamı fatura tutarını aşamaz (kalan: ${(Number(inv.total_amount) - prev).toFixed(2)} ${inv.currency}).` }); return; }
+      const id = randomUUID(); const now = new Date().toISOString();
+      await db.prepare('INSERT INTO po_payments(id,invoice_id,company_id,amount,currency,paid_at,method,reference,note,recorded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+        .run(id, String(inv.id), String(inv.company_id), amount, String(inv.currency), paidAt, method, str(b.reference, 100), str(b.note, 500), session.username, now);
+      const paid = Math.round((prev + amount) * 100) / 100;
+      const status = paid >= Number(inv.total_amount) - 0.009 ? 'odendi' : 'kismi_odendi';
+      await db.prepare('UPDATE po_invoices SET paid_amount=?,status=?,updated_at=? WHERE id=?').run(paid, status, now, String(inv.id));
+      await recordEvent(db, 'payment.recorded', `payment:${id}:recorded`, id, 'po_payments', { invoiceNo: inv.invoice_no, amount, paid, status, by: session.username });
+      audit(kind, 'payment.recorded', { by: session.username, invoiceId: String(inv.id), amount, paid, status }, String(inv.company_id));
+      res.json({ ok: true, paidAmount: paid, status });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Ödeme kaydedilemedi.' }); }
+  });
+
+  router.get('/invoices/:id/payments', guard, requireModule('finance', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const inv = await db.prepare('SELECT id,company_id FROM po_invoices WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!inv || (session.role !== 'admin' && session.companyId !== inv.company_id)) { res.status(404).json({ error: 'Fatura bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,amount,currency,paid_at,method,reference,note,recorded_by,created_at FROM po_payments WHERE invoice_id=? ORDER BY paid_at ASC, created_at ASC').all(String(inv.id)) as Record<string, unknown>[];
+    res.json({ payments: rows });
+  });
+
+  // ── Mesajlaşma: PO bazlı thread (üretici firma ↔ EXIMERA iç birımı) ──
+  router.get('/orders/:id/messages', guard, requireModule('messages', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const po = await db.prepare('SELECT id,company_id FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+    if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+    const now = new Date().toISOString();
+    // karşı tarafın mesajları benim okuma ile "okundu" olur (üretici açtı → eximera mesajları okundu)
+    const readSide = session.role === 'admin' ? 'firma' : 'eximera';
+    await db.prepare('UPDATE po_messages SET read_at=? WHERE po_id=? AND sender_side=? AND read_at IS NULL').run(now, String(po.id), readSide);
+    const rows = await db.prepare('SELECT id,sender_side,sender_name,body,read_at,created_at FROM po_messages WHERE po_id=? ORDER BY created_at ASC LIMIT 500').all(String(po.id)) as Record<string, unknown>[];
+    res.json({ messages: rows });
+  });
+
+  router.post('/orders/:id/messages', guard, requireModule('messages', 'edit'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const po = await db.prepare('SELECT id,company_id,po_no FROM purchase_orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+      if (!po || (session.role !== 'admin' && session.companyId !== po.company_id)) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+      const body = String(req.body?.body || '').trim();
+      if (!body) { res.status(400).json({ error: 'Mesaj boş olamaz.' }); return; }
+      if (body.length > 4000) { res.status(400).json({ error: 'Mesaj en fazla 4000 karakter olabilir.' }); return; }
+      const id = randomUUID();
+      const senderSide = session.role === 'admin' ? 'eximera' : 'firma';
+      await db.prepare('INSERT INTO po_messages(id,po_id,company_id,sender_side,sender_name,body,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(id, String(po.id), String(po.company_id), senderSide, session.username, body, new Date().toISOString());
+      await recordEvent(db, 'message.sent', `message:${id}:sent`, id, 'po_messages', { poId: String(po.id), side: senderSide, by: session.username });
+      audit(kind, 'message.sent', { by: session.username, poId: String(po.id), poNo: po.po_no, side: senderSide }, String(po.company_id));
+      res.json({ ok: true, id });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Mesaj gönderilemedi.' }); }
+  });
+
+  router.get('/messages', guard, requireModule('messages', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    if (session.role === 'admin') {
+      const companyId = String(req.query.companyId || '');
+      const rows = await db.prepare(`SELECT p.id AS po_id, p.po_no, p.company_id, c.name AS company_name, p.title, (SELECT x.body FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_body, (SELECT x.sender_side FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_side, (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_at, (SELECT COUNT(*) FROM po_messages x WHERE x.po_id=p.id AND x.sender_side='firma' AND x.read_at IS NULL) AS unread FROM purchase_orders p LEFT JOIN companies c ON c.id=p.company_id WHERE p.deleted_at IS NULL ${companyId ? 'AND p.company_id=?' : ''} AND EXISTS(SELECT 1 FROM po_messages x WHERE x.po_id=p.id) ORDER BY (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) DESC LIMIT 100`).all(...(companyId ? [companyId] : [])) as Record<string, unknown>[];
+      res.json({ threads: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ threads: [] }); return; }
+    const rows = await db.prepare(`SELECT p.id AS po_id, p.po_no, p.title, (SELECT x.body FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_body, (SELECT x.sender_side FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_side, (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_at, (SELECT COUNT(*) FROM po_messages x WHERE x.po_id=p.id AND x.sender_side='eximera' AND x.read_at IS NULL) AS unread FROM purchase_orders p WHERE p.company_id=? AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM po_messages x WHERE x.po_id=p.id) ORDER BY (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) DESC LIMIT 100`).all(session.companyId) as Record<string, unknown>[];
+    res.json({ threads: rows });
   });
 
   // ── admin: integration events (DevOps/QA görünürlüğü) ──

@@ -138,8 +138,163 @@ interface ProducerProductRow { id: string; code: string | null; name: string; ca
 interface ProducerCategoryRow { id: string; name: string; sort_order: number; active: boolean }
 interface ProducerCapacityRow { id: string; factory_name: string | null; period: string; planned_monthly: number | null; actual_monthly: number | null; utilization: number | null; }
 interface ProducerQuoteRow { id: string; quote_no: string; rfq_no: string | null; rfq_title: string | null; status: string; price: number | null; currency: string | null; lead_time_days: number | null; version_no: number; decision_note: string | null; created_at: string; }
-interface ProducerPoRow { id: string; po_no: string; title: string; status: string; total_amount: number | null; currency: string | null; planned_delivery_date: string | null; revised_delivery_date: string | null; isDelayed?: boolean; stages_done?: number; dispatch_status?: string | null; open_ncr_count?: number | null; }
+interface ProducerPoRow { id: string; po_no: string; title: string; status: string; total_amount: number | null; currency: string | null; planned_delivery_date: string | null; revised_delivery_date: string | null; isDelayed?: boolean; stages_done?: number; dispatch_status?: string | null; open_ncr_count?: number | null; invoice_status?: string | null; unread_messages?: number | null; }
 interface ProducerSampleRow { id: string; sample_no: string; title: string; status: string; sent_date: string | null; decision_note: string | null; }
+
+/* ── P1.7: Firma finans (fatura + ödeme) ve mesaj yönetimi (EXIMERA iç birımı) ── */
+interface AdminInvoiceRow { id: string; invoice_no: string; po_id: string; kind: string; status: string; issue_date: string; due_date: string | null; currency: string; total_amount: number; paid_amount: number; items: unknown[]; note: string | null; payments: { id: string; amount: number; currency: string; paid_at: string; method: string; reference: string | null; recorded_by: string }[] }
+const ADMIN_INV_STATUS: Record<string, [string, string]> = { bekliyor: ['Bekliyor', 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700'], kismi_odendi: ['Kısmi Ödendi', 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20'], odendi: ['ÖDENDİ ✓', 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20'], iptal: ['İptal', 'bg-red-50 text-red-600 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20'] };
+const ADMIN_PAY_METHODS: [string, string][] = [['havale', 'Havale/EFT'], ['kredi_karti', 'Kredi Kartı'], ['cek', 'Çek'], ['senet', 'Senet'], ['diger', 'Diğer']];
+
+function ProducerFinanceMessagesBlock({ apiBase, companyId, poRows, flash }: { apiBase: string; companyId: string; poRows: ProducerPoRow[]; flash: (m: string, err?: boolean) => void }) {
+  const [poId, setPoId] = useState('');
+  const [invoices, setInvoices] = useState<AdminInvoiceRow[]>([]);
+  const [tab, setTab] = useState<'fatura' | 'mesaj'>('fatura');
+  const [invForm, setInvForm] = useState({ kind: 'final', totalAmount: '', currency: 'USD', issueDate: '', dueDate: '', note: '' });
+  const [payForm, setPayForm] = useState<{ inv: AdminInvoiceRow | null; amount: string; method: 'havale' | 'kredi_karti' | 'cek' | 'senet' | 'diger'; paidAt: string; reference: string }>({ inv: null, amount: '', method: 'havale', paidAt: '', reference: '' });
+  const [msgs, setMsgs] = useState<{ id: string; sender_side: string; sender_name: string; body: string; created_at: string }[]>([]);
+  const [msgBody, setMsgBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const selPo = poRows.find(x => x.id === poId);
+  const money = (n: number, cur: string) => `${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+
+  const loadInvoices = useCallback(async (pid: string) => {
+    if (!pid) { setInvoices([]); return; }
+    try { const r = await apiRequest(`${apiBase}/orders/${pid}/invoices?companyId=${companyId}`); setInvoices(r.invoices); } catch { setInvoices([]); }
+  }, [apiBase, companyId]);
+  const loadMsgs = useCallback(async (pid: string) => {
+    if (!pid) { setMsgs([]); return; }
+    try { const r = await apiRequest(`${apiBase}/orders/${pid}/messages?companyId=${companyId}`); setMsgs(r.messages); } catch { setMsgs([]); }
+  }, [apiBase, companyId]);
+  useEffect(() => { loadInvoices(poId); loadMsgs(poId); }, [poId, loadInvoices, loadMsgs]);
+
+  const createInvoice = async () => {
+    if (!selPo) { setError('Önce sipariş seçin.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/orders/${selPo.id}/invoices?companyId=${companyId}`, { method: 'POST', body: JSON.stringify({ ...invForm }) });
+      flash(`Fatura kesildi (${r.invoiceNo}).`);
+      setInvForm({ kind: 'final', totalAmount: '', currency: invForm.currency, issueDate: '', dueDate: '', note: '' });
+      await loadInvoices(selPo.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Fatura kesilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const savePayment = async () => {
+    if (!payForm.inv) return;
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest(`${apiBase}/invoices/${payForm.inv.id}/payments?companyId=${companyId}`, { method: 'POST', body: JSON.stringify({ amount: payForm.amount, method: payForm.method, paidAt: payForm.paidAt, reference: payForm.reference }) });
+      flash(`Ödeme kaydedildi — durum: ${r.status}.`);
+      setPayForm({ inv: null, amount: '', method: 'havale', paidAt: '', reference: '' });
+      await loadInvoices(poId);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ödeme kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const cancelInvoice = async (inv: AdminInvoiceRow) => {
+    if (!window.confirm(`${inv.invoice_no} iptal edilsin mi?`)) return;
+    setBusy(true); setError('');
+    try { await apiRequest(`${apiBase}/invoices/${inv.id}?companyId=${companyId}`, { method: 'PATCH', body: JSON.stringify({ status: 'iptal' }) }); flash('Fatura iptal edildi.'); await loadInvoices(poId); }
+    catch (e) { setError(e instanceof Error ? e.message : 'İptal başarısız.'); }
+    finally { setBusy(false); }
+  };
+  const sendMsg = async () => {
+    if (!selPo || !msgBody.trim()) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${selPo.id}/messages?companyId=${companyId}`, { method: 'POST', body: JSON.stringify({ body: msgBody }) });
+      setMsgBody('');
+      await loadMsgs(selPo.id);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const kalan = (i0: AdminInvoiceRow) => Math.max(0, Number(i0.total_amount) - Number(i0.paid_amount));
+  const inp = 'px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs';
+
+  return (
+    <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Finans & Mesajlaşma</div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setTab('fatura')} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${tab === 'fatura' ? 'bg-blue-600 text-white' : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}>Faturalar</button>
+          <button onClick={() => setTab('mesaj')} className={`px-3 py-1.5 rounded-lg text-xs font-bold ${tab === 'mesaj' ? 'bg-blue-600 text-white' : 'border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}>Mesajlar</button>
+          <select value={poId} onChange={e => setPoId(e.target.value)} className={inp}>
+            <option value="">Sipariş seç…</option>
+            {poRows.map(x => <option key={x.id} value={x.id}>{x.po_no} — {x.title.slice(0, 30)}</option>)}
+          </select>
+        </div>
+      </div>
+      {!selPo && <div className="text-xs text-slate-400">Sipariş seçildiğinde {tab === 'fatura' ? 'faturalar ve ödeme kaydı' : 'sohbet'} burada görünür.</div>}
+      {error && <div className="text-sm text-red-600 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+
+      {tab === 'fatura' && selPo && (
+        <div className="space-y-2">
+          <div className="text-xs font-bold text-slate-500 dark:text-slate-400">Faturalar ({invoices.length})</div>
+          {invoices.length === 0 && <div className="text-xs text-slate-400">Bu siparişte fatura yok.</div>}
+          {invoices.map(i0 => (
+            <div key={i0.id} className="rounded-lg bg-slate-50 dark:bg-slate-800/60 p-3 space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-mono text-xs font-bold text-slate-700 dark:text-slate-300">{i0.invoice_no}</span>
+                {i0.kind === 'proforma' && <span className="px-1.5 py-0.5 rounded-full border text-[10px] font-bold bg-violet-50 text-violet-700 border-violet-200">PROFORMA</span>}
+                <span className="text-slate-600 dark:text-slate-300">{money(i0.total_amount, i0.currency)}</span>
+                <span className="text-xs text-slate-500">ödenen {money(i0.paid_amount, i0.currency)} · kalan {money(kalan(i0), i0.currency)} · vade {i0.due_date || '—'}</span>
+                <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${(ADMIN_INV_STATUS[i0.status] || ['', ''])[1]}`}>{(ADMIN_INV_STATUS[i0.status] || [i0.status, ''])[0]}</span>
+                <span className="flex-1" />
+                {i0.status !== 'iptal' && i0.status !== 'odendi' && <button onClick={() => setPayForm({ inv: i0, amount: String(kalan(i0)), method: 'havale', paidAt: '', reference: '' })} className="px-2 py-1 rounded-lg text-xs font-bold text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10">Ödeme Kaydet</button>}
+                {i0.status !== 'iptal' && i0.status !== 'odendi' && <button disabled={busy} onClick={() => cancelInvoice(i0)} className="px-2 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50">İptal</button>}
+              </div>
+              {i0.payments.length > 0 && <div className="text-xs text-slate-500">{i0.payments.map(p0 => `${money(p0.amount, p0.currency)} (${p0.paid_at}${p0.reference ? ` · ${p0.reference}` : ''})`).join(' · ')}</div>}
+              {payForm.inv?.id === i0.id && (
+                <div className="flex flex-wrap items-end gap-2 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <label className="text-[11px] text-slate-500">Tutar<input value={payForm.amount} onChange={e => setPayForm({ ...payForm, amount: e.target.value })} className={`${inp} w-28 block`} /></label>
+                  <label className="text-[11px] text-slate-500">Yöntem<select value={payForm.method} onChange={e => setPayForm({ ...payForm, method: e.target.value as typeof payForm.method })} className={`${inp} block`}>{ADMIN_PAY_METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+                  <label className="text-[11px] text-slate-500">Tarih<input type="date" value={payForm.paidAt} onChange={e => setPayForm({ ...payForm, paidAt: e.target.value })} className={`${inp} block`} /></label>
+                  <label className="text-[11px] text-slate-500">Referans<input value={payForm.reference} onChange={e => setPayForm({ ...payForm, reference: e.target.value })} className={`${inp} w-32 block`} placeholder="dekont no" /></label>
+                  <button disabled={busy || !payForm.amount} onClick={savePayment} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold disabled:opacity-50">Kaydet</button>
+                  <button onClick={() => setPayForm({ inv: null, amount: '', method: 'havale', paidAt: '', reference: '' })} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-500">Vazgeç</button>
+                </div>
+              )}
+            </div>
+          ))}
+          <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
+            <div className="text-xs font-bold text-slate-500 dark:text-slate-400 mb-1">Yeni Fatura Kes</div>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="text-[11px] text-slate-500">Tür<select value={invForm.kind} onChange={e => setInvForm({ ...invForm, kind: e.target.value })} className={`${inp} block`}><option value="final">Final</option><option value="proforma">Proforma</option></select></label>
+              <label className="text-[11px] text-slate-500">Tutar *<input type="number" step="0.01" min="0" value={invForm.totalAmount} onChange={e => setInvForm({ ...invForm, totalAmount: e.target.value })} className={`${inp} w-28 block`} /></label>
+              <label className="text-[11px] text-slate-500">Para Birimi<select value={invForm.currency} onChange={e => setInvForm({ ...invForm, currency: e.target.value })} className={`${inp} block`}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+              <label className="text-[11px] text-slate-500">Vade<input type="date" value={invForm.dueDate} onChange={e => setInvForm({ ...invForm, dueDate: e.target.value })} className={`${inp} block`} /></label>
+              <label className="text-[11px] text-slate-500">Not<input value={invForm.note} onChange={e => setInvForm({ ...invForm, note: e.target.value })} className={`${inp} w-40 block`} /></label>
+              <button disabled={busy || !invForm.totalAmount} onClick={createInvoice} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Fatura Kes</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'mesaj' && selPo && (
+        <div className="space-y-2">
+          <div className="space-y-1.5 max-h-64 overflow-y-auto">
+            {msgs.length === 0 && <div className="text-xs text-slate-400">Bu sohbette mesaj yok.</div>}
+            {msgs.map(m0 => {
+              const mine = m0.sender_side === 'eximera';
+              return (
+                <div key={m0.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                  <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-xs ${mine ? 'bg-[#1F5EFF] text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200'}`}>
+                    <div className={`text-[10px] font-bold mb-0.5 ${mine ? 'text-blue-100' : 'text-slate-500'}`}>{m0.sender_name}{mine ? ' · EXIMERA' : ''} · {new Date(m0.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</div>
+                    <div className="whitespace-pre-wrap break-words">{m0.body}</div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="flex items-end gap-2">
+            <textarea value={msgBody} onChange={e => setMsgBody(e.target.value)} rows={2} placeholder="Üretici firmaya mesaj yazın…" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs" />
+            <button disabled={busy || !msgBody.trim()} onClick={sendMsg} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Gönder</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: string; company: CompanyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
   const [profile, setProfile] = useState<Record<string, unknown> | null>(null);
@@ -367,6 +522,9 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
               {p0.isDelayed && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">GECİKTİ</span>}
               {Number(p0.open_ncr_count) > 0 && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-500/10 dark:text-orange-400 dark:border-orange-500/20">{p0.open_ncr_count} açık NCR</span>}
               {p0.dispatch_status === 'onaylandi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">ÇIKIŞ ONAYLI ✓</span>}
+              {p0.invoice_status === 'odendi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">ÖDENDİ ✓</span>}
+              {p0.invoice_status === 'kismi_odendi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20">KISMİ ÖDENDİ</span>}
+              {Number(p0.unread_messages) > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">{p0.unread_messages} yeni mesaj</span>}
             </div>
           ))}
           {sampleRows.length > 0 && <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
@@ -380,6 +538,8 @@ function ProducerDetailModal({ apiBase, company, onClose, flash }: { apiBase: st
             ))}
           </div>}
         </div>
+
+        <ProducerFinanceMessagesBlock apiBase={apiBase} companyId={company.id} poRows={poRows} flash={flash} />
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 space-y-2">
           <div className="text-sm font-bold text-slate-700 dark:text-slate-300">RFQ Teklifleri ({quotes.length})</div>

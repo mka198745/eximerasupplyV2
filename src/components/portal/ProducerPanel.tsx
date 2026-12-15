@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download, ReceiptText, MessageSquareText, Paperclip } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -1211,7 +1211,7 @@ interface OrderRow {
   accepted_by: string | null; accepted_at: string | null; producer_note: string | null;
   decided_by: string | null; decided_at: string | null; decision_note: string | null;
   internal_note?: string | null; company_name?: string | null;
-  stages_done?: number; next_stage?: number | null; tech_status?: string | null; isDelayed?: boolean; dispatch_status?: string | null; open_ncr_count?: number | null;
+  stages_done?: number; next_stage?: number | null; tech_status?: string | null; isDelayed?: boolean; dispatch_status?: string | null; open_ncr_count?: number | null; invoice_status?: string | null; unread_messages?: number | null;
   created_at: string; updated_at: string | null;
 }
 interface StageRow { stage_no: number; name: string; status: string; planned_date: string | null; started_at: string | null; completed_at: string | null; note: string | null; updated_by: string | null }
@@ -1688,10 +1688,14 @@ export function ProducerQualitySection({ apiBase, perms, flash, internal }: { ap
               <div className="font-bold text-slate-900 flex items-center gap-2"><ClipboardList size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{o.po_no}</span> {o.title}</div>
               <div className="text-xs text-slate-500 mt-0.5">{o.status === 'tamamlandi' ? 'Tamamlandı' : PO_STATUS_LABEL[o.status]}{o.stages_done !== undefined ? ` · aşama ${o.stages_done}/12` : ''}{internal ? ` · ${o.company_name || ''}` : ''}</div>
               {Number(o.open_ncr_count) > 0 && <div className="text-xs text-red-600 mt-0.5">⚠ {o.open_ncr_count} açık NCR</div>}
+              {Number(o.unread_messages) > 0 && <div className="text-xs text-blue-600 mt-0.5 font-bold">● {o.unread_messages} yeni mesaj</div>}
             </div>
             <div className="flex items-center gap-2">
               {o.dispatch_status === 'onaylandi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">ÇIKIŞ ONAYLI ✓</span>}
               {o.dispatch_status === 'beklemede' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200">ÇIKIŞ BEKLEMEDE</span>}
+              {o.invoice_status === 'odendi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200">ÖDENDİ ✓</span>}
+              {o.invoice_status === 'kismi_odendi' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-amber-50 text-amber-700 border-amber-200">KISMİ ÖDENDİ</span>}
+              {o.invoice_status === 'bekliyor' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-slate-100 text-slate-600 border-slate-200">FATURA BEKLİYOR</span>}
               <button onClick={() => openDetail(o)} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Kalite Dosyası</button>
             </div>
           </div>
@@ -1853,6 +1857,201 @@ export function ProducerQualitySection({ apiBase, perms, flash, internal }: { ap
               <button onClick={() => setCapaFor(null)} className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">Vazgeç</button>
               <button onClick={saveCapa} disabled={busy} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">Kaydet</button>
             </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Fatura & Ödemeler (P1.7): sipariş faturaları + ödeme durumları ── */
+interface InvoiceRow { id: string; invoice_no: string; po_id: string; po_no?: string | null; company_name?: string | null; kind: string; status: string; issue_date: string; due_date: string | null; currency: string; total_amount: number; paid_amount: number; items: { name: string; quantity: number | null; unitPrice: number | null; amount: number | null }[]; note: string | null; created_by: string | null; created_at: string; updated_at: string | null; payments?: PaymentRow[] }
+interface PaymentRow { id: string; amount: number; currency: string; paid_at: string; method: string; reference: string | null; note: string | null; recorded_by: string; created_at: string }
+const INVOICE_STATUS_LABEL: Record<string, string> = { bekliyor: 'Bekliyor', kismi_odendi: 'Kısmi Ödendi', odendi: 'ÖDENDİ ✓', iptal: 'İptal' };
+const INVOICE_STATUS_TONE: Record<string, string> = { bekliyor: 'bg-slate-100 text-slate-600 border-slate-200', kismi_odendi: 'bg-amber-50 text-amber-700 border-amber-200', odendi: 'bg-emerald-50 text-emerald-700 border-emerald-200', iptal: 'bg-red-50 text-red-600 border-red-200' };
+const PAYMENT_METHOD_LABEL: Record<string, string> = { havale: 'Havale/EFT', kredi_karti: 'Kredi Kartı', cek: 'Çek', senet: 'Senet', diger: 'Diğer' };
+const moneyFmt = (n: number, cur: string) => `${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur}`;
+
+export function ProducerFinanceSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const [invoices, setInvoices] = useState<InvoiceRow[] | null>(null);
+  const [detail, setDetail] = useState<InvoiceRow | null>(null);
+  const [error, setError] = useState('');
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+  const load = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/invoices${qs}`); setInvoices(r.invoices); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Faturalar alınamadı.'); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+  const kalan = (i0: InvoiceRow) => Math.max(0, Number(i0.total_amount) - Number(i0.paid_amount));
+  const toplamBakiye = (invoices || []).filter(i0 => i0.status !== 'iptal').reduce((a, i0) => a + kalan(i0), 0);
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><ReceiptText size={18} className="text-blue-600" /> Fatura & Ödemeler</h2>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Sipariş faturaları ve ödemeler. Fatura kesme ve ödeme kaydı EXIMERA iç birımında; üretici bu bölümde durumları izler.'
+        : 'Siparişlerinizin faturaları ve ödeme durumları. Fatura kesilir ve ödeme kaydedildiğinde burada güncellenir.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      {invoices !== null && invoices.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-bold text-slate-700">Açık bakiye (iptal hariç)</span>
+          <span className="text-lg font-extrabold text-[#1F5EFF]">{moneyFmt(toplamBakiye, invoices[0]?.currency || 'USD')}</span>
+        </div>
+      )}
+      <div className="space-y-3">
+        {invoices === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {invoices !== null && invoices.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400 text-sm">Fatura kaydı yok.</div>}
+        {(invoices || []).map(i0 => (
+          <div key={i0.id} className="rounded-2xl border border-slate-200 bg-white p-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="font-bold text-slate-900 flex items-center gap-2"><FileText size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{i0.invoice_no}</span> {i0.po_no ? `· ${i0.po_no}` : ''} {i0.kind === 'proforma' && <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-violet-50 text-violet-700 border-violet-200">PROFORMA</span>}</div>
+              <div className="text-xs text-slate-500 mt-0.5">Tutar: <b>{moneyFmt(i0.total_amount, i0.currency)}</b> · Ödenen: {moneyFmt(i0.paid_amount, i0.currency)} · Kalan: {moneyFmt(kalan(i0), i0.currency)} · Vade: {i0.due_date ? fmtDay(i0.due_date) : '—'}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className={`px-2 py-0.5 rounded-full border text-[11px] font-bold ${INVOICE_STATUS_TONE[i0.status] || 'bg-slate-100 text-slate-600 border-slate-200'}`}>{INVOICE_STATUS_LABEL[i0.status] || i0.status}</span>
+              <button onClick={() => setDetail(i0)} className="px-3 py-2 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">Fatura Detayı</button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setDetail(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-slate-900">{detail.invoice_no}</h3>
+              <button onClick={() => setDetail(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-slate-600">
+              <span>Sipariş: <b>{detail.po_no || detail.po_id.slice(0, 8)}</b></span>
+              <span>Durum: <b>{INVOICE_STATUS_LABEL[detail.status] || detail.status}</b></span>
+              <span>Fatura tarihi: {fmtDay(detail.issue_date)}</span>
+              <span>Vade: {detail.due_date ? fmtDay(detail.due_date) : '—'}</span>
+              <span>Tutar: <b>{moneyFmt(detail.total_amount, detail.currency)}</b></span>
+              <span>Ödenen: <b className="text-emerald-600">{moneyFmt(detail.paid_amount, detail.currency)}</b></span>
+              <span className="col-span-2">Kalan: <b className={kalan(detail) > 0 ? 'text-red-600' : 'text-emerald-600'}>{moneyFmt(kalan(detail), detail.currency)}</b></span>
+              {detail.note && <span className="col-span-2">Not: {detail.note}</span>}
+            </div>
+            {detail.items.length > 0 && (
+              <div className="rounded-xl border border-slate-200 p-3">
+                <div className="text-sm font-bold text-slate-700 mb-2">Kalem Listesi ({detail.items.length})</div>
+                {detail.items.map((it, ix) => (
+                  <div key={ix} className="flex flex-wrap justify-between gap-2 text-xs text-slate-600 border-b border-slate-100 py-1">
+                    <span className="font-bold">{it.name || `Kalem ${ix + 1}`}</span>
+                    <span>{it.quantity ?? '—'} × {it.unitPrice ?? '—'} = {it.amount !== null ? moneyFmt(it.amount, detail.currency) : '—'}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="rounded-xl border border-slate-200 p-3">
+              <div className="text-sm font-bold text-slate-700 mb-2">Ödemeler ({(detail.payments || []).length})</div>
+              {(detail.payments || []).length === 0 && <div className="text-sm text-slate-400">Ödeme kaydı yok.</div>}
+              {(detail.payments || []).map(p0 => (
+                <div key={p0.id} className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 border-b border-slate-100 py-1">
+                  <span className="font-bold text-emerald-700">{moneyFmt(p0.amount, p0.currency)}</span>
+                  <span>{PAYMENT_METHOD_LABEL[p0.method] || p0.method}{p0.reference ? ` · ref: ${p0.reference}` : ''}</span>
+                  <span>{fmtDay(p0.paid_at)} · {p0.recorded_by}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Mesajlar (P1.7): PO bazlı üretici ↔ EXIMERA thread'i ── */
+interface ThreadRow { po_id: string; po_no: string; title?: string | null; company_name?: string | null; last_body: string | null; last_side: string | null; last_at: string | null; unread: number }
+interface MsgRow { id: string; sender_side: string; sender_name: string; body: string; read_at: string | null; created_at: string }
+
+export function ProducerMessagesSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const [threads, setThreads] = useState<ThreadRow[] | null>(null);
+  const [openPo, setOpenPo] = useState<ThreadRow | null>(null);
+  const [msgs, setMsgs] = useState<MsgRow[]>([]);
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+  const canEdit = internal || !!perms.messages?.e;
+
+  const load = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/messages${qs}`); setThreads(r.threads); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Sohbetler alınamadı.'); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+
+  const openThread = async (t0: ThreadRow) => {
+    setOpenPo(t0); setMsgs([]);
+    try {
+      const r = await apiRequest(`${apiBase}/orders/${t0.po_id}/messages${qs}`);
+      setMsgs(r.messages);
+      setThreads(ts => (ts || []).map(x => (x.po_id === t0.po_id ? { ...x, unread: 0 } : x)));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Mesajlar alınamadı.'); }
+  };
+  const send = async () => {
+    if (!openPo || !body.trim()) return;
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/orders/${openPo.po_id}/messages${qs}`, { method: 'POST', body: JSON.stringify({ body }) });
+      setBody('');
+      const r = await apiRequest(`${apiBase}/orders/${openPo.po_id}/messages${qs}`);
+      setMsgs(r.messages);
+      setThreads(ts => (ts || []).map(x => (x.po_id === openPo.po_id ? { ...x, last_body: body, last_side: internal ? 'eximera' : 'firma', last_at: new Date().toISOString() } : x)));
+    } catch (e) { setError(e instanceof Error ? e.message : 'Mesaj gönderilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><MessageSquareText size={18} className="text-blue-600" /> Mesajlar</h2>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Sipariş bazlı sohbetler — üretici firmalarla yazışmalar. Firma mesajlarını açtığınızda okundu işaretlenir.'
+        : 'Siparişleriniz üzerine EXIMERA ile yazışın. Sipariş bazlı sohbet kayıtları iki taraf için de görünürdür.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      <div className="space-y-3">
+        {threads === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {threads !== null && threads.length === 0 && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-8 text-center text-slate-400 text-sm">Henüz mesaj yok. Sipariş dosyasından yazışma başlatabilirsiniz.</div>}
+        {(threads || []).map(t0 => (
+          <button key={t0.po_id} onClick={() => openThread(t0)} className="w-full text-left rounded-2xl border border-slate-200 bg-white p-4 hover:border-blue-300 transition">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-slate-900 flex items-center gap-2"><ClipboardList size={15} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{t0.po_no}</span> {t0.title || ''}{internal && t0.company_name ? ` · ${t0.company_name}` : ''}</div>
+              {t0.unread > 0 && <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-600 text-white">{t0.unread} yeni</span>}
+            </div>
+            <div className="text-xs text-slate-500 mt-1 truncate">{t0.last_body ? `${t0.last_side === 'eximera' ? 'EXIMERA' : 'Firma'}: ${t0.last_body}` : '—'}</div>
+          </button>
+        ))}
+      </div>
+
+      {openPo && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setOpenPo(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-lg font-extrabold text-slate-900"><span className="font-mono text-xs text-slate-500">{openPo.po_no}</span> {openPo.title || ''}{internal && openPo.company_name ? ` · ${openPo.company_name}` : ''}</h3>
+              <button onClick={() => setOpenPo(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-3 space-y-2 min-h-[200px]">
+              {msgs.length === 0 && <div className="text-sm text-slate-400 text-center py-6">Bu sohbette henüz mesaj yok.</div>}
+              {msgs.map(m0 => {
+                const mine = internal ? m0.sender_side === 'eximera' : m0.sender_side === 'firma';
+                return (
+                  <div key={m0.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[75%] rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-[#1F5EFF] text-white' : 'bg-slate-100 text-slate-800'}`}>
+                      <div className={`text-[10px] font-bold mb-0.5 ${mine ? 'text-blue-100' : 'text-slate-500'}`}>{m0.sender_name}{m0.sender_side === 'eximera' ? ' · EXIMERA' : ''} · {new Date(m0.created_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</div>
+                      <div className="whitespace-pre-wrap break-words">{m0.body}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {canEdit && (
+              <div className="pt-3 border-t border-slate-200 flex items-end gap-2">
+                <textarea value={body} onChange={e => setBody(e.target.value)} rows={2} placeholder="Mesaj yazın… (Enter ile göndermek için Ctrl+Enter)" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm" onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+                <button onClick={send} disabled={busy || !body.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50 inline-flex items-center gap-1"><Paperclip size={13} /> Gönder</button>
+              </div>
+            )}
           </div>
         </div>
       )}

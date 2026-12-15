@@ -646,7 +646,63 @@ export class MySQLStore {
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (4, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (5, NOW())`);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (6, NOW())`);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS po_invoices (
+        id VARCHAR(64) PRIMARY KEY,
+        invoice_no VARCHAR(30) UNIQUE NULL,
+        po_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        kind VARCHAR(20) NOT NULL DEFAULT 'final',
+        status VARCHAR(20) NOT NULL DEFAULT 'bekliyor',
+        issue_date VARCHAR(30) NOT NULL,
+        due_date VARCHAR(30) NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        total_amount DOUBLE NOT NULL,
+        paid_amount DOUBLE NOT NULL DEFAULT 0,
+        items TEXT NULL,
+        note VARCHAR(500) NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        deleted_at VARCHAR(30) NULL,
+        INDEX idx_po_invoices_company (company_id),
+        INDEX idx_po_invoices_po (po_id),
+        CONSTRAINT fk_po_invoices_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS po_payments (
+        id VARCHAR(64) PRIMARY KEY,
+        invoice_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        amount DOUBLE NOT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        paid_at VARCHAR(30) NOT NULL,
+        method VARCHAR(20) NOT NULL DEFAULT 'havale',
+        reference VARCHAR(100) NULL,
+        note VARCHAR(500) NULL,
+        recorded_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_po_payments_invoice (invoice_id),
+        CONSTRAINT fk_po_payments_invoice FOREIGN KEY (invoice_id) REFERENCES po_invoices(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS po_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        po_id VARCHAR(64) NOT NULL,
+        company_id VARCHAR(64) NOT NULL,
+        sender_side VARCHAR(10) NOT NULL,
+        sender_name VARCHAR(100) NOT NULL,
+        body VARCHAR(4000) NOT NULL,
+        read_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_po_messages_po (po_id),
+        CONSTRAINT fk_po_messages_po FOREIGN KEY (po_id) REFERENCES purchase_orders(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (7, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (8, NOW())`);
   }
 
   private async ensureMainSchema() {

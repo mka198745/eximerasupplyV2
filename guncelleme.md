@@ -846,11 +846,63 @@ Onayla → profil durumu "Onaylandı" → onboarding kartı **10/10**.
 
 ---
 
+## 16) v24 — Üretici portalı P1.3: ürün kartı + versiyonlama + kategoriler + kapasite planı (Talep 28, Master FAZ 3)
+
+- **Şema v4** (ureteri.sqlite — ilk boot'ta v3→v4 OTOMATİK göç): ürün
+  kategorileri (EXIMERA yönetimli, 10 varsayılan), `manufacturer_products`,
+  `product_versions` (sürüm geçmişi), `capacity_plans` (fabrika+ay).
+- **Ürün kartı:** ad/kod/kategori/HS-GTİP/birim/MOQ/termin/fiyat aralığı/
+  teknik özellikler (≤30 satır) + açıklama. Her içerik değişikliği otomatik
+  **yeni sürüm** oluşturur; sürüm geçmişi panelden görülebilir.
+- **Yayın akışı:** üretici "Yayın Talebi" gönderir (ONAY BEKLİYOR) → EXIMERA
+  iç birimi admin panelinde **Yayınla/Reddet** (gerekçe notu ürün sahibine
+  görünür; yayımlayan kişi+tarih kayda geçer). Yayındaki ürünün durumu VE
+  içeriği üretici tarafından değiştirilemez — güncelleme için önce taslağa
+  alınmalı (içerik güncellemesi yeniden onaya girer).
+- **Kategoriler:** yalnız EXIMERA iç birimi yönetir (ekle/yeniden adlandır/
+  pasifleştir/sil); ürün formunda yalnız aktifler seçilebilir.
+- **Kapasite planı:** fabrika + ay bazında planlanan/gerçekleşen; kullanım %
+  otomatik (%100 üstü kırmızı); aynı ay tekrar kaydedilirse güncellenir.
+  P1.5 üretim planı (WIP) bu veriyle beslenecek.
+- **RBAC:** 'products' (owner/admin/satış/üretim düzenleyebilir; finans
+  yalnız görür) + 'capacity' (owner/admin/üretim düzenler; depo/lojistik
+  görür) modülleri.
+
+### 16a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v24 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v24-$(date +%F) && cp data/*.sqlite ~/yedek-v24-$(date +%F)/
+```
+
+İlk boot'ta ureteri.sqlite **v3→v4 göçü otomatik** (mevcut veriler korunur);
+10 ürün kategorisi ilk göçte otomatik açılır (admin panelinden yönetilir).
+
+### 16b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,'| kategori:',db.prepare('SELECT COUNT(*) c FROM product_categories').get().c)"
+# → şema: 4 | kategori: 10
+```
+
+Tarayıcı: `/ureteri/fabrika` → owner girişi → **Ürünler** (kart aç → Yayın
+Talebi) → **Kapasite** (fabrika+ay planla) → admin paneli → Üretici Detayı →
+Ürün Kartları → Yayınla → ürün rozeti "YAYINDA ✓" + Kapasite Planları görünür.
+
+### 16c) Bir sonraki faz
+
+**P1.4 (zip v25):** RFQ (EXM-RFQ) + teklif versiyonlama + durum makinesi
+(Master FAZ 4; alıcı kimliği üreticiye hiç görünmez).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v23 (güncel)** | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
+| **v24 (güncel)** | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
+| v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
 | **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
 | **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
 | **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |

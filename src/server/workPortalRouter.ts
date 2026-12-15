@@ -124,21 +124,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'finance', 'messages', 'ai', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'finance', 'messages', 'ai', 'reports', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, finance: { v: 0, e: 0 }, messages: { v: 0, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, finance: { v: 0, e: 0 }, messages: { v: 0, e: 0 }, reports: { v: 0, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 0 }, reports: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -2331,6 +2331,177 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     await db.prepare('DELETE FROM ai_rules WHERE id=?').run(rule.id);
     audit(kind, 'ai.rule.deleted', { by: session.username, ruleId: rule.id, ruleKey: rule.rule_key }, '');
     res.json({ ok: true });
+  });
+
+  // ══ P1.9: Raporlar + CSV/Excel dışa aktarma + performans skor kartı (Master FAZ 9) ══
+  // Skor kartı yalnız gerçek kayıtlardan hesaplanır (uydurma yok); veri yoksa
+  // bileşen null döner. Dışa aktarma: format=json|csv|xlsx (exceljs — Türkçe güvenli).
+  const REPORT_PO_STATUS: Record<string, string> = { gonderildi: 'Onay Bekliyor', kabul: 'Kabul Edildi', reddedildi: 'Reddedildi', uretimde: 'Üretimde', hazir: 'Sevkiyata Hazır', sevk: 'Sevk Edildi', tamamlandi: 'Tamamlandı', iptal: 'İptal' };
+  const REPORT_NCR_STATUS: Record<string, string> = { acik: 'Açık', kok_neden: 'Kök Neden Analizi', capa_planlandi: 'CAPA Planlandı', capa_uygulaniyor: 'CAPA Uygulanıyor', kapandi: 'Kapandı', iptal: 'İptal' };
+  const REPORT_QC_KIND: Record<string, string> = { malzeme_giris: 'Malzeme Giriş', inline: 'Ara (Inline)', final: 'Final Kalite', numune: 'Numune', diger: 'Diğer' };
+  const REPORT_PAY_METHOD: Record<string, string> = { havale: 'Havale/EFT', kredi_karti: 'Kredi Kartı', cek: 'Çek', senet: 'Senet', diger: 'Diğer' };
+  const csvCell = (v: unknown): string => {
+    const t = v === null || v === undefined ? '' : String(v);
+    return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
+  const csvSend = (res: Response, filename: string, headers: string[], rows: unknown[][]) => {
+    const body = '\uFEFF' + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(body);
+  };
+  const todayStr = today();
+
+  router.get('/reports/score', guard, requireModule('reports', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const isAdmin = session.role === 'admin';
+    const companyId = isAdmin ? String(req.query.companyId || '') : String(session.companyId || '');
+    const w = companyId ? 'company_id=?' : '1=1';
+    const vals = companyId ? [companyId] : [];
+    const canFinance = isAdmin || canAccessModule(session.role, 'finance', 'view');
+    // üretim
+    const prod = await db.prepare(`SELECT COUNT(*) AS toplam, SUM(CASE WHEN status='tamamlandi' THEN 1 ELSE 0 END) AS tamamlanan, SUM(CASE WHEN status IN ('kabul','uretimde','hazir') THEN 1 ELSE 0 END) AS aktif FROM purchase_orders WHERE deleted_at IS NULL AND ${w}`).get(...vals) as Record<string, number> | undefined;
+    const aktif = Number(prod?.aktif || 0);
+    const progRow = aktif ? await db.prepare(`SELECT ROUND(AVG((SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi')),1) AS ort FROM purchase_orders p WHERE p.deleted_at IS NULL AND p.status IN ('kabul','uretimde','hazir') AND ${w}`).get(...vals) as Record<string, number> | undefined : undefined;
+    // teslim performansı: tamamlanan PO'da hedef tarih vs aşama 12 tamamlanma
+    const deliv = await db.prepare(`SELECT COALESCE(revised_delivery_date, planned_delivery_date) AS hedef, (SELECT MAX(completed_at) FROM po_stages s WHERE s.po_id=purchase_orders.id AND s.stage_no=12) AS bitti FROM purchase_orders WHERE deleted_at IS NULL AND status='tamamlandi' AND COALESCE(revised_delivery_date, planned_delivery_date) IS NOT NULL AND ${w}`).all(...vals) as Record<string, string>[];
+    let onTime = 0; let late = 0;
+    for (const d of deliv) {
+      const bittiGun = String(d.bitti || '').slice(0, 10);
+      if (!bittiGun) continue;
+      if (bittiGun <= String(d.hedef)) onTime++; else late++;
+    }
+    const delayedActive = await db.prepare(`SELECT COUNT(*) c FROM purchase_orders WHERE deleted_at IS NULL AND status IN ('kabul','uretimde','hazir') AND COALESCE(revised_delivery_date, planned_delivery_date, '9999-99-99') < ? AND ${w}`).get(todayStr, ...vals) as { c: number } | undefined;
+    // kalite
+    const qc = await db.prepare(`SELECT COUNT(*) AS toplam, SUM(CASE WHEN result='uygun' THEN 1 ELSE 0 END) AS uygun, SUM(CASE WHEN result='uygunsuz' THEN 1 ELSE 0 END) AS uygunsuz, COALESCE(SUM(defect_count),0) AS kusur, COALESCE(SUM(sample_size),0) AS orneklem FROM qc_records WHERE deleted_at IS NULL AND ${w}`).get(...vals) as Record<string, number> | undefined;
+    const qcToplam = Number(qc?.toplam || 0);
+    const ncr = await db.prepare(`SELECT COUNT(*) AS toplam, SUM(CASE WHEN status IN ${NCR_OPEN_STATUSES} THEN 1 ELSE 0 END) AS acik, SUM(CASE WHEN status IN ('kapandi','iptal') THEN 1 ELSE 0 END) AS kapanan FROM ncrs WHERE deleted_at IS NULL AND ${w}`).get(...vals) as Record<string, number> | undefined;
+    const ncrToplam = Number(ncr?.toplam || 0);
+    // finans (yalnız finance view)
+    let finance: Record<string, unknown> | null = null;
+    if (canFinance) {
+      const inv = await db.prepare(`SELECT COUNT(*) AS adet, COALESCE(SUM(total_amount),0) AS toplam, COALESCE(SUM(paid_amount),0) AS odenen FROM po_invoices WHERE deleted_at IS NULL AND status!='iptal' AND ${w}`).get(...vals) as Record<string, number> | undefined;
+      const invToplam = Number(inv?.toplam || 0);
+      finance = { faturaAdet: Number(inv?.adet || 0), faturaToplam: invToplam, odenen: Number(inv?.odenen || 0), acikBakiye: Math.max(0, invToplam - Number(inv?.odenen || 0)) };
+    }
+    const qualityScore = qcToplam ? Math.round((Number(qc?.uygun || 0) / qcToplam) * 100) : null;
+    const deliveryScore = (onTime + late) ? Math.round((onTime / (onTime + late)) * 100) : null;
+    const ncrScore = ncrToplam ? Math.round((Number(ncr?.kapanan || 0) / ncrToplam) * 100) : null;
+    const comps = [qualityScore, deliveryScore, ncrScore].filter((x): x is number => x !== null);
+    const overall = comps.length ? Math.round(comps.reduce((a, b) => a + b, 0) / comps.length) : null;
+    audit(kind, 'report.score', { by: session.username }, companyId);
+    res.json({
+      production: { toplam: Number(prod?.toplam || 0), tamamlanan: Number(prod?.tamamlanan || 0), aktif, ortalamaIlerleme: Number(progRow?.ortalamaIlerleme ?? progRow?.ort ?? 0) || 0, gecikenAktif: Number(delayedActive?.c || 0) },
+      delivery: { zamanindaTeslim: onTime, gecikmeliTeslim: late },
+      quality: { qcToplam, uygun: Number(qc?.uygun || 0), uygunsuz: Number(qc?.uygunsuz || 0), kusurOrani: Number(qc?.orneklem || 0) ? Math.round((Number(qc?.kusur || 0) / Number(qc?.orneklem || 0)) * 1000) / 10 : null, ncrToplam, ncrAcik: Number(ncr?.acik || 0), ncrKapanan: Number(ncr?.kapanan || 0) },
+      finance,
+      scores: { kalite: qualityScore, teslim: deliveryScore, ncr: ncrScore, genel: overall },
+    });
+  });
+
+  // ── Sipariş raporu ──
+  router.get('/reports/orders', guard, requireModule('orders', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const isAdmin = session.role === 'admin';
+    const companyId = isAdmin ? String(req.query.companyId || '') : String(session.companyId || '');
+    const w = companyId ? 'p.company_id=?' : '1=1';
+    const vals = companyId ? [companyId] : [];
+    const rows = await db.prepare(`SELECT p.po_no, p.title, p.status, p.currency, p.total_amount, p.planned_delivery_date, p.revised_delivery_date, p.created_at, (SELECT COUNT(*) FROM po_stages s WHERE s.po_id=p.id AND s.status='tamamlandi') AS stages_done, (SELECT n.status FROM ncrs n WHERE n.po_id=p.id AND n.deleted_at IS NULL AND n.status IN ${NCR_OPEN_STATUSES} LIMIT 1) AS open_ncr, (SELECT d.status FROM dispatch_approvals d WHERE d.po_id=p.id) AS dispatch_status ${isAdmin ? ', c.name AS company_name' : ''} FROM purchase_orders p ${isAdmin ? 'LEFT JOIN companies c ON c.id=p.company_id' : ''} WHERE p.deleted_at IS NULL AND ${w} ORDER BY p.created_at DESC LIMIT 500`).all(...vals) as Record<string, unknown>[];
+    const shaped = rows.map(r => {
+      const target = r.revised_delivery_date ? String(r.revised_delivery_date) : (r.planned_delivery_date ? String(r.planned_delivery_date) : '');
+      return {
+        poNo: String(r.po_no), baslik: String(r.title), durum: REPORT_PO_STATUS[String(r.status)] || String(r.status), firma: r.company_name ? String(r.company_name) : undefined,
+        asama: `${r.stages_done}/12`, teslimTarihi: target,
+        gecikme: !DELAY_EXEMPT.includes(String(r.status)) && !!target && target < todayStr ? 'GECİKTİ' : '',
+        acikNcr: r.open_ncr ? 'VAR' : '', cikis: r.dispatch_status === 'onaylandi' ? 'ONAYLI' : (r.dispatch_status === 'beklemede' ? 'BEKLEMEDE' : ''),
+        tutar: r.total_amount !== null ? `${r.total_amount} ${r.currency || ''}` : '',
+      };
+    });
+    const headers = ['Sipariş No', 'Başlık', ...(isAdmin ? ['Firma'] : []), 'Durum', 'Aşama', 'Teslim', 'Gecikme', 'Açık NCR', 'Çıkış', 'Tutar'];
+    if (String(req.query.format) === 'csv') { csvSend(res, `eximera-siparis-raporu-${todayStr}.csv`, headers, shaped.map(x => [x.poNo, x.baslik, ...(isAdmin ? [x.firma || ''] : []), x.durum, x.asama, x.teslimTarihi, x.gecikme, x.acikNcr, x.cikis, x.tutar])); return; }
+    if (String(req.query.format) === 'xlsx') {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook(); wb.creator = 'EXIMERA Supply Chain'; wb.created = new Date();
+      const ws = wb.addWorksheet('Siparişler');
+      ws.columns = headers.map(h => ({ header: h, key: h, width: h === 'Başlık' ? 34 : 16 }));
+      shaped.forEach(x => {
+        const row: Record<string, string> = { 'Sipariş No': x.poNo, 'Başlık': x.baslik, 'Durum': x.durum, 'Aşama': x.asama, 'Teslim': x.teslimTarihi, 'Gecikme': x.gecikme, 'Açık NCR': x.acikNcr, 'Çıkış': x.cikis, 'Tutar': x.tutar };
+        if (isAdmin) row['Firma'] = x.firma || '';
+        ws.addRow(row);
+      });
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="eximera-siparis-raporu-${todayStr}.xlsx"`);
+      res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+      return;
+    }
+    res.json({ rows: shaped });
+  });
+
+  // ── Kalite raporu (QC + NCR) ──
+  router.get('/reports/quality', guard, requireModule('quality', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const isAdmin = session.role === 'admin';
+    const companyId = isAdmin ? String(req.query.companyId || '') : String(session.companyId || '');
+    const w = companyId ? 'q.company_id=?' : '1=1';
+    const w2 = companyId ? 'n.company_id=?' : '1=1';
+    const vals = companyId ? [companyId] : [];
+    const qc = await db.prepare(`SELECT q.id, p.po_no, q.kind, q.stage_no, q.check_date, q.sample_size, q.defect_count, q.result, q.checked_by ${isAdmin ? ', c.name AS company_name' : ''} FROM qc_records q LEFT JOIN purchase_orders p ON p.id=q.po_id ${isAdmin ? 'LEFT JOIN companies c ON c.id=q.company_id' : ''} WHERE q.deleted_at IS NULL AND ${w} ORDER BY q.check_date DESC, q.created_at DESC LIMIT 500`).all(...vals) as Record<string, unknown>[];
+    const ncrs = await db.prepare(`SELECT n.id, n.ncr_no, n.title, n.severity, n.status, n.created_at, n.closed_at, p.po_no ${isAdmin ? ', c.name AS company_name' : ''} FROM ncrs n LEFT JOIN purchase_orders p ON p.id=n.po_id ${isAdmin ? 'LEFT JOIN companies c ON c.id=n.company_id' : ''} WHERE n.deleted_at IS NULL AND ${w2} ORDER BY n.created_at DESC LIMIT 500`).all(...vals) as Record<string, unknown>[];
+    const qcRows = qc.map(r => ({ poNo: r.po_no || '', kontrol: REPORT_QC_KIND[String(r.kind)] || String(r.kind), tarih: r.check_date, orneklem: r.sample_size ?? '', kusur: r.defect_count ?? 0, sonuc: String(r.result).toUpperCase(), kontrolEden: String(r.checked_by), ...(isAdmin ? { firma: r.company_name || '' } : {}) }));
+    const ncrRows = ncrs.map(r => ({ ncrNo: r.ncr_no, poNo: r.po_no || '', baslik: r.title, ciddiyet: String(r.severity).toUpperCase(), durum: REPORT_NCR_STATUS[String(r.status)] || String(r.status), acilis: String(r.created_at).slice(0, 10), kapanis: r.closed_at ? String(r.closed_at).slice(0, 10) : '', ...(isAdmin ? { firma: r.company_name || '' } : {}) }));
+    if (String(req.query.format) === 'csv') { csvSend(res, `eximera-kalite-raporu-${todayStr}.csv`, ['Sipariş No', 'Kontrol', 'Tarih', 'Örneklem', 'Kusur', 'Sonuç', 'Kontrol Eden', ...(isAdmin ? ['Firma'] : [])], qcRows.map(x => [x.poNo, x.kontrol, x.tarih, x.orneklem, x.kusur, x.sonuc, x.kontrolEden, ...(isAdmin ? [x.firma] : [])])); return; }
+    if (String(req.query.format) === 'xlsx') {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook(); wb.creator = 'EXIMERA Supply Chain'; wb.created = new Date();
+      const ws1 = wb.addWorksheet('Kalite Kayıtları');
+      ws1.columns = [{ header: 'Sipariş No', key: 'a', width: 16 }, { header: 'Kontrol', key: 'b', width: 16 }, { header: 'Tarih', key: 'c', width: 12 }, { header: 'Örneklem', key: 'd', width: 10 }, { header: 'Kusur', key: 'e', width: 8 }, { header: 'Sonuç', key: 'f', width: 10 }, { header: 'Kontrol Eden', key: 'g', width: 16 }, ...(isAdmin ? [{ header: 'Firma', key: 'h', width: 22 }] : [])];
+      qcRows.forEach(x => ws1.addRow(x));
+      const ws2 = wb.addWorksheet('NCR');
+      ws2.columns = [{ header: 'NCR No', key: 'a', width: 18 }, { header: 'Sipariş No', key: 'b', width: 16 }, { header: 'Başlık', key: 'c', width: 34 }, { header: 'Ciddiyet', key: 'd', width: 10 }, { header: 'Durum', key: 'e', width: 18 }, { header: 'Açılış', key: 'f', width: 12 }, { header: 'Kapanış', key: 'g', width: 12 }, ...(isAdmin ? [{ header: 'Firma', key: 'h', width: 22 }] : [])];
+      ncrRows.forEach(x => ws2.addRow(x));
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="eximera-kalite-raporu-${todayStr}.xlsx"`);
+      res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+      return;
+    }
+    res.json({ qc: qcRows, ncrs: ncrRows, ncrDurumEtiketleri: REPORT_NCR_STATUS });
+  });
+
+  // ── Finans raporu ──
+  router.get('/reports/finance', guard, requireModule('finance', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const isAdmin = session.role === 'admin';
+    const companyId = isAdmin ? String(req.query.companyId || '') : String(session.companyId || '');
+    const w = companyId ? 'i.company_id=?' : '1=1';
+    const vals = companyId ? [companyId] : [];
+    const invoices = await db.prepare(`SELECT i.invoice_no, p.po_no, i.kind, i.status, i.issue_date, i.due_date, i.currency, i.total_amount, i.paid_amount, (SELECT COALESCE(SUM(amount),0) FROM po_payments pm WHERE pm.invoice_id=i.id) AS odenen ${isAdmin ? ', c.name AS company_name' : ''} FROM po_invoices i LEFT JOIN purchase_orders p ON p.id=i.po_id ${isAdmin ? 'LEFT JOIN companies c ON c.id=i.company_id' : ''} WHERE i.deleted_at IS NULL AND ${w} ORDER BY i.created_at DESC LIMIT 500`).all(...vals) as Record<string, unknown>[];
+    const payments = await db.prepare(`SELECT pm.id, i.invoice_no, pm.amount, pm.currency, pm.paid_at, pm.method, pm.reference, pm.recorded_by ${isAdmin ? ', c.name AS company_name' : ''} FROM po_payments pm LEFT JOIN po_invoices i ON i.id=pm.invoice_id ${isAdmin ? 'LEFT JOIN companies c ON c.id=pm.company_id' : ''} WHERE ${w} ORDER BY pm.paid_at DESC, pm.created_at DESC LIMIT 500`).all(...vals) as Record<string, unknown>[];
+    const invRows = invoices.map(r => ({ faturaNo: r.invoice_no, poNo: r.po_no || '', tur: String(r.kind) === 'proforma' ? 'Proforma' : 'Final', durum: r.status, faturaTarihi: r.issue_date, vade: r.due_date || '', para: r.currency, tutar: r.total_amount, odenen: Number(r.odenen || 0) || 0, kalan: Math.max(0, Number(r.total_amount) - Number(r.odenen || 0)), ...(isAdmin ? { firma: r.company_name || '' } : {}) }));
+    const payRows = payments.map(r => ({ faturaNo: r.invoice_no, tutar: r.amount, para: r.currency, tarih: r.paid_at, yontem: String(r.method), referans: r.reference || '', kaydeden: r.recorded_by, ...(isAdmin ? { firma: r.company_name || '' } : {}) }));
+    if (String(req.query.format) === 'csv') { csvSend(res, `eximera-finans-raporu-${todayStr}.csv`, ['Fatura No', 'Sipariş No', 'Tür', 'Durum', 'Fatura Tarihi', 'Vade', 'Para', 'Tutar', 'Ödenen', 'Kalan', ...(isAdmin ? ['Firma'] : [])], invRows.map(x => [x.faturaNo, x.poNo, x.tur, x.durum, x.faturaTarihi, x.vade, x.para, x.tutar, x.odenen, x.kalan, ...(isAdmin ? [x.firma] : [])])); return; }
+    if (String(req.query.format) === 'xlsx') {
+      const ExcelJS = (await import('exceljs')).default;
+      const wb = new ExcelJS.Workbook(); wb.creator = 'EXIMERA Supply Chain'; wb.created = new Date();
+      const ws1 = wb.addWorksheet('Faturalar');
+      ws1.columns = [{ header: 'Fatura No', key: 'a', width: 18 }, { header: 'Sipariş No', key: 'b', width: 16 }, { header: 'Tür', key: 'c', width: 10 }, { header: 'Durum', key: 'd', width: 14 }, { header: 'Fatura Tarihi', key: 'e', width: 13 }, { header: 'Vade', key: 'f', width: 12 }, { header: 'Para', key: 'g', width: 7 }, { header: 'Tutar', key: 'h', width: 14 }, { header: 'Ödenen', key: 'i', width: 14 }, { header: 'Kalan', key: 'j', width: 14 }, ...(isAdmin ? [{ header: 'Firma', key: 'k', width: 22 }] : [])];
+      invRows.forEach(x => ws1.addRow(x));
+      const ws2 = wb.addWorksheet('Ödemeler');
+      ws2.columns = [{ header: 'Fatura No', key: 'a', width: 18 }, { header: 'Tutar', key: 'b', width: 14 }, { header: 'Para', key: 'c', width: 7 }, { header: 'Tarih', key: 'd', width: 12 }, { header: 'Yöntem', key: 'e', width: 14 }, { header: 'Referans', key: 'f', width: 16 }, { header: 'Kaydeden', key: 'g', width: 14 }, ...(isAdmin ? [{ header: 'Firma', key: 'h', width: 22 }] : [])];
+      payRows.forEach(x => ws2.addRow({ ...x, yontem: REPORT_PAY_METHOD[String(x.yontem)] || x.yontem }));
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="eximera-finans-raporu-${todayStr}.xlsx"`);
+      res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+      return;
+    }
+    res.json({ invoices: invRows, payments: payRows.map(x => ({ ...x, yontem: REPORT_PAY_METHOD[String(x.yontem)] || x.yontem })) });
   });
 
   // ── admin: integration events (DevOps/QA görünürlüğü) ──

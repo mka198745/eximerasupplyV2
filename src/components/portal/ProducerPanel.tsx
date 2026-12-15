@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download, ReceiptText, MessageSquareText, Paperclip, Bot, CornerDownLeft } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download, ReceiptText, MessageSquareText, Paperclip, Bot, CornerDownLeft, BarChart3 } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -2213,6 +2213,161 @@ export function AiActionRow({ actions, onNav, onApi }: { actions: AiAction[]; on
       {actions.map(a0 => a0.action === 'nav'
         ? <button key={a0.label} onClick={() => onNav(a0.target || 'dashboard')} className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">{a0.label}</button>
         : <button key={a0.label} onClick={() => onApi(a0)} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">{a0.label}</button>)}
+    </div>
+  );
+}
+
+/* ── Raporlar (P1.9): performans skor kartı + CSV/Excel dışa aktarma ── */
+interface ReportScore {
+  production: { toplam: number; tamamlanan: number; aktif: number; ortalamaIlerleme: number; gecikenAktif: number };
+  delivery: { zamanindaTeslim: number; gecikmeliTeslim: number };
+  quality: { qcToplam: number; uygun: number; uygunsuz: number; kusurOrani: number | null; ncrToplam: number; ncrAcik: number; ncrKapanan: number };
+  finance: { faturaAdet: number; faturaToplam: number; odenen: number; acikBakiye: number } | null;
+  scores: { kalite: number | null; teslim: number | null; ncr: number | null; genel: number | null };
+}
+const SCORE_TONE = (v: number | null) => v === null ? 'text-slate-300' : v >= 90 ? 'text-emerald-600' : v >= 70 ? 'text-amber-600' : 'text-red-600';
+
+export function ProducerReportsSection({ apiBase, perms, flash, internal }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean }) {
+  const [score, setScore] = useState<ReportScore | null>(null);
+  const [orders, setOrders] = useState<Record<string, unknown>[] | null>(null);
+  const [quality, setQuality] = useState<{ qc: Record<string, unknown>[]; ncrs: Record<string, unknown>[] } | null>(null);
+  const [finance, setFinance] = useState<{ invoices: Record<string, unknown>[]; payments: Record<string, unknown>[] } | null>(null);
+  const [canFinance, setCanFinance] = useState(false);
+  const [error, setError] = useState('');
+  const companyId = companyIdFor(internal);
+  const qs = internal && companyId ? `?companyId=${companyId}` : '';
+
+  const qf = (fmt: string) => qs ? `${qs}&format=${fmt}` : `?format=${fmt}`;
+
+  const load = useCallback(async () => {
+    try {
+      const sc = await apiRequest(`${apiBase}/reports/score${qs}`);
+      setScore(sc);
+      setCanFinance(!!sc.finance);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Skor kartı alınamadı.'); }
+    try { const o = await apiRequest(`${apiBase}/reports/orders${qs}`); setOrders(o.rows); } catch { setOrders([]); }
+    try { const q0 = await apiRequest(`${apiBase}/reports/quality${qs}`); setQuality({ qc: q0.qc, ncrs: q0.ncrs }); } catch { setQuality({ qc: [], ncrs: [] }); }
+    try { const f0 = await apiRequest(`${apiBase}/reports/finance${qs}`); setFinance({ invoices: f0.invoices, payments: f0.payments }); setCanFinance(true); } catch { setFinance(null); setCanFinance(false); }
+  }, [apiBase, qs]);
+  useEffect(() => { load(); }, [load]);
+
+  const Metric = ({ label, value, suffix, tone }: { label: string; value: number | string | null; suffix?: string; tone?: (v: number | null) => string }) => (
+    <div className="rounded-xl border border-slate-200 bg-white p-3">
+      <div className="text-[11px] uppercase tracking-wide text-slate-400">{label}</div>
+      <div className={`mt-1 text-2xl font-extrabold ${tone ? tone(typeof value === 'number' ? value : null) : 'text-slate-800'}`}>
+        {value === null || value === undefined ? '—' : typeof value === 'number' ? value.toLocaleString('tr-TR') : value}{suffix && value !== null ? <span className="text-sm font-bold text-slate-400">{suffix}</span> : ''}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><BarChart3 size={18} className="text-blue-600" /> Raporlar</h2>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Firma performansı canlı kayıtlardan hesaplanır (uydurma yok). CSV/Excel dışa aktarma tarayıcı indirmesiyle çalışır.'
+        : 'Performansınız canlı kayıtlarınızdan hesaplanır: üretim, teslim, kalite ve (yetkiniz varsa) finans. Raporları CSV/Excel olarak indirebilirsiniz.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+
+      {/* Performans skor kartı */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-bold text-slate-700">Performans Skor Kartı</span>
+          {score && score.scores.genel !== null && (
+            <div className="flex items-baseline gap-1">
+              <span className="text-xs font-bold text-slate-500">GENEL SKOR</span>
+              <span className={`text-3xl font-extrabold ${SCORE_TONE(score.scores.genel)}`}>{score.scores.genel}</span>
+              <span className="text-sm text-slate-400">/100</span>
+            </div>
+          )}
+        </div>
+        {score === null && <div className="text-sm text-slate-400">Hesaplanıyor…</div>}
+        {score && (
+          <>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <Metric label="Genel Skor" value={score.scores.genel} suffix="/100" tone={SCORE_TONE} />
+              <Metric label="Kalite Skoru" value={score.scores.kalite} suffix="/100" tone={SCORE_TONE} />
+              <Metric label="Teslim Skoru" value={score.scores.teslim} suffix="/100" tone={SCORE_TONE} />
+              <Metric label="NCR Kapanma" value={score.scores.ncr} suffix="/100" tone={SCORE_TONE} />
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
+              <Metric label="Sipariş (toplam)" value={score.production.toplam} />
+              <Metric label="Aktif Sipariş" value={score.production.aktif} />
+              <Metric label="Ortalama İlerleme" value={score.production.ortalamaIlerleme} suffix=" /12 aşama" />
+              <Metric label="Zamanında Teslim" value={score.delivery.zamanindaTeslim} />
+              <Metric label="Geciken (aktif)" value={score.production.gecikenAktif} />
+              <Metric label="QC Kaydı" value={score.quality.qcToplam} />
+              <Metric label="Kusur Oranı" value={score.quality.kusurOrani === null ? null : `%${score.quality.kusurOrani}`} />
+              <Metric label="Açık NCR" value={score.quality.ncrAcik} />
+              <Metric label="NCR Kapanan" value={score.quality.ncrKapanan} />
+              {canFinance && score.finance && <Metric label="Açık Bakiye" value={score.finance.acikBakiye.toLocaleString('tr-TR')} />}
+            </div>
+            {(score.scores.kalite === null && score.scores.teslim === null && score.scores.ncr === null) && (
+              <div className="text-xs text-slate-500">Skor bileşenleri için henüz yeterli kayıt yok — kalite kaydı girdikçe ve siparişler tamamlandıkça skorlar oluşur (uydurma yok).</div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Sipariş raporu */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-bold text-slate-700">Sipariş Raporu ({(orders || []).length})</span>
+          <span className="flex items-center gap-2">
+            <a href={`${apiBase}/reports/orders${qf('xlsx')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">Excel İndir</a>
+            <a href={`${apiBase}/reports/orders${qf('csv')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">CSV İndir</a>
+          </span>
+        </div>
+        {(orders || []).length === 0 && <div className="text-sm text-slate-400">Sipariş kaydı yok.</div>}
+        {(orders || []).slice(0, 8).map((r, i0) => (
+          <div key={i0} className="flex flex-wrap items-center gap-2 text-xs text-slate-600 border-b border-slate-100 pb-1">
+            <span className="font-mono font-bold">{String(r.poNo)}</span><span>{String(r.baslik)}</span>
+            <span>{String(r.durum)} · {String(r.asama)}</span>
+            {String(r.gecikme) === 'GECİKTİ' && <span className="px-1.5 py-0.5 rounded-full border text-[10px] font-bold bg-red-50 text-red-600">GECİKTİ</span>}
+            {String(r.acikNcr) === 'VAR' && <span className="px-1.5 py-0.5 rounded-full border text-[10px] font-bold bg-orange-50 text-orange-600">NCR</span>}
+          </div>
+        ))}
+        {(orders || []).length > 8 && <div className="text-xs text-slate-400">+{(orders || []).length - 8} kayıt — tam liste Excel/CSV çıktısında.</div>}
+      </div>
+
+      {/* Kalite raporu */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-bold text-slate-700">Kalite Raporu ({(quality?.qc || []).length} QC · {(quality?.ncrs || []).length} NCR)</span>
+          <span className="flex items-center gap-2">
+            <a href={`${apiBase}/reports/quality${qf('xlsx')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">Excel İndir</a>
+            <a href={`${apiBase}/reports/quality${qf('csv')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">CSV İndir</a>
+          </span>
+        </div>
+        {(quality?.qc || []).length === 0 && <div className="text-sm text-slate-400">Kalite kaydı yok.</div>}
+        {(quality?.qc || []).slice(0, 6).map((r, i0) => (
+          <div key={i0} className="flex flex-wrap items-center gap-2 text-xs text-slate-600 border-b border-slate-100 pb-1">
+            <span className="font-mono font-bold">{String(r.poNo)}</span><span>{String(r.kontrol)}</span>
+            <span>{String(r.tarih)} · {String(r.sonuc)}</span>
+            {String(r.sonuc) === 'UYGUNSUZ' && <span className="px-1.5 py-0.5 rounded-full border text-[10px] font-bold bg-red-50 text-red-600">UYGUNSUZ</span>}
+          </div>
+        ))}
+      </div>
+
+      {/* Finans raporu (yalnız finance view) */}
+      {canFinance && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm font-bold text-slate-700">Finans Raporu ({(finance?.invoices || []).length} fatura · {(finance?.payments || []).length} ödeme)</span>
+            <span className="flex items-center gap-2">
+              <a href={`${apiBase}/reports/finance${qf('xlsx')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-blue-600 hover:bg-blue-50">Excel İndir</a>
+              <a href={`${apiBase}/reports/finance${qf('csv')}`} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50">CSV İndir</a>
+            </span>
+          </div>
+          {(finance?.invoices || []).length === 0 && <div className="text-sm text-slate-400">Fatura kaydı yok.</div>}
+          {(finance?.invoices || []).slice(0, 6).map((r, i0) => (
+            <div key={i0} className="flex flex-wrap items-center gap-2 text-xs text-slate-600 border-b border-slate-100 pb-1">
+              <span className="font-mono font-bold">{String(r.faturaNo)}</span><span>{String(r.poNo)}</span>
+              <span>{Number(r.tutar).toLocaleString('tr-TR')} {String(r.para)} · ödenen {Number(r.odenen).toLocaleString('tr-TR')}</span>
+              <span className="px-1.5 py-0.5 rounded-full border text-[10px] font-bold bg-slate-100 text-slate-600">{String(r.durum)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

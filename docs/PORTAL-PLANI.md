@@ -324,3 +324,30 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > yok), manufacturer_documents.expiry_date (expires_at değil) ve bu iki
 > tabloda deleted_at YOK; factory_audits.total_score/max_score/audit_date
 > (score/completed_at değil).
+
+> **P1.9 DURUMU: TAMAMLANDI** (v31). Raporlar bölümü + dışa aktarma + skor
+> kartı (Master FAZ 9 — son faz). Uçlar: GET /reports/score (reports view;
+> bileşen skorları kalite=uygun QC oranı / teslim=zamanında oranı aşama12
+> completed_at vs hedef / ncr=kapanma oranı; genel=bileşen ortalaması;
+> finance bloğu yalnız finance view), GET /reports/{orders,quality,finance}
+> format=json|csv|xlsx (csvSend BOM+; ayraç; exceljs çok sayfa — Kalite:
+> Kayıtlar+NCR, Finans: Faturalar+Ödemeler; admin ?companyId= + firma
+> kolonu). RBAC 'reports' v1 (employee v0) + rapor bazlı orders/quality/
+> finance view ek şartı. Client: ProducerReportsSection (skor kartı +
+> metrik kutuları + üç rapor önizleme + Excel/CSV bağlantıları — cookie
+> auth). Test edildi: skor gerçek değerlerle (kalite 50=2/4, teslim 100,
+> ncr 100, genel 83; kusur %1.1; bakiye 3700), orders json/csv(BOM+;)/
+> xlsx(PK), quality 4+1 xlsx 2 sayfa, finance 8700/5000/3700 + csv,
+> RBAC employee 403×3 + finance rolü 200+finance bloğu, izolasyon B 0/0/
+> skor null, admin companyId+firma kolonu + tümü, M-gate 403, audit
+> report.* 4, onboarding regresyon. Dersler: (1) node:sqlite "row value
+> misused" = parantezli değer listesi boolean bağlamda kullanıldı —
+> NCR_OPEN_STATUSES sabiti CASE WHEN/AND içine yazılırken 'status IN'
+> eklenmeli (3 yerde yakalandı: score CASE, orders subquery, kalite
+> yoktu); (2) client'ta ?format= birleşimi qs boşken & ile başlamamalı —
+> qf() yardımcısı; (3) aşama kurulum E2E'de sıra: aş1 → teknik onay →
+> aş3-8 → QC/paketleme → 9-11 → çıkış onayı → 12 (sıralı kapı her
+> kurulumda aynı); (4) Buffer.from(d,'binary') BOM kontrolünde BOM'u
+> bozar — ham byte kontrolü curl çıktısında değil dosyada yapılmalı.
+> **MASTER FAZ PLANI TAMAMLANDI: P1.1–P1.9 ✓ (FAZ 1–9) — FAZ 10 güvenlik
+> setleri her paket kabulünde yürütüldü.**

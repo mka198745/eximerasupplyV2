@@ -1227,11 +1227,58 @@ kartı (Master FAZ 9 — son faz).
 
 ---
 
+## 23) v31 — Üretici portalı P1.9: raporlar + CSV/Excel + performans skor kartı (Master FAZ 9 — son faz)
+
+- **Raporlar bölümü (üretici portalı):** Performans skor kartı — üretim
+  (toplam/aktif/tamamlanan sipariş, ortalama ilerleme, geciken), teslim
+  (zamanında/gecikmeli tamamlanan), kalite (QC sayıları, kusur oranı %, NCR
+  açık/kapanan) ve yetkiliyse finans (açık bakiye). Skorlar yalnız gerçek
+  kayıtlardan hesaplanır (uydurma yok); veri yoksa bileşen "—" gösterir.
+  Bileşen skorları: Kalite = uygun QC oranı, Teslim = zamanında teslim
+  oranı, NCR = kapanma oranı, Genel = bileşen ortalaması.
+- **CSV/Excel dışa aktarma:** Sipariş / Kalite / Finans raporları —
+  `format=xlsx` (exceljs, Türkçe güvenli) ve `format=csv` (UTF-8 BOM +
+  `;` ayraç — Excel Türkçe yerelinde düzgün açılır). Excel çıktıları çok
+  sayfalıdır (Kalite: Kayıtlar + NCR; Finans: Faturalar + Ödemeler).
+  İndirme bağlantıları oturum çereziyle çalışır (ayrı token gerekmez).
+- **RBAC:** 'reports' modülü — tüm üretici rolleri view (employee hariç);
+  rapor bazlı ek yetki: Sipariş raporu orders view, Kalite raporu quality
+  view, Finans raporu finance view ister. EXIMERA yönetimi ?companyId=
+  ile firma seçebilir (firma kolonu dahil edilir).
+- **Şema değişikliği YOK** — v9 aynen geçerli. Kurulum sonrası göç yok.
+
+### 23a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6; güncel sürüm zip'i v31):
+
+```bash
+mkdir -p ~/yedek-v31-$(date +%F) && cp data/*.sqlite ~/yedek-v31-$(date +%F)/
+bash scripts/restart.sh
+```
+
+### 23b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/uretici.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 9 (değişmedi)
+```
+
+Tarayıcı: üretici girişinde **Raporlar** bölümü — skor kartı değerleri
+canlı kayıtlardan gelir; Excel/CSV indirme bağlantılarını deneyin.
+
+### 23c) Master FAZ planı tamamlandı
+
+P1.1–P1.9 (Master FAZ 1–9) tamamlandı. FAZ 10 (güvenlik testleri) her
+paketin kabul setinde yürütüldü. Yeni talepler P2 planlamasına girer.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v30 (güncel)** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
+| **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |
+| **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
 | **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |
 | **v28** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
 | **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |

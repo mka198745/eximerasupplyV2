@@ -102,13 +102,36 @@ ls -la data/*.sqlite
 `.next/`, `node_modules/`, `src/`, `app/`, `public/`, `scripts/`, `docs/`, `package.json`,
 `guncelleme.md` güncellenir; `data/` dokunulmaz. `npm install` / build **çalıştırılmaz**.
 
-### 5) Restart (Passenger)
+### 5) Start / Stop / Restart — uygulama scriptleriyle (v29+)
+
+Artık uygulama içinde **start / stop / restart / status** scriptleri var
+(`scripts/` klasöründe; cPanel kurulumunda da çalışır). Restart işlemi
+**terminal kodlarıyla** yapılır:
 
 ```bash
-mkdir -p tmp && touch tmp/restart.txt
+# DURUM (çalışıyor mu / health):
+bash scripts/status.sh
+
+# DURDUR:
+bash scripts/stop.sh
+
+# BAŞLAT:
+bash scripts/start.sh
+
+# YENİDEN BAŞLAT (terminal kodu — stop + start + Passenger tetikleyici):
+bash scripts/restart.sh
 ```
 
-(Alternatif: cPanel → Setup Node.js App → Restart)
+Scriptler yalnız **bu kurulum köküne** ait ve hedef portu kullanacak
+süreçleri etkiler (PID dosyası `tmp/app.pid` + port + cmdline/cwd üçlü
+doğrulaması) — aynı sunucudaki ikinci kurulum (admin subdomain) farklı
+portta olduğu için **dokunulmaz**. Log: `logs/eximera.log`.
+
+Passenger (cPanel) notu: cPanel kurulumunda süreci panel yönetir;
+`scripts/restart.sh` ayrıca `tmp/restart.txt` dokunur (Passenger
+tetikleyicisi). Panel alternatifi: cPanel → Setup Node.js App → Restart.
+
+Eski yöntem de geçerli: `mkdir -p tmp && touch tmp/restart.txt`
 
 ### 6) Doğrulama
 
@@ -1121,11 +1144,40 @@ bölümleri görünür.
 
 ---
 
+## 21) v29 — Start/Stop/Restart scriptleri + canlıya alma güncellemesi (ops sürümü)
+
+- **Uygulama içi süreç yönetimi:** `scripts/start.sh` (başlat + health
+  bekleyen 30 sn), `scripts/stop.sh` (PID + port + cmdline/cwd üçlü
+  doğrulamalı durdurma — ikinci kurulum/admin dokunulmaz), `scripts/restart.sh`
+  (**terminal koduyla restart** — stop + start + `tmp/restart.txt`
+  Passenger tetikleyicisi), `scripts/status.sh` (durum + health).
+  npm karşılıkları: `npm run start-standalone` / `npm run stop` /
+  `npm run restart` / `npm run status`.
+- **Canlıya alma adım 5 güncellendi:** Restart artık uygulama scriptleriyle
+  `bash scripts/restart.sh`; eski `touch tmp/restart.txt` yöntemi de geçerli.
+- Kod değişikliği YOK — yalnız scripts/ + rehber + .gitignore. Şema v8 aynı.
+
+### 21a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6; güncel sürüm zip'i v29). Yedek + eski dosya
+silme + veri koruma kuralları aynen geçerlidir (BÖLÜM 1–4).
+
+### 21b) Doğrulama
+
+```bash
+bash scripts/status.sh     # → ÇALIŞIYOR + health
+bash scripts/restart.sh    # → stop + start ✓
+curl -s https://ALANADINIZ/api/health
+```
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v28 (güncel)** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
+| **v29 (güncel)** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |
+| **v28** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
 | **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
 | **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
 | v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |

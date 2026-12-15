@@ -8,7 +8,11 @@
   "scripts": {
     "start": "NODE_ENV=production node scripts/start-standalone.mjs",
     "build": "next build",
-    "admin:create": "node scripts/set-admin-password.mjs"
+    "admin:create": "node scripts/set-admin-password.mjs",
+    "start-standalone": "bash scripts/start.sh",
+    "stop": "bash scripts/stop.sh",
+    "restart": "bash scripts/restart.sh",
+    "status": "bash scripts/status.sh"
   },
   "dependencies": {
     "@simplewebauthn/browser": "^14.0.0",

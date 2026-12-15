@@ -295,3 +295,32 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > (4) RFQ'da tek kazanan — ikinci firma için ayrı RFQ gerekir; (5)
 > invoice_status rozeti iptal faturalarıyı yoksunmalı (en güncel anlamlı
 > durum).
+
+> **P1.8 DURUMU: TAMAMLANDI** (v30). Şema v9 (ai_rules + assistant_sessions +
+> assistant_messages; v8→v9 otomatik göç), manufacturerAssistant.ts motoru —
+> alıcı portalındaki portalAssistant ile aynı mimari: 8 rol-odaklı asistan
+> (orders/quality/finance/rfq/capacity/documents/onboarding/general), TR
+> intent + entity çıkarımı (EXM-PO/INV/RFQ/NCR regex), "uydurma yok" fallback,
+> şirket izolasyonlu parametrik sorgular (companyWhere; admin ?companyId=
+> seçebilir), DB-backed kurallar motor önceliği (ai_rules; bozuk regex yok
+> sayılır), onay kapılı aksiyon önerileri (engine mutasyon YAPMAZ → nav/api
+> + confirm). RBAC 'ai' v1 11 rol; modüllü asistanlar canAccessModule ister
+> (employee yalnız general). Uçlar: GET /ai/assistants (RBAC filtreli),
+> POST /ai/chat (asistan RBAC + mesaj ≤2000 + oturum izolasyonu),
+> GET /ai/sessions[/:id], kurallar CRUD (admin-only + M-gate).
+> Client: üretici AI Asistanlar bölümü (kartlar + sohbet modalı + öneri
+> chip'leri + aksiyon butonları + son konuşmalar), admin AI Kuralları sekmesi.
+> Test edildi: 8 asistan listesi, ORDERS_LIST/PO_DETAIL/NO_DELAYED/
+> OPEN_NCR_LIST/QC_STATS/BALANCE/INVOICE_DETAIL/ONBOARDING_STATUS/NO_MATCH/
+> GENERAL_HELP, DB_RULE önceliği + pasifleştir geri dönüş + silme, kural
+> CRUD + bozuk regex 400, RBAC employee liste=general + chat 403/200,
+> izolasyon B→A oturum GET/POST 404, admin companyId sohbet + oturum
+> listesi, mesaj 2500 → 400, geçersiz asistan 400, audit ai.* 9,
+> M-gate /service/ai 404, onboarding regresyon. Dersler: (1) motor
+> sorgularında get() çağrısına val bind etmeyi unutma — clause yazıp bind
+> unutursan node:sqlite null bağlar, boş sonuç döner (orders çalıştı ama
+> QC/bakiye boştu — ilk E2E'de yakalandı); (2) kolon adları şemadan
+> doğrulanmalı: capacity_plans.period/planned_monthly/actual_monthly (title
+> yok), manufacturer_documents.expiry_date (expires_at değil) ve bu iki
+> tabloda deleted_at YOK; factory_audits.total_score/max_score/audit_date
+> (score/completed_at değil).

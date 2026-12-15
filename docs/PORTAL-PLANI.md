@@ -225,3 +225,18 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > teklif yok), çekilme, RBAC production 403/finance 200+403, org izolasyonu
 > 404, M-gate 403, onboarding/ürün regresyonu. P1.5: EXM-PO + numune + WIP
 > (teknik onaysız seri üretim başlamaz).
+
+> **P1.5 DURUMU: TAMAMLANDI** (v26). Şema v6 (purchase_orders + po_items +
+> po_stages + samples + integration_events; v5→v6 otomatik göç + po_stages
+> created_at ALTER dersi), EXM-PO (kabul tekliften dönüşüm + manuel;
+> Idempotency-Key + quote-idempotency çift kayıt koruması — E2E ile kanıtlı),
+> PO kabul/red, 12 aşamalı WIP (sıralı ilerleme; aşama 2 = teknik onay kapısı
+> yalnız admin — Master kuralı sunucuda; aşama 7+ için kapı şartı; otomatik
+> durumlar uretimde/hazir/tamamlandi), gecikme bildirim + revize, numune
+> akışı (EXM-NUM), RBAC 'orders', /integration-events admin görünürlüğü.
+> Test edildi: prefill, idempotency×2, sıralı 400×2, teknik onay 403/admin,
+> 1→12 tam akış, 16 event, gecikme isDelayed/revize, numune tam akış, RBAC
+> production ok / finance 200+403, izolasyon 404, M-gate 403, internal_note
+> sızıntı YOK, onboarding/ürün regresyonu. Ders: INSERT kolonu şemada eksikse
+> ilk E2E'de yakalanır → şema+CREATE+ALTER üçlüsü birlikte güncellenmeli.
+> P1.6: kalite kayıtları + NCR + etiket PDF.

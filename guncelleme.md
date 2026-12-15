@@ -953,11 +953,66 @@ numune yönetimi + üretim planı + 12 aşamalı WIP + gecikme yönetimi
 
 ---
 
+## 18) v26 — Üretici portalı P1.5: EXM-PO + numune + 12 aşamalı üretim takibi + gecikme (Talep 28, Master FAZ 5)
+
+- **Şema v6** (ureteri.sqlite — ilk boot'ta v5→v6 OTOMATİK göç):
+  `purchase_orders` + `po_items` + `po_stages` + `samples` +
+  `integration_events`.
+- **EXM-PO (sipariş):** EXIMERA iç birimi kabul edilmiş teklifi
+  **"Siparişe Dönüştür"** ile siparişe çevirir (EXM-PO-2026-0001) veya manuel
+  sipariş açar. Çift kayıt koruması: her aktarım `integration_events`'e
+  yazılır + idempotency anahtarı (aynı tekliften ikinci PO oluşmaz).
+  Üretici siparişi **Kabul/Red** eder (gerekçe notlu).
+- **12 aşamalı üretim takibi (WIP):** Sipariş Kabulü → **Teknik Onay
+  (EXIMERA kapısı)** → Hammadde → Malzeme Giriş Kontrolü → Ön Üretim
+  Numunesi → Planlama → **Seri Üretim** → Inline Kalite → Final Kalite →
+  Paketleme → Sevkiyat Hazırlığı → Sevk/Teslim. Aşamalar sıralı ilerler;
+  **aşama 2'yi yalnız EXIMERA tamamlar — teknik onaysız seri üretim
+  başlamaz (Master kuralı, sunucuda zorunlu)**. Aşama 11 bitince
+  "Sevkiyata Hazır", 12 bitince "Tamamlandı" otomatik geçer.
+- **Gecikme yönetimi:** teslim tarihi yaklaşan/geçen siparişlerde GECİKTİ
+  rozeti; üretici gecikme bildirimi (neden + önerilen yeni tarih), EXIMERA
+  teslim tarihini revize eder.
+- **Numune yönetimi:** EXM-NUM numaralı talepler — EXIMERA açar, üretici
+  sevk bilgisi (kargo/takip no) girer, EXIMERA alındı → onay/red (+not).
+- **RBAC:** 'orders' modülü — owner/admin/üretim/kalite düzenler;
+  satış/depo/finans/belge/izleyici görüntüler.
+
+### 18a) Canlıya alma
+
+Standart adımlar (BÖLÜM 0–6 + 8a; HER İKİ kurulum v26 zip'iyle) + ZORUNLU yedek:
+
+```bash
+mkdir -p ~/yedek-v26-$(date +%F) && cp data/*.sqlite ~/yedek-v26-$(date +%F)/
+```
+
+İlk boot'ta ureteri.sqlite **v5→v6 göçü otomatik** (mevcut veriler korunur).
+
+### 18b) Doğrulama
+
+```bash
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ureteri.sqlite');console.log('şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → şema: 6
+```
+
+Tarayıcı: RFQ akışında teklif kabul edin → **Siparişe Dönüştür** → üretici
+girişinde **Siparişler (EXM-PO)** → Siparişi Kabul Et → Üretim Takibi'nde
+aşamaları ilerletin (aşama 2'yi EXIMERA tamamlar) → 12. aşamada sipariş
+"Tamamlandı". Numuneler tablosunda sevk/karar akışını deneyin.
+
+### 18c) Bir sonraki faz
+
+**P1.6 (zip v27):** kalite kayıtları + NCR + düzeltici faaliyet + paketleme +
+EXIMERA etiket PDF + fabrika çıkış hazırlığı (Master FAZ 6).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v25 (güncel)** | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
+| **v26 (güncel)** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
+| v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
 | v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
 | v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
 | **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |

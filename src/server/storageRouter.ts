@@ -200,7 +200,7 @@ storageRouter.get('/portal-resolve', async (req,res) => {
       ? (await getWorkStore('uretici').db.prepare('SELECT sector FROM companies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { sector: string } | undefined)
       : undefined;
     const sector = company?.sector && WORK_SECTORS.uretici.has(company.sector) ? company.sector : null;
-    res.json({ portal:'uretici', sector, redirect: sector ? `/uretici/${sector}` : '/uretici', label:'Üretici Portalı' });
+    res.json({ portal:'uretici', sector, redirect: sector ? `/uretici/${sector}` : '/giris', label:'Üretici Portalı' }); // v37: sektör çözülemeyen üretici tekrar girişe döner (/ureteri landing kaldırıldı)
     return;
   }
   if (role in WORK_ROLE_LABELS.hizmet) {

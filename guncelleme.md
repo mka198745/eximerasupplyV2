@@ -1384,11 +1384,32 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 ---
 
+## 29) v37 — /ureteri sektör seçim sayfası kaldırıldı (tek giriş: /giris)
+
+- **/ureteri (sektörsüz) artık portal giriş sayfası DEĞİL** — açılışta
+  /giris'e yönlendirilir (client redirect; "Portala yönlendiriliyorsunuz…"
+  ekranı). Portal girişinin tek noktası birleşik /giris sayfasıdır.
+- **/ureteri/<sektor> rotaları ETKİLENMEDİ** — /ureteri/fabrika,
+  /ureteri/orta_olcek vb. kendi bağımsız rotalarıdır; WorkPortal login +
+  portal aynen çalışır (bu sayfalarda portalın kendi giriş ekranı da
+  korunur). /hizmet landing'i isteğe bağlı kaldırılmadı.
+- **Edge case:** Şirket sektörü çözülemeyen üretici kullanıcısı
+  portal-resolve fallback'i artık /giris'e döner (eski /ureteri yerine).
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 29a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v37). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v36 (güncel)** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
+| **v37 (güncel)** | /ureteri sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /ureteri/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `b8336ad245f3` |
+| **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
 | **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
 | **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
 | **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |

@@ -51,6 +51,17 @@ import { ContactPage } from './components/sections/ContactPage';
 import { AboutPage } from './components/sections/AboutPage';
 import { BuyerPortal } from './components/portal/BuyerPortal';
 import { WorkPortal, parseWorkPortalPath } from './components/portal/WorkPortal';
+
+/** v37 — /ureteri sektör seçim landing'i kaldırıldı: portal girişinin tek noktası /giris.
+ *  /ureteri/<sektor> (örn. /ureteri/fabrika) ETKİLENMEZ — kendi rotasıdır. */
+function UreticiLandingRedirect() {
+  useEffect(() => { window.location.replace('/giris'); }, []);
+  return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center">
+      <div className="text-sm text-slate-400 font-bold">Portala yönlendiriliyorsunuz…</div>
+    </div>
+  );
+}
 import { UnifiedLogin } from './components/portal/UnifiedLogin';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
@@ -471,7 +482,11 @@ export default function App() {
       ) : isPortalPage ? (
         <BuyerPortal />
       ) : workPortalRoute ? (
-        <WorkPortal group={workPortalRoute.group} sector={workPortalRoute.sector} />
+        workPortalRoute.group === 'uretici' && !workPortalRoute.sector ? (
+          <UreticiLandingRedirect />
+        ) : (
+          <WorkPortal group={workPortalRoute.group} sector={workPortalRoute.sector} />
+        )
       ) : (
       <>
       {/* Skip to main content — accessibility */}

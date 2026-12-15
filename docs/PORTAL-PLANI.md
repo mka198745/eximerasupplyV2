@@ -408,3 +408,14 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > dokunulmadı. v35 ile aynı görsel dil. Test: admin kök 200 + passkey/
 > status 200 (port 3001 izole kurulum). Ders: pkill -f kendi bash
 > komut satırını da yakalar — "[s]" regex hilesi kullan.
+
+> **P2.6 DURUMU: TAMAMLANDI** (v37). /ureteri (sektörsüz) kaldırıldı →
+> client redirect /giris (UreticiLandingRedirect bileşeni, App.tsx route
+> koşulu 'ureteri' && !sector). /ureteri/<sektor> rotaları bağımsız —
+> parseWorkPortalPath sector'lı döner, WorkPortal aynen (birim testi:
+> parse('/ureteri/fabrika') → sector:'fabrika'). storageRouter
+> portal-resolve fallback '/ureteri' → '/giris' (sektör çözülmeyen
+> üretici). /hizmet landing kaldırılmadı (isteğe bağlı). Ders: landing
+> kaldırırken yalnız sector-null koşuluna dokunmak yeterli — sektörlü
+> rotalar ayrı dal; harici bare-link yokluğu grep'le doğrulandı
+> (Header 'Portal' butonu v22'den beri /giris'e sabit).

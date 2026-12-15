@@ -162,6 +162,17 @@ canlıya iner; master prompt işi bu kemiğe etini et işi olarak biner.
 > yükleme/indirme/sahte dosya reddi/events/skor/RBAC 403/10-10 akışı/hizmet
 > kilitleri. P1.3: ürün kartı + versiyonlama + kapasite yönetimi.
 
+> **P1.3 DURUMU: TAMAMLANDI** (v24). Şema v4 (product_categories seed'li +
+> manufacturer_products + product_versions + capacity_plans; v3→v4 otomatik
+> göç, MySQL aynası), ürün kartı (HS/GTİP, MOQ, termin, fiyat aralığı, specs
+> ≤30), otomatik sürüm snapshot'ları, yayın akışı (owner talep → admin
+> yayinda/reddedildi+not; yayında içerik/durum kilitli), admin yönetimli
+> kategoriler, kapasite planı upsert + kullanım %, RBAC 'products'+'capacity'
+> modülleri. Test edildi: göç/kategori CRUD/UNIQUE/403, sürüm v1→v3, 5×400
+> doğrulama, yayın kilidi (durum+içerik+silme), kapasite upsert/izolasyon,
+> org izolasyonu 404, onboarding regresyon. Ders: temizlikte LIKE 'a_%'
+> '_' jokeriyle admin'i sildi → IN+exact ad kuralı. P1.4: RFQ (EXM-RFQ).
+
 ---
 
 ## 4. Master Prompt'tan beklenenler (üretici — kontrol listesi)

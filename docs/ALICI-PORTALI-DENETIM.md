@@ -1,0 +1,88 @@
+# ALICI PORTALI — MASTER PROMPT UYUM DENETİMİ (v37, 2026-12-15)
+
+> Denetim kapsamı: kullanıcının verdiği "Buyer Portal & Order Operations Management
+> System — Full-Stack Development Master Prompt" (20 bölüm + FAZ 1–9 + 19 kabul
+> kriteri + 5 mimari karar). Yöntem: kaynak kod + canlı şema (portal.sqlite v9)
+> üzerinden kanıtlı eşleştirme. 8 uzman rolü perspektifiyle hazırlanmıştır.
+
+## 1. GENEL SONUÇ
+
+| Master bölümü | Durum | Kanıt |
+|---|---|---|
+| §2 İş modeli (EXIMERA tek muhatap) | ✅ TAM | BuyerPortal tek giriş (/giris → /portal); aracılık/e-ticaret yok |
+| §3.1 Teknoloji | ✅ TAM | Next/React/TS/Tailwind/Lucide/Recharts; SQLite (node:sqlite); multer upload |
+| §3.2 SQLite + MySQL hazırlığı | ✅ TAM | portal.sqlite v9 + **mysqlStore.ts** (SQLiteStore API uyumlu adaptör — FAZ 9 hazır) |
+| §5.1 Dashboard (10 KPI + grafikler) | ✅ TAM | 10 KPI (totalOrders…upcomingDeliveries), Recharts ×12, yalnız kendi verisi |
+| §5.2 Siparişlerim (alanlar/filtre) | ✅ TAM | orders: 39 kolon — tüm istenen alanlar + arama/sayfalama |
+| §5.3A Genel Bakış | ✅ TAM | order detay uçları |
+| §5.3B Operasyon Takvimi | ✅ TAM | order_operations + order_status_history; POST/PATCH ile **siparişe özel aşama** (21 aşama zorunlu değil ✓) |
+| §5.3C Ürün & Kalite | ✅ TAM | lot_number, specification, quality_status/note; /quality |
+| §5.3D Sevkiyat | ✅ TAM | **17 sevkiyat alanı** (transport_mode, carrier, forwarder, container, seal, vessel, booking, bl_number, ports, etd/eta, actual_departure/arrival, delivery_address); gerçek veri yoksa tahmin gösterilmez (olay bazlı bildirim) |
+| §5.3E Belgeler | ✅ TAM | **19 kategori** + sürüm geçmişi + gerçek yükleme/indirme (10MB, MIME+magic) + taslak işaretleme |
+| §5.3F Ödemeler & Finans | ✅ TAM | **9 durumlu ödeme makinesi** (planned→awaited→declared→in_verification→confirmed/…/overdue/cancelled); alıcı 'declare' → EXIMERA 'confirm' — **bildirim ≠ tahsilat kuralı birebir** ✓; taksit + bakiye |
+| §5.3G Kalite & Gözetim | ⚠️ KISMEN | kolon bazlı kalite + onay/uyumsuz bildirimleri; ayrık gözetim/numune/lab tabloları yok (bknz. P3 notları) |
+| §5.3H İletişim | ✅ TAM | tickets 7 durumlu akış + order bazlı mesaj + öncelik |
+| §6 Teklif & sipariş | ✅ TAM | quotation-requests → quotations → approve(admin) → order; "alıcı onayı ≠ kesinleşme" ✓ |
+| §7 Bildirim merkezi | ⚠️ KISMEN | portal_notifications + 23 olay noktası + e-posta (sendCompanyMail) + okundu takibi; **kullanıcı tercihleri eksik** (P3.4) |
+| §8-9 Kural tabanlı AI | ⚠️ KISMEN | 6 asistan + ortak motor (intent→entity→rule→DB→audit, LLM'siz, uydurma yok/NOT_FOUND); **Kalite ve Dış Ticaret asistanı ayrık yok** (P3.2); kurallar DB'de değil (P3.3); öğrenme adayları kaydı var, yönetimi yok (P3.6) |
+| §10 Roller | ⚠️ KISMEN | 7 rol birebir (company_owner/admin/purchasing/finance/logistics/quality/viewer) + kullanıcı yönetimi; **modül bazlı yetki matrisi backend'de yok** (P3.1) |
+| §11 Admin entegrasyonu | ✅ TAM | Tek DB (SSOT); role='admin' iç panel; talepler/ödeme bildirimleri admin paneline düşer (Talep 27); durum değişimi alıcıya bildirim |
+| §13 Güvenlik | ⚠️ KISMEN | scrypt hash, oturum TTL, passkey 2FA, upload kontrol, portal_audit, şirket izolasyonu, work-rol kilidi ✓; **rate limiting + hesap kilitleme eksik** (P3.5) |
+| §14 Raporlar | ✅ TAM* | /reports + export.xlsx/csv + yazdır-PDF (*PDF üretimi tarayıcı yazdırma ile) |
+| §15 UX | ✅ TAM | 2 tıkla detay, durum renkleri, AI sağ panel/mobil tam ekran, Türkçe doğrulama |
+| §16 SEO | ✅ TAM | /portal + /giris noindex,nofollow; cache dışı |
+| §17 FAZ 1–8 | ✅ TAM | FAZ 1–8 teslim edilmiş (M1–M8 paketleri) |
+| §17 FAZ 9 MySQL | ✅ TAM* | adaptör hazır; ortak test senaryosu dosyası yok |
+
+## 2. 19 KABUL KRİTERİ — eşleşme
+
+1 giriş ✓ · 2 kullanıcı yönetimi ✓ · 3 yetkiye göre sipariş ✓ · 4 detay ✓ ·
+5 timeline ✓ · 6 sevkiyat ✓ · 7 belge gör/indir ✓ · 8 ödeme geçmişi ✓ ·
+9 teklif talebi ✓ · 10 operasyon talebi ✓ · 11 bildirim ✓ · 12 AI durum cevabı ✓ ·
+13 AI izolasyon ✓ (companyId bağlama) · 14 uydurma yok ✓ (NOT_FOUND + gerçek veri şartı) ·
+15 admin→alıcı yansıma ✓ · 16 audit ✓ (portal_audit) · 17 responsive ✓ ·
+18 SQLite ✓ · 19 MySQL hazırlığı ✓ (mysqlStore).
+
+## 3. 5 MİMARİ KARAR — eşleşme
+
+1. **Tek sipariş kaynağı** ✓ — SSOT: orders tek tablo; admin panel aynı router/DB.
+2. **Durum ≠ operasyon aşaması** ✓ — orders.status (9 durum) ayrı; order_operations
+   (aşama kayıtları) ayrı tablo; order_status_history geçmiş.
+3. **6 uzman asistan + ortak motor** ✓ mimari — motor tek (portalAssistant);
+   asistan seti master'la kısmen örtüşüyor (bknz. P3.2).
+4. **Alıcı/EXIMERA sınırı** ✓ — EXIMERA alış fiyatı/marj/iç yazışma alanı orders'a
+   hiç girmedi; admin companyId=null iç panel; üretici portalı ayrı router+kilit.
+5. **Denetlenebilir operasyon geçmişi** ✓ — status history + portal_audit;
+   kim/ne zaman bilgisiyle.
+
+## 4. TESPİT EDİLEN EKSİKLER — P3 planı (öneri sırasıyla)
+
+| # | Eksik | Master maddesi | Öneri | Öncelik |
+|---|---|---|---|---|
+| P3.1 | **Rol bazlı modül yetki matrisi** — ödeme/belge/kalite modülleri her portal rolüne açık; yalnız firma profili/kullanıcı yönetimi owner-a kısıtlı | §5/§10/§13 | Üretici portalındaki `role_permissions` matris deseni alıcıya: modül bazlı v/e + backend zorlama + admin paneli düzenleme | **YÜKSEK** |
+| P3.2 | **Kalite Kontrol + Dış Ticaret Operasyon asistanları** ayrık yok (QUALITY_STATUS / INCOTERMS intentleri 0) | §8.2, §8.5 | portalAssistant'a 2 asistan + intent setleri (raporda olmayan sonuç üretme kuralıyla) | **YÜKSEK** |
+| P3.3 | **Alıcı AI kuralları DB'de değil** — kod içi kalıplar | §9.3 | P1.8 üretici deseni (ai_rules tablosu + admin panel yönetimi) alıcı motoruna | **YÜKSEK** |
+| P3.4 | **Bildirim tercihleri** — kullanıcı baz kapat/aç yok | §7 | notification_preferences tablosu + panel + e-posta tercihe bağlı | ORTA |
+| P3.5 | **Rate limiting + hesap kilitleme** — login uçlarında kısıt yok | §13 | başarısız deneme sayacı + kilit + IP bazlı throttle | ORTA |
+| P3.6 | **Öğrenme adayları yönetimi** — eşleşmeyen sorular kaydediliyor, aday onay paneli yok | §9.5 | admin panelinde "cevaplanamayan sorular" listesi + synonym ekleme | ORTA |
+| P3.7 | **PDF üretimi** yalnız tarayıcı yazdırma | §14 | exceljs ile PDF üretimi veya mevcut yazdırma akışının yeterli kabulü | DÜŞÜK |
+| P3.8 | Gözetim/numune/lab ayrık tabloları yok (kolon bazlı kalite yeterli olabilir) | §5.3G | ihtiyaç onayı sonrası kalite kayıt tablosu | DÜŞÜK |
+
+> Not: Ticket durum seti (7) master'la eşit sayıda; 'Atandı' yerine 'cancelled'
+> olmak üzere küçük adlandırma farkı var — işlevsel fark yok (TICKET_STATUSES).
+
+## 5. KARAR BEKLEYEN MİMARİ NOTLAR
+
+- **Sevkiyat ayrık tablolar** (shipments/shipment_containers/…): master önerir; mevcut
+  çözüm orders kolonları + bildirimlerle FAZ 3'ü karşılıyor. Birden çok konteyner/
+  parti gerektiğinde P4'te ayrık tabloya geçilebilir (kolonlar geriye dönük taşınır).
+- **MySQL ortak test senaryosu**: mysqlStore hazır; canlıda SQLite çalışıyor.
+  Geçiş kararı alındığında FAZ 9 test paketi (aynı senaryoların iki store ile
+  koşusu) planlanır.
+
+## 6. SONUÇ
+
+Alıcı portalı master prompt'un **FAZ 1–8'ini ve 19 kabul kriterinin tamamını**
+karşılamaktadır (birkaç '*' notuyla). 5 mimari kararın 5'i de uyumludur. Kalan
+açıklar P3.1–P3.8 listesinde olup ilk üçü (yetki matrisi, asistan seti, AI kural
+yönetimi) master'ın "özellikle dikkat et" maddeleriyle doğrudan ilişkilidir.

@@ -430,6 +430,40 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_po_messages_po ON po_messages(po_id);
         INSERT OR IGNORE INTO schema_migrations VALUES(8,datetime('now'));
       `);
+      // v9 — Manufacturer Portal FAZ 8 (P1.8): 8 AI asistanı + DB-backed kurallar
+      // (admin yönetimli) + kalıcı sohbet oturumları (uydurma yok prensibi).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS ai_rules(
+          id TEXT PRIMARY KEY, rule_key TEXT UNIQUE,
+          assistant_id TEXT NOT NULL,
+          pattern TEXT NOT NULL,
+          reply TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 100,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          updated_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_rules_assistant ON ai_rules(assistant_id, enabled);
+        CREATE TABLE IF NOT EXISTS assistant_sessions(
+          id TEXT PRIMARY KEY,
+          assistant_id TEXT NOT NULL,
+          company_id TEXT,
+          title TEXT NOT NULL,
+          created_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_asst_sess_company ON assistant_sessions(company_id, updated_at);
+        CREATE TABLE IF NOT EXISTS assistant_messages(
+          id TEXT PRIMARY KEY,
+          session_id TEXT NOT NULL REFERENCES assistant_sessions(id) ON DELETE CASCADE,
+          role TEXT NOT NULL,
+          content TEXT NOT NULL,
+          intent TEXT,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_asst_msg_session ON assistant_messages(session_id, created_at);
+        INSERT OR IGNORE INTO schema_migrations VALUES(9,datetime('now'));
+      `);
     }
     if (this.role === 'portal') {
       // FAZ 1: Buyer Portal

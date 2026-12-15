@@ -5,7 +5,7 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
-import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download, ReceiptText, MessageSquareText, Paperclip } from 'lucide-react';
+import { Plus, X, Factory as FactoryIcon, FileText, Check, MapPin, Package as PackageIcon, Gauge as GaugeIcon, History, Pencil, Trash2, Send, ClipboardList, Truck, AlertTriangle, ShieldCheck as QualityIcon, Download, ReceiptText, MessageSquareText, Paperclip, Bot, CornerDownLeft } from 'lucide-react';
 
 export type ProducerPerms = Record<string, { v: boolean; e: boolean }>;
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -2055,6 +2055,164 @@ export function ProducerMessagesSection({ apiBase, perms, flash, internal }: { a
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ── AI Asistanlar (P1.8): 8 rol-odaklı asistan, kural tabanlı (uydurma yok) ── */
+interface AiAssistantDef { id: string; name: string; description: string; greeting: string; suggestions: string[] }
+interface AiAction { label: string; action: 'nav' | 'api'; target?: string; method?: string; body?: Record<string, unknown>; confirm?: string }
+interface AiMsg { id: string; role: 'user' | 'assistant'; content: string; intent: string | null; created_at: string; suggestions?: string[] | null; actions?: AiAction[] | null }
+interface AiSessionRow { id: string; assistant_id: string; title: string; messages: number; updated_at: string }
+
+export function ProducerAiSection({ apiBase, perms, flash, internal, onNavigate }: { apiBase: string; perms: ProducerPerms; flash: (m: string, err?: boolean) => void; internal: boolean; onNavigate?: (nav: string) => void }) {
+  const [assistants, setAssistants] = useState<AiAssistantDef[] | null>(null);
+  const [active, setActive] = useState<AiAssistantDef | null>(null);
+  const [sessionId, setSessionId] = useState('');
+  const [msgs, setMsgs] = useState<AiMsg[]>([]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [sessions, setSessions] = useState<AiSessionRow[]>([]);
+
+  const loadAssistants = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/ai/assistants`); setAssistants(r.assistants); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Asistanlar alınamadı.'); }
+  }, [apiBase]);
+  useEffect(() => { loadAssistants(); }, [loadAssistants]);
+
+  const loadSessions = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/ai/sessions`); setSessions(r.sessions || []); } catch { setSessions([]); }
+  }, [apiBase]);
+  useEffect(() => { loadSessions(); }, [loadSessions]);
+
+  const openSession = async (row: AiSessionRow) => {
+    try {
+      const r = await apiRequest(`${apiBase}/ai/sessions/${row.id}`);
+      const def = (assistants || []).find(a => a.id === row.assistant_id) || null;
+      setActive(def); setSessionId(row.id); setMsgs(r.messages || []);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Konuşma açılamadı.'); }
+  };
+
+  const send = async (text?: string) => {
+    const message = (text ?? input).trim();
+    if (!active || !message) return;
+    setBusy(true); setError('');
+    try {
+      const body: Record<string, unknown> = { assistantId: active.id, message };
+      if (sessionId) body.sessionId = sessionId;
+      const r = await apiRequest(`${apiBase}/ai/chat`, { method: 'POST', body: JSON.stringify(body) });
+      setSessionId(r.sessionId);
+      setMsgs(m => [...m,
+        { id: `u-${Date.now()}`, role: 'user', content: message, intent: null, created_at: new Date().toISOString() },
+        { id: r.messageId || `a-${Date.now()}`, role: 'assistant', content: r.reply, intent: r.intent, created_at: new Date().toISOString(), suggestions: r.suggestions || null, actions: r.actions || null },
+      ]);
+      setInput('');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Yanıt alınamadı.'); }
+    finally { setBusy(false); }
+  };
+
+  const runAction = async (a0: AiAction) => {
+    if (a0.action === 'nav') { setActive(null); onNavigate?.(a0.target || 'dashboard'); return; }
+    if (a0.confirm && !window.confirm(a0.confirm)) return;
+    try {
+      await apiRequest(`${apiBase}${a0.target}`, { method: a0.method || 'POST', body: JSON.stringify(a0.body || {}) });
+      flash(`${a0.label} tamamlandı.`);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Aksiyon başarısız.', true); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <h2 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><Bot size={18} className="text-blue-600" /> AI Asistanlar</h2>
+      <p className="text-sm text-slate-500">{internal
+        ? 'Rol-odaklı 8 asistan — yanıtlar canlı kayıtlardan üretilir (uydurma yok). Aksiyonlar yalnız sizin onayınızla çalışır.'
+        : 'Rol-odaklı asistanlar — sipariş, kalite, finans, teklif ve daha fazlası hakkında canlı kayıtlarınıza dayalı yanıt alırsın. Soracağınız soruya göre yanıt üretilir; veri yoksa asistan açıkça söyler.'}</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+
+      {assistants === null && <div className="rounded-2xl border border-slate-200 bg-white px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+      <div className="grid gap-3 md:grid-cols-2">
+        {(assistants || []).map(a0 => (
+          <button key={a0.id} onClick={() => { setActive(a0); setSessionId(''); setMsgs([]); setError(''); }} className="text-left rounded-2xl border border-slate-200 bg-white p-4 hover:border-blue-300 hover:shadow-sm transition">
+            <div className="flex items-center gap-2 font-bold text-slate-900"><Bot size={15} className="text-blue-600" /> {a0.name}</div>
+            <div className="text-xs text-slate-500 mt-1">{a0.description}</div>
+          </button>
+        ))}
+      </div>
+
+      {sessions.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="text-sm font-bold text-slate-700 mb-2">Son konuşmalar</div>
+          <div className="space-y-1">
+            {sessions.slice(0, 6).map(s0 => (
+              <button key={s0.id} onClick={() => openSession(s0)} className="w-full text-left flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 hover:bg-slate-50 rounded-lg px-2 py-1.5">
+                <span className="font-bold text-slate-700">{(assistants || []).find(a0 => a0.id === s0.assistant_id)?.name || s0.assistant_id}</span>
+                <span className="truncate max-w-[50%]">{s0.title}</span>
+                <span className="text-slate-400">{s0.messages} mesaj · {new Date(s0.updated_at).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {active && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setActive(null)}>
+          <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col p-6" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2"><Bot size={18} className="text-blue-600" /> {active.name}</h3>
+              <button onClick={() => setActive(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            <div className="flex-1 overflow-y-auto py-3 space-y-2 min-h-[220px]">
+              {msgs.length === 0 && <div className="text-sm text-slate-500 bg-blue-50 rounded-2xl px-3 py-2">{active.greeting}</div>}
+              {msgs.map(m0 => {
+                const mine = m0.role === 'user';
+                return (
+                  <div key={m0.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
+                    <div className={`max-w-[80%] rounded-2xl px-3 py-2 text-sm ${mine ? 'bg-[#1F5EFF] text-white' : 'bg-slate-100 text-slate-800'}`}>
+                      <div className="whitespace-pre-wrap break-words">{m0.content}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            {msgs.length === 0 && (
+              <div className="flex flex-wrap gap-2 pb-2">
+                {active.suggestions.map(s0 => <button key={s0} onClick={() => send(s0)} disabled={busy} className="px-3 py-1.5 rounded-full border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{s0}</button>)}
+              </div>
+            )}
+            {(() => {
+              const last = msgs[msgs.length - 1];
+              if (!last || last.role !== 'assistant') return null;
+              return (
+                <div className="flex flex-wrap items-start justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap gap-2">
+                    {(last.suggestions || []).slice(0, 3).map(s0 => <button key={s0} onClick={() => send(s0)} disabled={busy} className="px-3 py-1.5 rounded-full border border-slate-300 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">{s0}</button>)}
+                  </div>
+                  <AiActionRow actions={last.actions || []} onNav={nav => { setActive(null); onNavigate?.(nav); }} onApi={runAction} />
+                </div>
+              );
+            })()}
+            <div className="pt-3 border-t border-slate-200 flex items-end gap-2">
+              <textarea value={input} onChange={e => setInput(e.target.value)} rows={2} placeholder="Sorunuzu yazın… (Ctrl+Enter ile gönder)" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm" onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); } }} />
+              <button onClick={() => send()} disabled={busy || !input.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50 inline-flex items-center gap-1"><CornerDownLeft size={13} /> Sor</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── AI asistan yanıtlarındaki öneriler + aksiyonlar (onay kapılı) ──
+   Not: actions üretici asistan yanıtıyla gelir; ProducerAiSection içinde
+   send() sonucundaki r.actions render edilir. Aşağıdaki bileşen bunun
+   paylaşılan görünümüdür (düzenli kullanım için). */
+export function AiActionRow({ actions, onNav, onApi }: { actions: AiAction[]; onNav: (nav: string) => void; onApi: (a: AiAction) => void }) {
+  if (!actions.length) return null;
+  return (
+    <div className="flex flex-wrap gap-2 pt-1">
+      {actions.map(a0 => a0.action === 'nav'
+        ? <button key={a0.label} onClick={() => onNav(a0.target || 'dashboard')} className="px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100">{a0.label}</button>
+        : <button key={a0.label} onClick={() => onApi(a0)} className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">{a0.label}</button>)}
     </div>
   );
 }

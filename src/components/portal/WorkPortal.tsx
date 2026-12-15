@@ -7,11 +7,11 @@
  * Sektöre özel iş modülleri P1/P2'de bu iskelete biner.
  */
 import { useState, useEffect, useCallback } from 'react';
-import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users, LayoutDashboard, Globe2, Package, Gauge, FileText, ClipboardList, ShieldCheck as QualityIcon, ReceiptText, MessageSquareText } from 'lucide-react';
+import { LogOut, ShieldCheck, Fingerprint, Check, X, KeyRound, Building2, Users, LayoutDashboard, Globe2, Package, Gauge, FileText, ClipboardList, ShieldCheck as QualityIcon, ReceiptText, MessageSquareText, Bot } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { SECTOR_PROFILES, sectorsOfGroup, GROUP_LABELS, apiBaseOf, type PortalGroup, type SectorProfile } from '../../lib/sectorProfiles';
 import { PortalPasskeyModal } from './PortalPasskeyModal';
-import { ProducerProfileSection, ProducerFactoriesSection, ProducerProductsSection, ProducerCapacitySection, ProducerRfqSection, ProducerOrdersSection, ProducerQualitySection, ProducerFinanceSection, ProducerMessagesSection, ProducerDocumentsSection, ProducerAuditsSection, ProducerOnboardingCard, type ProducerPerms } from './ProducerPanel';
+import { ProducerProfileSection, ProducerFactoriesSection, ProducerProductsSection, ProducerCapacitySection, ProducerRfqSection, ProducerOrdersSection, ProducerQualitySection, ProducerFinanceSection, ProducerMessagesSection, ProducerAiSection, ProducerDocumentsSection, ProducerAuditsSection, ProducerOnboardingCard, type ProducerPerms } from './ProducerPanel';
 import { cn } from '../../utils/cn';
 
 interface WorkMe {
@@ -315,12 +315,13 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
       { id: 'quality', label: profile!.nav[7]?.label || 'Kalite & Paketleme', icon: QualityIcon, show: moduleVisible('quality') },
       { id: 'finance', label: profile!.nav[8]?.label || 'Fatura & Ödemeler', icon: ReceiptText, show: moduleVisible('finance') },
       { id: 'messages', label: profile!.nav[9]?.label || 'Mesajlar', icon: MessageSquareText, show: moduleVisible('messages') },
-      { id: 'documents', label: profile!.nav[10]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
-      { id: 'audits', label: profile!.nav[11]?.label || 'Denetimler', icon: Building2, show: moduleVisible('audits') },
+      { id: 'ai', label: profile!.nav[10]?.label || 'AI Asistanlar', icon: Bot, show: moduleVisible('ai') },
+      { id: 'documents', label: profile!.nav[11]?.label || 'Belgelerim', icon: Building2, show: moduleVisible('documents') },
+      { id: 'audits', label: profile!.nav[12]?.label || 'Denetimler', icon: Building2, show: moduleVisible('audits') },
     ] : [
       { id: 'company', label: profile!.nav[1]?.label || 'Firma Profili', icon: Building2, show: true },
     ]),
-    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 12 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
+    ...((isOwner || isInternal || !!perms?.users?.v) ? [{ id: 'users', label: profile!.nav[isProducer ? 13 : 2]?.label || 'Kullanıcı Yönetimi', icon: Users, show: moduleVisible('users') }] : []),
   ].filter(n => n.show);
   const roleOptions = WORK_ROLES[group];
 
@@ -405,6 +406,10 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
             <ProducerMessagesSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} />
           )}
 
+          {isProducer && activeNav === 'ai' && (
+            <ProducerAiSection apiBase={apiBase} perms={perms || {}} flash={flash} internal={!!isInternal} onNavigate={nav => setActiveNav(nav)} />
+          )}
+
           {isProducer && activeNav === 'audits' && (
             <ProducerAuditsSection apiBase={apiBase} internal={!!isInternal} />
           )}
@@ -446,7 +451,7 @@ export function WorkPortal({ group, sector: sectorProp }: { group: PortalGroup; 
 
           {activeNav === 'users' && (
             <div className="space-y-4">
-              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 12 : 2]?.label || 'Kullanıcılar'}</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">{profile!.nav[isProducer ? 13 : 2]?.label || 'Kullanıcılar'}</h2>
               {me.company ? (
                 <div className="rounded-2xl border border-slate-200 bg-white p-5">
                   <button onClick={() => setUsersOpen(true)} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Kullanıcı Yönetimini Aç</button>

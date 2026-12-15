@@ -702,7 +702,47 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (7, NOW())`);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ai_rules (
+        id VARCHAR(64) PRIMARY KEY,
+        rule_key VARCHAR(50) UNIQUE NULL,
+        assistant_id VARCHAR(20) NOT NULL,
+        pattern VARCHAR(200) NOT NULL,
+        reply VARCHAR(2000) NOT NULL,
+        priority INT NOT NULL DEFAULT 100,
+        enabled TINYINT(1) NOT NULL DEFAULT 1,
+        updated_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NULL,
+        INDEX idx_ai_rules_assistant (assistant_id, enabled)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS assistant_sessions (
+        id VARCHAR(64) PRIMARY KEY,
+        assistant_id VARCHAR(20) NOT NULL,
+        company_id VARCHAR(64) NULL,
+        title VARCHAR(200) NOT NULL,
+        created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        updated_at VARCHAR(30) NOT NULL,
+        INDEX idx_asst_sess_company (company_id, updated_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS assistant_messages (
+        id VARCHAR(64) PRIMARY KEY,
+        session_id VARCHAR(64) NOT NULL,
+        role VARCHAR(10) NOT NULL,
+        content VARCHAR(4000) NOT NULL,
+        intent VARCHAR(40) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_asst_msg_session (session_id, created_at),
+        CONSTRAINT fk_asst_msg_session FOREIGN KEY (session_id) REFERENCES assistant_sessions(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
     await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (8, NOW())`);
+    await this.pool.query(`INSERT IGNORE INTO schema_migrations(version, applied_at) VALUES (9, NOW())`);
   }
 
   private async ensureMainSchema() {

@@ -11,7 +11,7 @@ import { apiRequest } from '../../utils/databaseState';
 import { sectorsOfGroup, GROUP_LABELS, adminTitleOf, type PortalGroup } from '../../lib/sectorProfiles';
 import {
   Building2, Plus, RefreshCw, Users, Activity, Search, X, Check,
-  ChevronLeft, ChevronRight, KeyRound, AlertTriangle,
+  ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Bot,
 } from 'lucide-react';
 
 interface CompanyRow { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
@@ -650,7 +650,7 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
   const roles = ADMIN_WORK_ROLES[group];
   const sectorLabel = (id: string) => sectors.find(s => s.id === id)?.label || id;
 
-  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'faaliyetler' | 'ai'>('ozet');
   const [stats, setStats] = useState<{ companiesTotal: number; portalUsers: number } | null>(null);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -716,8 +716,8 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
       </div>
 
       <div className="flex flex-wrap gap-2">
-        {([['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['faaliyetler', 'Faaliyetler', Users]] as const).map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setTab(id)}
+        {([['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['faaliyetler', 'Faaliyetler', Users], ...(group === 'uretici' ? [['ai', 'AI Kuralları', Bot] as [string, string, typeof Activity]] : [])] as [string, string, typeof Activity][]).map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id as 'ozet' | 'firmalar' | 'faaliyetler' | 'ai')}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
             <Icon size={15} /> {label}
           </button>
@@ -791,6 +791,8 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
         </div>
       )}
 
+      {group === 'uretici' && tab === 'ai' && <AiRulesTab apiBase={apiBase} flash={flash} />}
+
       {tab === 'faaliyetler' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
@@ -824,3 +826,82 @@ export function WorkPortalAdminView({ group }: { group: PortalGroup }) {
 /** Admin panel sekmeleri (Sidebar + index.tsx bu iki bileşeni kullanır) */
 export function ProducerPortalView() { return <WorkPortalAdminView group="uretici" />; }
 export function ServicePortalView() { return <WorkPortalAdminView group="hizmet" />; }
+
+/* ── P1.8: AI asistan kuralları yönetimi (yalnız EXIMERA iç birımı) ── */
+interface AiRuleRow { id: string; rule_key: string; assistant_id: string; pattern: string; reply: string; priority: number; enabled: number; updated_by: string | null; updated_at: string | null }
+
+function AiRulesTab({ apiBase, flash }: { apiBase: string; flash: (m: string, err?: boolean) => void }) {
+  const [rules, setRules] = useState<AiRuleRow[] | null>(null);
+  const [assistants, setAssistants] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ assistantId: 'orders', pattern: '', reply: '', priority: '100' });
+  const inp = 'px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs';
+
+  const load = useCallback(async () => {
+    try { const r = await apiRequest(`${apiBase}/ai/rules`); setRules(r.rules || []); setAssistants(r.assistants || []); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Kurallar alınamadı.'); }
+  }, [apiBase]);
+  useEffect(() => { load(); }, [load]);
+
+  const addRule = async () => {
+    if (!form.pattern.trim() || !form.reply.trim()) { setError('Desen ve yanıt zorunludur.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`${apiBase}/ai/rules`, { method: 'POST', body: JSON.stringify({ ...form, priority: Number(form.priority) || 100 }) });
+      flash('Kural eklendi — motor bundan sonra öncelikli dener.');
+      setForm({ assistantId: form.assistantId, pattern: '', reply: '', priority: '100' });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kural eklenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const toggle = async (r0: AiRuleRow) => {
+    setBusy(true);
+    try { await apiRequest(`${apiBase}/ai/rules/${r0.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !r0.enabled }) }); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const remove = async (r0: AiRuleRow) => {
+    if (!window.confirm(`"${r0.rule_key}" kuralı silinsin mi?`)) return;
+    setBusy(true);
+    try { await apiRequest(`${apiBase}/ai/rules/${r0.id}`, { method: 'DELETE' }); flash('Kural silindi.'); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Silinemedi.', true); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500 dark:text-slate-400">DB-backed kurallar: motor, yerleşik intent'lerden <b>önce</b> bu kuralları dener (öncelik sırasıyla). Desen regex olabilir (en fazla 200 karakter). Silmek yerine pasifleştirip kalıcıda tutabilirsiniz.</p>
+      {error && <div className="text-sm text-red-600 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2">
+        <div className="text-sm font-bold text-slate-700 dark:text-slate-300">Yeni Kural</div>
+        <div className="grid gap-2 md:grid-cols-5 items-end">
+          <label className="text-[11px] text-slate-500">Asistan<select value={form.assistantId} onChange={e => setForm({ ...form, assistantId: e.target.value })} className={`${inp} w-full mt-0.5`}>{(assistants.length ? assistants : ['orders', 'quality', 'finance', 'rfq', 'capacity', 'documents', 'onboarding', 'general']).map(a0 => <option key={a0} value={a0}>{a0}</option>)}</select></label>
+          <label className="text-[11px] text-slate-500 md:col-span-2">Desen (regex)<input value={form.pattern} onChange={e => setForm({ ...form, pattern: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="örn. indirim|iskonto" /></label>
+          <label className="text-[11px] text-slate-500 md:col-span-2">Yanıt<textarea value={form.reply} onChange={e => setForm({ ...form, reply: e.target.value })} rows={2} className={`${inp} w-full mt-0.5`} placeholder="Asistanın vereceği yanıt…" /></label>
+          <label className="text-[11px] text-slate-500">Öncelik<input type="number" min={1} max={999} value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+          <div className="flex items-end"><button disabled={busy} onClick={addRule} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Kural Ekle</button></div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+        {rules === null && <div className="px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {rules !== null && rules.length === 0 && <div className="px-4 py-6 text-center text-slate-400 text-sm">Kural yok — motor yerleşik intent'lerle çalışıyor.</div>}
+        {(rules || []).map(r0 => (
+          <div key={r0.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2"><Bot size={13} className="text-blue-600" /> <span className="font-mono text-xs text-slate-500">{r0.rule_key}</span> <span className="px-1.5 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 text-[10px] font-bold">{r0.assistant_id}</span> <span className="text-[10px] text-slate-400">öncelik {r0.priority}</span></div>
+              <div className="text-xs text-slate-500 mt-0.5 truncate">desen: <span className="font-mono">{r0.pattern}</span></div>
+              <div className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{r0.reply}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              <button disabled={busy} onClick={() => toggle(r0)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${r0.enabled ? 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10' : 'text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>{r0.enabled ? 'AKTİF — Pasifleştir' : 'PASİF — Aktifleştir'}</button>
+              <button disabled={busy} onClick={() => remove(r0)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 disabled:opacity-50">Sil</button>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

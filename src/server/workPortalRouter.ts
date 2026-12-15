@@ -19,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getWorkStore, hashPassword, type DBStore } from './database';
+import { MANUFACTURER_ASSISTANTS, manufacturerAssistantById, manufacturerAssistantReply, type ManufacturerEngineContext } from './manufacturerAssistant';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 
 export type WorkPortalKind = 'uretici' | 'hizmet';
@@ -123,21 +124,21 @@ const DOC_CATEGORIES = new Set(['yasal', 'ruhsat', 'sertifika', 'kalite', 'tekni
 
 // Modüller fazlarla büyür; matris role_permissions tablosuyla override edilebilir
 // (admin düzenlemesi FAZ 2 UI'ında; P1.1'de varsayılan matris + okuma ucu).
-export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'finance', 'messages', 'documents', 'certificates', 'audits', 'users'] as const;
+export const MANUFACTURER_MODULES = ['profile', 'factories', 'products', 'capacity', 'rfq', 'orders', 'quality', 'finance', 'messages', 'ai', 'documents', 'certificates', 'audits', 'users'] as const;
 export type ManufacturerModule = typeof MANUFACTURER_MODULES[number];
 
 const DEFAULT_PRODUCER_MATRIX: Record<string, Record<string, { v: number; e: number }>> = {
-  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 1, e: 1 } },
-  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, users: { v: 0, e: 0 } },
-  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, finance: { v: 0, e: 0 }, messages: { v: 0, e: 0 }, users: { v: 0, e: 0 } },
-  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_owner:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
+  producer_admin:      { profile: { v: 1, e: 1 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 1, e: 1 } },
+  producer_sales:      { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 1 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_production: { profile: { v: 1, e: 0 }, factories: { v: 1, e: 1 }, products: { v: 1, e: 1 }, capacity: { v: 1, e: 1 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_quality:    { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 1 }, quality: { v: 1, e: 1 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 1 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_warehouse:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_logistics:  { profile: { v: 0, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_finance:    { profile: { v: 1, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, documents: { v: 1, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_documents:  { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 1 }, certificates: { v: 1, e: 1 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 1 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_employee:   { profile: { v: 0, e: 0 }, factories: { v: 0, e: 0 }, products: { v: 0, e: 0 }, capacity: { v: 0, e: 0 }, rfq: { v: 0, e: 0 }, orders: { v: 0, e: 0 }, quality: { v: 0, e: 0 }, documents: { v: 0, e: 0 }, certificates: { v: 0, e: 0 }, audits: { v: 0, e: 0 }, finance: { v: 0, e: 0 }, messages: { v: 0, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
+  producer_viewer:     { profile: { v: 1, e: 0 }, factories: { v: 1, e: 0 }, products: { v: 1, e: 0 }, capacity: { v: 1, e: 0 }, rfq: { v: 1, e: 0 }, orders: { v: 1, e: 0 }, quality: { v: 1, e: 0 }, documents: { v: 1, e: 0 }, certificates: { v: 1, e: 0 }, audits: { v: 1, e: 0 }, finance: { v: 1, e: 0 }, messages: { v: 1, e: 0 }, ai: { v: 1, e: 0 }, users: { v: 0, e: 0 } },
 };
 
 /** Rolün modül erişimi: role_permissions override'u → yoksa varsayılan matris. */
@@ -2178,6 +2179,158 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     if (!session.companyId) { res.json({ threads: [] }); return; }
     const rows = await db.prepare(`SELECT p.id AS po_id, p.po_no, p.title, (SELECT x.body FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_body, (SELECT x.sender_side FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_side, (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) AS last_at, (SELECT COUNT(*) FROM po_messages x WHERE x.po_id=p.id AND x.sender_side='eximera' AND x.read_at IS NULL) AS unread FROM purchase_orders p WHERE p.company_id=? AND p.deleted_at IS NULL AND EXISTS(SELECT 1 FROM po_messages x WHERE x.po_id=p.id) ORDER BY (SELECT x.created_at FROM po_messages x WHERE x.po_id=p.id ORDER BY x.created_at DESC LIMIT 1) DESC LIMIT 100`).all(session.companyId) as Record<string, unknown>[];
     res.json({ threads: rows });
+  });
+
+  // ══ P1.8: 8 AI asistanı + DB-backed kurallar (Master FAZ 8) ══
+  // "Uydurma yok": yanıtlar gerçek kayıtlardan üretilir; onay kapılı aksiyonlar
+  // yalnız ÖNERİ döner — engine hiçbir mutasyon yapmaz. Kurallar ai_rules
+  // tablosunda admin yönetimlidir ve motorun ilk aşamasında denenir.
+  const AI_MSG_MAX = 2000;
+
+  router.get('/ai/assistants', guard, async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const isAdmin = session.role === 'admin';
+    const list = MANUFACTURER_ASSISTANTS.filter(a => isAdmin || !a.moduleId || canAccessModule(session.role, a.moduleId as ManufacturerModule, 'view'));
+    res.json({ assistants: list });
+  });
+
+  router.post('/ai/chat', guard, requireModule('ai', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const b = req.body || {};
+      const assistant = String(b.assistantId || b.assistant || 'general');
+      const def = manufacturerAssistantById(assistant);
+      if (!def) { res.status(400).json({ error: 'Geçersiz asistan.' }); return; }
+      const isAdmin = session.role === 'admin';
+      const companyId = isAdmin ? String(b.companyId || req.query.companyId || '') : String(session.companyId || '');
+      // asistan bazlı RBAC: modüllü asistanlar modül view gerektirir
+      if (!isAdmin && def.moduleId && !canAccessModule(session.role, def.moduleId as ManufacturerModule, 'view')) { res.status(403).json({ error: 'Bu asistan için yetkiniz yok.' }); return; }
+      const message = String(b.message || '').trim();
+      if (!message) { res.status(400).json({ error: 'Mesaj boş olamaz.' }); return; }
+      if (message.length > AI_MSG_MAX) { res.status(400).json({ error: `Mesaj en fazla ${AI_MSG_MAX} karakter olabilir.` }); return; }
+      const now = new Date().toISOString();
+      // Oturum: verilen ya da yeni oluştur (şirket izolasyonlu)
+      let sessionId = String(b.sessionId || '');
+      const isNew = !sessionId;
+      if (sessionId) {
+        const existing = await db.prepare('SELECT id,company_id FROM assistant_sessions WHERE id=?').get(sessionId) as { id: string; company_id: string | null } | undefined;
+        if (!existing) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+        if (!isAdmin && existing.company_id !== session.companyId) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+        if (isAdmin && existing.company_id && existing.company_id !== companyId) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+      } else {
+        sessionId = randomUUID();
+        await db.prepare('INSERT INTO assistant_sessions(id,assistant_id,company_id,title,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?)')
+          .run(sessionId, assistant, companyId || null, message.slice(0, 60), session.username, now, now);
+      }
+      await db.prepare('INSERT INTO assistant_messages(id,session_id,role,content,intent,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), sessionId, 'user', message, null, now);
+      const ctx: ManufacturerEngineContext = { isAdmin, companyId: companyId || null, username: session.username };
+      const result = await manufacturerAssistantReply(assistant, message, ctx);
+      await db.prepare('INSERT INTO assistant_messages(id,session_id,role,content,intent,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), sessionId, 'assistant', result.reply, result.intent, now);
+      await db.prepare('UPDATE assistant_sessions SET updated_at=? WHERE id=?').run(now, sessionId);
+      audit(kind, 'ai.chat', { by: session.username, assistant, intent: result.intent, sessionId }, companyId || '');
+      res.json({
+        sessionId, assistant, isNew,
+        greeting: isNew ? def.greeting : undefined,
+        intent: result.intent, reply: result.reply, data: result.data || null,
+        suggestions: result.suggestions || null, actions: result.actions || null,
+      });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Sohbet yanıtı üretilemedi.' }); }
+  });
+
+  router.get('/ai/sessions', guard, requireModule('ai', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    if (session.role === 'admin') {
+      const companyId = String(req.query.companyId || '');
+      const rows = await db.prepare(`SELECT s.id,s.assistant_id,s.company_id,s.title,s.created_by,s.created_at,s.updated_at, (SELECT COUNT(*) FROM assistant_messages m WHERE m.session_id=s.id) AS messages FROM assistant_sessions s ${companyId ? 'WHERE s.company_id=?' : ''} ORDER BY s.updated_at DESC LIMIT 30`).all(...(companyId ? [companyId] : [])) as Record<string, unknown>[];
+      res.json({ sessions: rows });
+      return;
+    }
+    if (!session.companyId) { res.json({ sessions: [] }); return; }
+    const rows = await db.prepare('SELECT s.id,s.assistant_id,s.company_id,s.title,s.created_by,s.created_at,s.updated_at, (SELECT COUNT(*) FROM assistant_messages m WHERE m.session_id=s.id) AS messages FROM assistant_sessions s WHERE s.company_id=? ORDER BY s.updated_at DESC LIMIT 30').all(session.companyId) as Record<string, unknown>[];
+    res.json({ sessions: rows });
+  });
+
+  router.get('/ai/sessions/:id', guard, requireModule('ai', 'view'), async (req, res) => {
+    const session = user(res);
+    if (kind !== 'uretici') { res.status(404).json({ error: 'Bulunamadı.' }); return; }
+    const db = getWorkStore(kind).db;
+    const sess = await db.prepare('SELECT id,company_id,assistant_id FROM assistant_sessions WHERE id=?').get(String(req.params.id)) as { id: string; company_id: string | null; assistant_id: string } | undefined;
+    if (!sess || (session.role !== 'admin' && sess.company_id !== session.companyId)) { res.status(404).json({ error: 'Konuşma bulunamadı.' }); return; }
+    const rows = await db.prepare('SELECT id,role,content,intent,created_at FROM assistant_messages WHERE session_id=? ORDER BY created_at ASC LIMIT 300').all(sess.id) as Record<string, unknown>[];
+    res.json({ session: sess, messages: rows });
+  });
+
+  // ── DB-backed kurallar (admin yönetimli) ──
+  const AI_ASSISTANT_IDS = MANUFACTURER_ASSISTANTS.map(a => a.id);
+
+  router.get('/ai/rules', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rows = await db.prepare('SELECT id,rule_key,assistant_id,pattern,reply,priority,enabled,updated_by,created_at,updated_at FROM ai_rules ORDER BY assistant_id ASC, priority ASC, created_at ASC').all() as Record<string, unknown>[];
+    res.json({ rules: rows, assistants: AI_ASSISTANT_IDS });
+  });
+
+  router.post('/ai/rules', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const b = req.body || {};
+      const assistantId = String(b.assistantId || '');
+      if (!AI_ASSISTANT_IDS.includes(assistantId)) { res.status(400).json({ error: 'Geçersiz asistan.' }); return; }
+      const pattern = String(b.pattern || '').trim();
+      if (!pattern || pattern.length > 200) { res.status(400).json({ error: 'Desen 1-200 karakter olmalı.' }); return; }
+      try { new RegExp(pattern, 'i'); } catch { res.status(400).json({ error: 'Desen geçerli bir regex değil.' }); return; }
+      const reply = String(b.reply || '').trim();
+      if (!reply || reply.length > 2000) { res.status(400).json({ error: 'Yanıt 1-2000 karakter olmalı.' }); return; }
+      const priority = Number.isInteger(Number(b.priority)) ? Math.max(1, Math.min(999, Number(b.priority))) : 100;
+      const ruleKey = str(b.ruleKey, 50) || `r-${Date.now().toString(36)}`;
+      const id = randomUUID(); const now = new Date().toISOString();
+      await db.prepare('INSERT INTO ai_rules(id,rule_key,assistant_id,pattern,reply,priority,enabled,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(id, ruleKey, assistantId, pattern, reply, priority, b.enabled === false ? 0 : 1, session.username, now, now);
+      audit(kind, 'ai.rule.created', { by: session.username, ruleId: id, assistant: assistantId, ruleKey }, '');
+      res.json({ ok: true, id, ruleKey });
+    } catch (e) {
+      const msg = e instanceof Error && e.message.includes('UNIQUE') ? 'rule_key zaten kullanılıyor.' : 'Kural eklenemedi.';
+      res.status(400).json({ error: msg });
+    }
+  });
+
+  router.patch('/ai/rules/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+    const db = getWorkStore(kind).db;
+    try {
+      const rule = await db.prepare('SELECT id FROM ai_rules WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+      if (!rule) { res.status(404).json({ error: 'Kural bulunamadı.' }); return; }
+      const b = req.body || {};
+      const sets: string[] = []; const vals: (string | number)[] = [];
+      if (b.reply !== undefined) { const r = String(b.reply).trim(); if (!r || r.length > 2000) { res.status(400).json({ error: 'Yanıt 1-2000 karakter olmalı.' }); return; } sets.push('reply=?'); vals.push(r); }
+      if (b.priority !== undefined) { const p = Number(b.priority); if (!Number.isInteger(p) || p < 1 || p > 999) { res.status(400).json({ error: 'Öncelik 1-999 olmalı.' }); return; } sets.push('priority=?'); vals.push(p); }
+      if (b.enabled !== undefined) { sets.push('enabled=?'); vals.push(b.enabled ? 1 : 0); }
+      if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+      sets.push('updated_at=?', 'updated_by=?'); vals.push(new Date().toISOString(), session.username, rule.id);
+      await db.prepare(`UPDATE ai_rules SET ${sets.join(',')} WHERE id=?`).run(...vals);
+      audit(kind, 'ai.rule.updated', { by: session.username, ruleId: rule.id }, '');
+      res.json({ ok: true });
+    } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Güncellenemedi.' }); }
+  });
+
+  router.delete('/ai/rules/:id', guard, async (req, res) => {
+    const session = user(res);
+    if (session.role !== 'admin' || kind !== 'uretici') { res.status(403).json({ error: 'AI kuralları yalnız EXIMERA iç birımı içindir.' }); return; }
+    const db = getWorkStore(kind).db;
+    const rule = await db.prepare('SELECT id,rule_key FROM ai_rules WHERE id=?').get(String(req.params.id)) as { id: string; rule_key: string } | undefined;
+    if (!rule) { res.status(404).json({ error: 'Kural bulunamadı.' }); return; }
+    await db.prepare('DELETE FROM ai_rules WHERE id=?').run(rule.id);
+    audit(kind, 'ai.rule.deleted', { by: session.username, ruleId: rule.id, ruleKey: rule.rule_key }, '');
+    res.json({ ok: true });
   });
 
   // ── admin: integration events (DevOps/QA görünürlüğü) ──

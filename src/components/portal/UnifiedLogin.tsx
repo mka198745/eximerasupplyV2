@@ -69,8 +69,15 @@ export function UnifiedLogin() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0B1F3A] via-[#0B1F3A] to-[#172033] flex items-center justify-center p-4">
-      <div className="w-full max-w-md space-y-5">
+    <div className="min-h-screen flex flex-col lg:flex-row">
+      {/* Sol sütun — şirket logosu, krem arka plan (v35) */}
+      <div className="lg:w-[42%] bg-[#F5EFE0] flex items-center justify-center px-10 py-12 lg:px-14 lg:py-0 border-b lg:border-b-0 lg:border-r border-slate-300/60">
+        <img src="/eximera-logo-full.png" alt="EXIMERA Supply Chain — One Partner. Full Control." className="w-full max-w-[240px] lg:max-w-[360px] h-auto" />
+      </div>
+
+      {/* Sağ sütun — portal girişi */}
+      <div className="flex-1 bg-gradient-to-br from-[#0B1F3A] via-[#0B1F3A] to-[#172033] flex items-center justify-center p-4">
+        <div className="w-full max-w-md space-y-5">
         <div className="text-center space-y-1.5">
           <div className="text-[11px] font-bold tracking-[0.35em] text-blue-400 uppercase">EXIMERA Supply Chain</div>
           <h1 className="text-2xl font-extrabold text-white">Portal Girişi</h1>
@@ -120,6 +127,7 @@ export function UnifiedLogin() {
 
         <div className="text-center">
           <a href="/" className="text-xs text-slate-400 hover:text-white underline underline-offset-2">← Ana sayfaya dön</a>
+        </div>
         </div>
       </div>
     </div>

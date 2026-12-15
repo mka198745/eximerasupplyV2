@@ -391,3 +391,12 @@ Kullanıcı master prompt'u vermeden önce netleşmesi gereken konular (buyer ma
 > showStagingPreview modalı + handleManualSave artık erişilemez ölü kod —
 > görünmez/zararsız; ileriki temizlik paketinde silinir. PDF erişimi
 > korunur: Sistem & Mimari Raporu modülü + Dashboard hızlı eylem.
+
+> **P2.4 DURUMU: TAMAMLANDI** (v35). /giris 2 sütun: sol %42 krem
+> (#F5EFE0) + eximera-logo-full.png (şeffaf RGBA, max-w 360px, alt metni
+> SEO), sağ navy gradient + mevcut giriş formu (passkey akışı aynen).
+> Mobil: logo üst bant. Dersler: (1) logo seçiminde PNG colorType
+> kontrolü şart — colorType 6 (RGBA) değilse krem zeminde beyaz kutu
+> görünür; çare mix-blend-multiply; (2) App.tsx client router'da
+> /giris rotası UnifiedLogin render eder — düzen yalnız return bloğunda
+> değişti, mantık satırları dokunulmadı.

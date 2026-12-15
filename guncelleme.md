@@ -1344,11 +1344,33 @@ ADMİN klasörlerine ayrı ayrı uygulanır.
 
 ---
 
+## 27) v35 — Portal giriş sayfası 2 sütun revizyonu
+
+- **/giris (birleşik portal girişi) 2 sütuna bölündü:**
+  - **Sol sütun (%42):** Şirket logosu (`eximera-logo-full.png` — küre
+    amblem + EXIMERA yazısı, şeffaf PNG) **krem arka plan** üzerinde
+    (`#F5EFE0`), sütuna sığacak büyüklükte ortalanır. Mobilde üstte
+    yatay bant olarak görünür.
+  - **Sağ sütun:** Mevcut portal giriş formu aynen korunur (koyu lacivert
+    gradient; portal rozetleri, kullanıcı adı/parola, passkey 2FA akışı,
+    yönlendirme durumu, ana sayfa bağlantısı).
+- Giriş mantığı değişmedi — yalnız görsel düzen. `alt` metni SEO için
+  eklendi; sayfa `noindex` davranışı aynen korunur.
+- **Şema değişikliği YOK** — v9 aynen geçerli.
+
+### 27a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v35). ANA +
+ADMİN klasörlerine ayrı ayrı uygulanır.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v34 (güncel)** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
+| **v35 (güncel)** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
+| **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
 | **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
 | **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
 | **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |

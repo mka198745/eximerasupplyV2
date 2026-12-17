@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   Building2, LogOut, Menu, X, ShieldCheck, Users, Wallet, Globe,
   ClipboardList, ChevronRight, Plus, Check, Clock, Package, FileText,
-  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer, Ship, FolderOpen, BadgeCheck, Fingerprint,
+  RotateCcw, UserCog, Bell, KeyRound, LifeBuoy, Bot, BarChart3, Download, Printer, Ship, FolderOpen, BadgeCheck, Fingerprint, Lightbulb,
 } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContainer, CartesianGrid, PieChart, Pie, Cell, Legend as ReLegend } from 'recharts';
 import { apiRequest, initializeDatabaseState, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
@@ -356,6 +356,7 @@ export function BuyerPortal() {
     { id: 'support', label: 'Destek Talepleri', icon: LifeBuoy },
     { id: 'reports', label: 'Raporlar', icon: BarChart3 },
     { id: 'aikurallari', label: 'AI Kuralları', icon: Bot },
+    { id: 'ogrenme', label: 'Öğrenme', icon: Lightbulb },
     { id: 'yetkiler', label: 'Yetki Matrisi', icon: ShieldCheck },
   ] : ([
     { id: 'dashboard', label: 'Ana Dashboard', icon: ClipboardList, module: 'dashboard' },
@@ -530,6 +531,9 @@ export function BuyerPortal() {
           )}
           {activeNav === 'aikurallari' && isAdmin && (
             <AiRulesPanel flash={flash} />
+          )}
+          {activeNav === 'ogrenme' && isAdmin && (
+            <LearningPanel flash={flash} />
           )}
           {activeNav === 'yetkiler' && isAdmin && (
             <PermMatrixPanel flash={flash} />
@@ -2291,6 +2295,121 @@ function PasswordModal({ open, onClose, onDone, email: initialEmail }: { open: b
 }
 
 /* ───────────────────────────── Alıcı Firma Yönetimi (EXIMERA admin) ───────────────────────────── */
+/* ── v40 P3.6: Öğrenme adayları — eşleşmeyen soruların onay akışı (yalnız EXIMERA iç birımı) ── */
+interface LearningRow { id: string; question: string; assistant: string; count: number; status: 'pending' | 'resolved' | 'rejected'; resolution?: string; resolutionDetail?: string; firstAt: string; lastAt: string; askedBy: string; company: string }
+export function LearningPanel({ flash }: { flash: (m: string) => void }) {
+  const [status, setStatus] = useState<'pending' | 'resolved' | 'rejected' | 'all'>('pending');
+  const [data, setData] = useState<{ candidates: LearningRow[]; total: number; stat: { pending: number; resolved: number; rejected: number; totalAsks: number }; intents: Array<{ intent: string; sample: string }>; assistants: string[] } | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [ruleForm, setRuleForm] = useState({ pattern: '', reply: '', priority: '100' });
+  const [synIntent, setSynIntent] = useState('');
+
+  const load = async () => {
+    try { setData(await apiRequest(`/api/portal/ai/learning?status=${status}`)); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Adaylar alınamadı.'); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [status]);
+
+  const escRe = (q: string) => q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const resolve = async (r0: LearningRow) => {
+    if (!ruleForm.reply.trim()) { setError('Yanıt zorunludur.'); return; }
+    setBusy(r0.id); setError('');
+    try {
+      const d = await apiRequest(`/api/portal/ai/learning/${r0.id}/resolve`, { method: 'POST', body: JSON.stringify({ ...ruleForm, priority: Number(ruleForm.priority) || 100 }) });
+      flash(`Aday kurala dönüştürüldü (${(d as { ruleKey?: string }).ruleKey}) — motor bundan sonra öncelikli dener.`);
+      setExpanded(null); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'İşlenemedi.'); }
+    finally { setBusy(''); }
+  };
+  const synonym = async (r0: LearningRow) => {
+    if (!synIntent) { setError('Eş anlam eklenecek bilgi girdisini seçin.'); return; }
+    setBusy(r0.id); setError('');
+    try {
+      await apiRequest(`/api/portal/ai/learning/${r0.id}/synonym`, { method: 'POST', body: JSON.stringify({ intent: synIntent }) });
+      flash('Eş anlam bilgi havuzuna eklendi — artık bu ifade karşılık bulur.');
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Eklenemedi.'); }
+    finally { setBusy(''); }
+  };
+  const reject = async (r0: LearningRow) => {
+    setBusy(r0.id); setError('');
+    try { await apiRequest(`/api/portal/ai/learning/${r0.id}/reject`, { method: 'POST', body: JSON.stringify({}) }); flash('Aday yok sayıldı.'); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'İşlenemedi.'); }
+    finally { setBusy(''); }
+  };
+
+  const stat = data?.stat;
+  const fmt = (t: string) => (t || '').slice(0, 10);
+  const inp = 'px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs';
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-slate-500">Uydurma yok ilkesi: asistanın karşılık bulamadığı sorular buraya <b>öğrenme adayı</b> olarak düşer. Adayı <b>DB kuralına dönüştürebilir</b> (anında devreye girer), mevcut bilgi girdisine <b>eş anlam</b> ekleyebilir veya <b>yok sayabilirsiniz</b>.</p>
+      {stat && (
+        <div className="flex flex-wrap gap-2 text-xs font-bold">
+          <span className="px-3 py-1.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">Bekleyen: {stat.pending}</span>
+          <span className="px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Çözülen: {stat.resolved}</span>
+          <span className="px-3 py-1.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200">Reddedilen: {stat.rejected}</span>
+          <span className="px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">Toplam sorulma: {stat.totalAsks}</span>
+        </div>
+      )}
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      <div className="flex gap-1.5 text-xs font-bold">
+        {([['pending', 'Bekleyen'], ['resolved', 'Çözülen'], ['rejected', 'Reddedilen'], ['all', 'Tümü']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setStatus(k)} className={`px-3 py-1.5 rounded-lg ${status === k ? 'bg-blue-600 text-white' : 'border border-slate-200 text-slate-500 hover:bg-slate-50'}`}>{l}</button>
+        ))}
+      </div>
+      <div className="rounded-2xl border border-slate-200 divide-y divide-slate-100 bg-white">
+        {data === null && <div className="px-4 py-6 text-center text-slate-400 text-sm">Yükleniyor…</div>}
+        {data !== null && data.candidates.length === 0 && <div className="px-4 py-6 text-center text-slate-400 text-sm">Bu durumda aday yok.</div>}
+        {(data?.candidates || []).map(r0 => (
+          <div key={r0.id} className="px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-800">"{r0.question}" <span className="ml-1 text-[10px] font-bold text-slate-400">× {r0.count}</span></div>
+                <div className="text-[11px] text-slate-500 mt-0.5 flex flex-wrap gap-x-3">
+                  <span className="px-1.5 py-0.5 rounded-full border border-slate-200 text-[10px] font-bold">{r0.assistant}</span>
+                  <span>son: {fmt(r0.lastAt)}</span>
+                  <span>{r0.company}</span>
+                  <span>@{r0.askedBy}</span>
+                  {r0.status !== 'pending' && (
+                    <span className="font-bold text-slate-600">{r0.status === 'rejected' ? 'yok sayıldı' : r0.resolution === 'rule' ? `kural: ${r0.resolutionDetail}` : `eş anlam → ${r0.resolutionDetail}`}</span>
+                  )}
+                </div>
+              </div>
+              {r0.status === 'pending' && (
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <button onClick={() => { setExpanded(expanded === r0.id ? null : r0.id); setRuleForm({ pattern: escRe(r0.question), reply: '', priority: '100' }); }} className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50" disabled={busy === r0.id}>Kurala Dönüştür</button>
+                  <button onClick={() => { setSynIntent(''); synonym(r0); }} className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-slate-300 text-slate-600 hover:bg-slate-50 disabled:opacity-50" disabled={busy === r0.id} title="Seçmek için önce açılır listeyi kullanın">Eş Anlam Ekle</button>
+                  <select value={synIntent} onChange={e => setSynIntent(e.target.value)} className={`${inp} max-w-40`} title="Eş anlam hedefi">
+                    <option value="">— intent seç —</option>
+                    {(data?.intents || []).map(i0 => <option key={i0.intent} value={i0.intent}>{i0.intent} ({i0.sample})</option>)}
+                  </select>
+                  <button onClick={() => reject(r0)} className="px-2.5 py-1.5 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 disabled:opacity-50" disabled={busy === r0.id}>Yok Say</button>
+                </div>
+              )}
+            </div>
+            {expanded === r0.id && (
+              <div className="mt-3 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+                <div className="grid gap-2 md:grid-cols-4 items-end">
+                  <label className="text-[11px] text-slate-500 md:col-span-2">Desen (regex, sorudan hazır)<input value={ruleForm.pattern} onChange={e => setRuleForm({ ...ruleForm, pattern: e.target.value })} className={`${inp} w-full mt-0.5 font-mono`} /></label>
+                  <label className="text-[11px] text-slate-500">Öncelik<input type="number" min={1} max={999} value={ruleForm.priority} onChange={e => setRuleForm({ ...ruleForm, priority: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+                  <label className="text-[11px] text-slate-500">Asistan<input disabled value={r0.assistant} className={`${inp} w-full mt-0.5 bg-slate-100`} /></label>
+                </div>
+                <label className="text-[11px] text-slate-500 block">Yanıt<textarea value={ruleForm.reply} onChange={e => setRuleForm({ ...ruleForm, reply: e.target.value })} rows={2} className={`${inp} w-full mt-0.5`} placeholder="Bu soruya artık verilecek yanıt…" /></label>
+                <div className="flex justify-end"><button onClick={() => resolve(r0)} disabled={busy === r0.id} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Kuralı Oluştur ve Adayı Kapat</button></div>
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ── P3.3: Alıcı AI kuralları yönetimi (yalnız EXIMERA iç birımı) ── */
 interface AiRuleRow { id: string; rule_key: string; assistant_id: string; pattern: string; reply: string; priority: number; enabled: number; updated_by: string | null; updated_at: string | null }
 export function AiRulesPanel({ flash }: { flash: (m: string) => void }) {

@@ -266,25 +266,46 @@ const DEFAULT_KNOWLEDGE: KnowledgeEntry[] = [
 ];
 
 /** Bilgi havuzu seed\'lenir; mevcut kayıtlar korunur. */
+// P3.6 dersi: seed hem server.ts hem apiApp'ten çağrılıyordu — eşzamanlı çift çalışma
+// KB'de yinelenen satırlar bırakıyordu. Tek uçuşlu guard ile yalnız BİR kez çalışır.
+let seedOnce: Promise<void> | null = null;
+export function ensureKnowledgeSeeded(): Promise<void> {
+  seedOnce ??= seedKnowledgeBase().catch(e => { seedOnce = null; throw e; });
+  return seedOnce;
+}
+
 export async function seedKnowledgeBase(): Promise<void> {
   const db = getPortalStore();
-  const stored = await db.records<KnowledgeEntry & { id?: string }>('ai:knowledge');
-  const byIntent = new Map<string, KnowledgeEntry & { id?: string }>();
-  for (const e of stored) if (e.intent) byIntent.set(e.intent, e);
+  // KAYIT ID DERSİ: addRecord payload'daki statik 'k-*' id'yi üretilen uuid'in ÜZERİNE yazar;
+  // bu yüzden silme/uyarlama kayıt KOLON id'si üzerinden yapılır (payload id'si değil).
+  const rows = db.db.prepare("SELECT id, payload FROM records WHERE collection='ai:knowledge'").all() as Array<{ id: string; payload: string }>;
+  const parsed = rows.map(r => { try { return { rid: r.id, ...(JSON.parse(r.payload) as KnowledgeEntry & { rev?: number }) }; } catch { return null; } }).filter((x): x is { rid: string } & KnowledgeEntry & { rev?: number } => !!x && !!x.intent);
+  const byIntent = new Map<string, Array<{ rid: string } & KnowledgeEntry & { rev?: number }>>();
+  for (const e of parsed) { const list = byIntent.get(e.intent) || []; list.push(e); byIntent.set(e.intent, list); }
   for (const entry of DEFAULT_KNOWLEDGE) {
-    const cur = byIntent.get(entry.intent);
-    const needsUpsert = !cur || (typeof entry.rev === 'number' && entry.rev !== cur.rev);
+    const list = byIntent.get(entry.intent) || [];
+    const cur = list[0];
+    // Aynı intent'ten çok satır veya rev farkı → hepsi silinip tek güncel satır yazılır.
+    const needsUpsert = !cur || list.length > 1 || (typeof entry.rev === 'number' && entry.rev !== cur.rev);
     if (!needsUpsert) continue;
-    // rev değişen girdi: eski satır silinir, güncel içerik yeniden yazılır (kod → DB tek yön senkron)
-    if (cur?.id) db.db.prepare('DELETE FROM records WHERE id=? AND collection=?').run(cur.id, 'ai:knowledge');
-    await db.addRecord('ai:knowledge', entry);
+    for (const row of list) db.db.prepare('DELETE FROM records WHERE id=? AND collection=?').run(row.rid, 'ai:knowledge');
+    const { id: _staticId, ...entryBody } = entry;
+    await db.addRecord('ai:knowledge', entryBody);
   }
 }
 
 export async function getKnowledgeBase(): Promise<KnowledgeEntry[]> {
   const db = getPortalStore();
   const stored = await db.records<KnowledgeEntry>('ai:knowledge');
-  return stored.length ? stored : DEFAULT_KNOWLEDGE;
+  const base = stored.length ? stored : DEFAULT_KNOWLEDGE;
+  // P3.6: admin onaylı eş anlamlar (ai:knowledge_syn) KB anahtar kelimelerine katılır —
+  // ayrı koleksiyonda tutulur; rev senkronu eş anlamları silmez.
+  const syn = await db.records<{ intent?: string; keyword?: string }>('ai:knowledge_syn');
+  if (!syn.length) return base;
+  return base.map(e => {
+    const extra = syn.filter(s0 => s0.intent === e.intent && s0.keyword).map(s0 => String(s0.keyword).toLowerCase().trim()).filter(k0 => k0 && !e.keywords.some(k => k.toLowerCase() === k0));
+    return extra.length ? { ...e, keywords: [...e.keywords, ...extra] } : e;
+  });
 }
 
 function normalize(text: string): string {

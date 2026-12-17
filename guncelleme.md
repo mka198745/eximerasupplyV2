@@ -1564,13 +1564,61 @@ göçle aynı desen).
 
 ---
 
+## 32) v40 — Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (P3.6)
+
+Şema değişikliği **YOK** — adaylar ve eş anlamlar records koleksiyonlarında
+(`ai:learning`, `ai:knowledge_syn`) tutulur; portal şema v11 aynen geçerli.
+
+### 32.1) P3.6 — Öğrenme adayları (Master §9.5; uydurma yok ilkesinin öğrenme kanadı)
+
+- **Aday kaydı:** asistan karşılık bulamadığında (`NOT_FOUND` / `TRADE_NOT_FOUND`)
+  soru `ai:learning` koleksiyonuna aday olarak düşer — aynı soru (normalleştirilmiş
+  anahtar) tekrar sorulursa YENİ kayıt açılmaz, mevcut adayın `count` değeri artar;
+  son soran kullanıcı/firma/zaman güncellenir. Kayıt yan akıştır; sohbeti etkilemez.
+- **Admin onay akışı (3 seçenek):**
+  1. **Kurala Dönüştür** → P3.3 `ai_rules` tablosuna kural yazar (desen sorudan
+     regex-kaçışlı hazır gelir, düzenlenebilir; yanıt + öncelik admin'de) — aday
+     kapanır, motor bundan sonra soruyu yerleşik intent'lerden ÖNCE kuraldan yanıtlar.
+  2. **Eş Anlam Ekle** → mevcut bilgi girdisine (intent) soru eş anlamı olarak eklenir
+     (`ai:knowledge_syn`); eş anlamlar `getKnowledgeBase()`'te KB anahtar kelimelerine
+     KATILIR — ayrı koleksiyonda tutulduğu için KB rev senkronu eş anlamları silmez.
+  3. **Yok Say** → aday reddedilir.
+- **Admin paneli — 'Öğrenme' sekmesi** (alıcı portalı iç birım görünümü + admin
+  subdomain Alıcı Portalı modülü, AYNI bileşen): durum istatistikleri (bekleyen/
+  çözülen/reddedilen/toplam sorulma), durum filtreleri (Bekleyen/Çözülen/Reddedilen/
+  Tümü), en çok sorulan aday önce sıralı liste, satır içi kural formu + intent seçimi.
+- **Uçlar (yalnız role='admin'):** GET `/api/portal/ai/learning` (liste + stat +
+  benzersiz intent kataloğu), POST `/api/portal/ai/learning/:id/resolve|synonym|reject`
+  (regex/duplikat/intent doğrulamaları; audit `ai.learning.*`).
+
+### 32.2) Bilgi havuzu (KB) seed düzeltmeleri — canlı KB'yi bozan sessiz hata giderildi
+
+- **Çift seed yarışı:** `server.ts` + `apiApp` ayrı ayrı `seedKnowledgeBase()`
+  çağırıyordu; eşzamanlı çalışmada intent başına fazladan satırlar birikiyordu.
+  Artık tek uçuşlu `ensureKnowledgeSeeded()` — süreç başına yalnız BİR kez çalışır.
+- **Kayıt id ayrışması:** `addRecord` payload'daki statik `k-*` id'yi üretilen
+  uuid'in üzerine yazdığı için eski "rev upsert" silmesi HİÇ SİLMEMİŞ, her
+  açılışta KB şişmişti (canlı testte 141 satır). Seed artık kayıt KOLON id'si
+  üzerinden siler/upsert eder ve statik id'yi payload'dan atar.
+- **Sonuç:** KB açılışta 26 benzersiz girdiye indirgenir ve restart'la stabil kalır
+  (sandbox'ta 2 restart ile doğrulandı); rev mekanizması artık gerçekten çalışır.
+
+### 32a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v40). Şema değişikliği
+yok — v11 göçü zaten canlıysa dokunmaz. İlk açılışta KB otomatik temizlenir
+(yinelenen satırlar 26 girdiye indirgenir; canlı veri dışıdır, sadece bilgi havuzu).
+
+---
+
 ---
 
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v39 (güncel)** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
+| **v40 (güncel)** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
+| **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
 | **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
 | **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
 | **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |

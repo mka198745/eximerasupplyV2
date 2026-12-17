@@ -8,6 +8,7 @@ import { registerPortalPasskeyEndpoints, isAdminMode, resolveAdminSession } from
 import { isWorkPortalRole } from './workPortalRouter';
 import { sendCompanyMail, sendToEmails, normalizeEmail } from './mailer';
 import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
+import { getKnowledgeBase } from './ruleEngine';
 
 /** Buyer Portal API.
  *  FAZ 1: firma/oturum/RBAC/kullanıcı yönetimi. FAZ 2: teklif & sipariş yönetimi.
@@ -1958,6 +1959,36 @@ async function accessibleAiSession(db: ReturnType<typeof getPortalStore>, sessio
   return await db.db.prepare('SELECT * FROM ai_conversation_sessions WHERE id=? AND company_id IS NULL AND created_by=?').get(sessionId, session.username) as Record<string, any> | undefined;
 }
 
+// ── P3.6: Öğrenme adayları — eşleşmeyen sorular (NOT_FOUND/TRADE_NOT_FOUND) kaydedilir,
+// admin panelinden kurala dönüştürülür (P3.3 ai_rules), eş anlam eklenir veya yok sayılır. ──
+function learningKey(text: string): string {
+  return text.toLowerCase().replace(/\s+/g, ' ').replace(/[?!.,;:]/g, '').trim().slice(0, 160);
+}
+interface LearningCandidate { id: string; key: string; question: string; assistant: string; count: number; status: 'pending' | 'resolved' | 'rejected'; resolution?: string; resolutionDetail?: string; firstAt: string; lastAt: string; askedBy: string; company: string }
+async function recordLearningCandidate(assistant: string, question: string, askedBy: string, companyId: string | null): Promise<void> {
+  try {
+    const q = question.trim().slice(0, 200);
+    if (q.length < 3) return;
+    const key = learningKey(q);
+    if (!key) return;
+    const db = getPortalStore();
+    const all = await db.records<LearningCandidate>('ai:learning');
+    const existing = all.find(r => r.key === key && r.status === 'pending');
+    const now = new Date().toISOString();
+    let companyName = 'İç Birim';
+    if (companyId) {
+      const c = await db.db.prepare('SELECT name FROM companies WHERE id=?').get(companyId) as { name: string } | undefined;
+      if (c) companyName = c.name;
+    }
+    if (existing) {
+      await db.db.prepare("UPDATE records SET payload=? WHERE id=? AND collection='ai:learning'").run(
+        JSON.stringify({ ...existing, count: Number(existing.count) + 1, lastAt: now, askedBy, assistant, company: companyName }), existing.id);
+    } else {
+      db.addRecord('ai:learning', { key, question: q, assistant, count: 1, status: 'pending', firstAt: now, lastAt: now, askedBy, company: companyName });
+    }
+  } catch { /* öğrenme kaydı yan akıştır — sohbeti bozmaz */ }
+}
+
 portalRouter.post('/ai/chat', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
@@ -1996,6 +2027,10 @@ portalRouter.post('/ai/chat', ((req: any, res: any, next: any) => { void require
       replyMessageId, sessionId, 'assistant', result.reply, result.intent, now);
     await db.db.prepare('UPDATE ai_conversation_sessions SET updated_at=? WHERE id=?').run(now, sessionId);
     if (session.companyId) audit('ai.chat', { by: session.username, assistant, intent: result.intent, sessionId }, session.companyId);
+    // P3.6: bilgi boşluğu → öğrenme adayı (yan akış; sohbeti etkilemez)
+    if (result.intent === 'NOT_FOUND' || result.intent === 'TRADE_NOT_FOUND') {
+      void recordLearningCandidate(assistant, message, session.username, session.companyId);
+    }
 
     res.json({
       sessionId, messageId: replyMessageId, assistant,
@@ -2231,6 +2266,95 @@ portalRouter.post('/login-security/unlock', ((req: any, res: any, next: any) => 
   await db.db.prepare('UPDATE login_security SET failed_attempts=0, locked_until=NULL, unlocked_by=?, unlocked_at=? WHERE username=?').run(session.username, new Date().toISOString(), username);
   audit('login.unlocked', { by: session.username, username }, '');
   res.json({ ok: true });
+});
+
+// ── P3.6: Öğrenme adayları — admin onay akışı (Master §9.5) ────────────────
+portalRouter.get('/ai/learning', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Öğrenme adayları yalnız EXIMERA iç birımı içindir.' }); return; }
+  const statusFilter = String(req.query.status || 'pending');
+  const { page, pageSize, offset } = pageParams(req, 20);
+  const all = await getPortalStore().records<LearningCandidate>('ai:learning');
+  const stat = { pending: all.filter(c => c.status === 'pending').length, resolved: all.filter(c => c.status === 'resolved').length, rejected: all.filter(c => c.status === 'rejected').length, totalAsks: all.reduce((a, c) => a + Number(c.count || 0), 0) };
+  const kb = await getKnowledgeBase();
+  const seenIntent = new Set<string>();
+  const intents: Array<{ intent: string; sample: string }> = [];
+  for (const e of kb) {
+    if (seenIntent.has(e.intent)) continue;
+    seenIntent.add(e.intent);
+    intents.push({ intent: e.intent, sample: e.keywords[0] || e.intent });
+  }
+  const filtered = statusFilter === 'all' ? all : all.filter(c => c.status === statusFilter);
+  filtered.sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0) || (b.lastAt || '').localeCompare(a.lastAt || ''));
+  const rows = filtered.slice(offset, offset + pageSize);
+  res.json({ candidates: rows, total: filtered.length, page, pageSize, totalPages: Math.max(1, Math.ceil(filtered.length / pageSize)), stat, intents, assistants: PORTAL_ASSISTANTS.map(a => a.id) });
+});
+
+portalRouter.post('/ai/learning/:id/resolve', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Öğrenme adayları yalnız EXIMERA iç birımı içindir.' }); return; }
+  try {
+    const db = getPortalStore();
+    const all = await db.records<LearningCandidate>('ai:learning');
+    const cand = all.find(c => c.id === String(req.params.id));
+    if (!cand) { res.status(404).json({ error: 'Öğrenme adayı bulunamadı.' }); return; }
+    if (cand.status !== 'pending') { res.status(400).json({ error: 'Bu aday zaten işlendi.' }); return; }
+    const b = req.body || {};
+    const pattern = String(b.pattern || '').slice(0, 200);
+    const reply = String(b.reply || '').slice(0, 2000);
+    const priority = Math.max(1, Math.min(999, Number(b.priority) || 100));
+    if (pattern.length < 2) { res.status(400).json({ error: 'Desen en az 2 karakter olmalı.' }); return; }
+    if (reply.length < 3) { res.status(400).json({ error: 'Yanıt en az 3 karakter olmalı.' }); return; }
+    try { new RegExp(pattern, 'i'); } catch { res.status(400).json({ error: 'Desen geçerli bir regex değil.' }); return; }
+    const ruleKey = 'BRULE-' + Math.random().toString(36).slice(2, 10).toUpperCase();
+    const now = new Date().toISOString();
+    await db.db.prepare('INSERT INTO ai_rules(id,rule_key,assistant_id,pattern,reply,priority,enabled,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?,?)')
+      .run(randomUUID(), ruleKey, cand.assistant, pattern, reply, priority, session.username, now, now);
+    const resolved: LearningCandidate = { ...cand, status: 'resolved', resolution: 'rule', resolutionDetail: ruleKey };
+    await db.db.prepare("UPDATE records SET payload=? WHERE id=? AND collection='ai:learning'").run(JSON.stringify(resolved), cand.id);
+    audit('ai.learning.resolved', { by: session.username, candidateId: cand.id, ruleKey }, '');
+    res.json({ ok: true, ruleKey });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Aday işlenemedi.' }); return; }
+});
+
+portalRouter.post('/ai/learning/:id/synonym', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Öğrenme adayları yalnız EXIMERA iç birımı içindir.' }); return; }
+  try {
+    const db = getPortalStore();
+    const all = await db.records<LearningCandidate>('ai:learning');
+    const cand = all.find(c => c.id === String(req.params.id));
+    if (!cand) { res.status(404).json({ error: 'Öğrenme adayı bulunamadı.' }); return; }
+    if (cand.status !== 'pending') { res.status(400).json({ error: 'Bu aday zaten işlendi.' }); return; }
+    const intent = String(req.body?.intent || '');
+    const kb = await getKnowledgeBase();
+    if (!kb.some(e => e.intent === intent)) { res.status(400).json({ error: 'Geçersiz bilgi girdisi (intent).' }); return; }
+    const keyword = cand.question.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (keyword.length < 3) { res.status(400).json({ error: 'Eş anlam en az 3 karakter olmalı.' }); return; }
+    const dup = await db.records<{ intent?: string; keyword?: string }>('ai:knowledge_syn');
+    if (dup.some(d => d.intent === intent && String(d.keyword).toLowerCase() === keyword)) { res.status(400).json({ error: 'Bu eş anlam zaten kayıtlı.' }); return; }
+    db.addRecord('ai:knowledge_syn', { intent, keyword });
+    const resolved: LearningCandidate = { ...cand, status: 'resolved', resolution: 'synonym', resolutionDetail: intent };
+    await db.db.prepare("UPDATE records SET payload=? WHERE id=? AND collection='ai:learning'").run(JSON.stringify(resolved), cand.id);
+    audit('ai.learning.synonym', { by: session.username, candidateId: cand.id, intent }, '');
+    res.json({ ok: true, intent });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Eş anlam eklenemedi.' }); return; }
+});
+
+portalRouter.post('/ai/learning/:id/reject', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Öğrenme adayları yalnız EXIMERA iç birımı içindir.' }); return; }
+  try {
+    const db = getPortalStore();
+    const all = await db.records<LearningCandidate>('ai:learning');
+    const cand = all.find(c => c.id === String(req.params.id));
+    if (!cand) { res.status(404).json({ error: 'Öğrenme adayı bulunamadı.' }); return; }
+    if (cand.status !== 'pending') { res.status(400).json({ error: 'Bu aday zaten işlendi.' }); return; }
+    const rejected: LearningCandidate = { ...cand, status: 'rejected', resolution: 'rejected' };
+    await db.db.prepare("UPDATE records SET payload=? WHERE id=? AND collection='ai:learning'").run(JSON.stringify(rejected), cand.id);
+    audit('ai.learning.rejected', { by: session.username, candidateId: cand.id }, '');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Aday işlenemedi.' }); return; }
 });
 
 // ── R5: Kullanıcı kendi e-postasını günceller (bildirim e-postaları için) ──

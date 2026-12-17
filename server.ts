@@ -20,7 +20,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createApiApp } from "./src/server/apiApp";
 import { initStore } from "./src/server/database";
-import { seedKnowledgeBase } from "./src/server/ruleEngine";
+import { ensureKnowledgeSeeded } from "./src/server/ruleEngine";
 
 // ── Kurulum modları ──────────────────────────────────────────────────────────
 // ADMIN_MODE=true        → Bu kurulum YALNIZCA admin portalıdır (/wxm); diğer tüm
@@ -34,7 +34,7 @@ const PUBLIC_BLOCKS_ADMIN = process.env.PUBLIC_BLOCKS_ADMIN === 'true';
 async function start() {
   // Veritabanı & bilgi havuzu başlat (SQLite sync / MySQL async)
   await initStore();
-  await seedKnowledgeBase();
+  await ensureKnowledgeSeeded();
 
   const next = await import("next");
   const nextConfig = (await import("./next.config")).default;

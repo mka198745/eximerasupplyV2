@@ -11,9 +11,9 @@ import { apiRequest } from '../../utils/databaseState';
 import {
   Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search,
   X, Check, ChevronLeft, ChevronRight, KeyRound, UserPlus, AlertTriangle,
-  ShieldCheck, Bot, Lock,
+  ShieldCheck, Bot, Lock, Lightbulb,
 } from 'lucide-react';
-import { AiRulesPanel, PermMatrixPanel } from '../../components/portal/BuyerPortal';
+import { AiRulesPanel, PermMatrixPanel, LearningPanel } from '../../components/portal/BuyerPortal';
 
 const STATUS_LABELS: Record<string, string> = {
   new: 'Yeni', quoted: 'Teklif Bekliyor', ordered: 'Sipariş Oluşturuldu', confirmed: 'Onaylandı',
@@ -233,7 +233,7 @@ function NewCompanyModal({ onClose, onDone, flash }: { onClose: () => void; onDo
 }
 
 export function BuyerPortalView() {
-  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai' | 'guvenlik'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai' | 'guvenlik' | 'ogrenme'>('ozet');
   const [stats, setStats] = useState<MeStats | null>(null);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -321,7 +321,7 @@ export function BuyerPortalView() {
   const TABS: [typeof tab, string, typeof Building2][] = [
     ['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['talepler', 'Teklif Talepleri', FileText],
     ['siparisler', 'Siparişler', Package], ['faaliyetler', 'Faaliyetler', Users],
-    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot], ['guvenlik', 'Güvenlik', Lock],
+    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot], ['guvenlik', 'Güvenlik', Lock], ['ogrenme', 'Öğrenme', Lightbulb],
   ];
 
   return (
@@ -510,6 +510,9 @@ export function BuyerPortalView() {
       )}
       {tab === 'guvenlik' && (
         <LoginSecurityPanel flash={flash} />
+      )}
+      {tab === 'ogrenme' && (
+        <LearningPanel flash={flash} />
       )}
 
       {showNewCompany && (

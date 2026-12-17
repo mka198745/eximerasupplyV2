@@ -1,10 +1,10 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v39: alıcı portalı P3 Paket 2** (P3.4 bildirim
-> tercihleri — kullanıcı baz portal+e-posta; P3.5 hesap kilitleme DB'de kalıcı + IP giriş
-> throttle; portal şema v11 otomatik göç) — v38 P3 Paket 1 + üretici portalı P1.1–P1.9 +
-> admin revizyonu + v32–v37 teslimlerinin tamamı dahil.
-> **sha256:** `d3697740383d11babb6bf3d22b39941f06a605e1c5e4aff447a5978ebec767f7`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v40: alıcı portalı P3 Paket 3** (P3.6 öğrenme
+> adayları onay paneli — kurala dönüştür / eş anlam ekle / yok say + KB seed düzeltmeleri;
+> şema değişikliği YOK, portal şema v11 aynen) — v38 P3 Paket 1 + v39 P3 Paket 2 +
+> üretici portalı P1.1–P1.9 + admin revizyonu teslimlerinin tamamı dahil.
+> **sha256:** `ccd942f730874d0892fbc539cc9eb0214a28d62b114ea836198a740ed9b69d2a`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -64,7 +64,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-d3697740383d11babb6bf3d22b39941f06a605e1c5e4aff447a5978ebec767f7
+ccd942f730874d0892fbc539cc9eb0214a28d62b114ea836198a740ed9b69d2a
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -168,7 +168,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine d3697740383d…7f7 olmalı (yeni indirme GEREKMEZ)
+# → yine ccd942f73087…d2a olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

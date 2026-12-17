@@ -22,7 +22,7 @@ import {
   generateCode,
   applySecurityFix,
   chatReply,
-  seedKnowledgeBase,
+  ensureKnowledgeSeeded,
 } from "./ruleEngine";
 import { nextQuestion } from "../kahve/lib/assistant-flow";
 import { smtpStatus } from "./mailer";
@@ -42,7 +42,7 @@ export function createApiApp(): Express {
 
   // ── Veritabanı & bilgi havuzu başlat ──────────────────────────────
   getMainStore(); getWxmStore(); getPortalStore();
-  seedKnowledgeBase();
+  void ensureKnowledgeSeeded();
 
   // ── Router mount'lar ───────────────────────────────────────────────
   app.use("/api/storage", storageRouter);

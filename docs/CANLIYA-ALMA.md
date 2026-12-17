@@ -112,9 +112,13 @@ curl -s https://ALANADINIZ/api/health
 # Üç modüler DB yerinde mi:
 ls data/*.sqlite
 
-# Portal şema sürümü — v31 boot'u v8→v9 otomatik göçü çalıştırır (P1.8 AI tabloları):
+# Portal şema sürümü — v38 boot'u v9→v10 otomatik göçü çalıştırır (P3.1/P3.3 tabloları):
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('portal şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
-# → portal şema: 9
+# → portal şema: 10
+
+# v10 tabloları yerinde mi (P3.1 yetki matrisi + P3.3 AI kuralları):
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('buyer_role_permissions','ai_rules')\").all().map(r=>r.name);console.log('v10 tabloları:',t.sort().join(','))"
+# → v10 tabloları: ai_rules,buyer_role_permissions
 
 # ANA DB yalnız çekirdek tablolar + canlı kullanıcılar:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name\").all().map(r=>r.name);console.log('ANA tablolar:',t.join(','));console.log('users:',db.prepare('SELECT COUNT(*) c FROM users').get().c)"

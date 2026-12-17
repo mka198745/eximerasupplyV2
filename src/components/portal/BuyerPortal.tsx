@@ -421,13 +421,13 @@ export function BuyerPortal() {
             <span className="sm:hidden">Buyer Portal</span>
           </div>
           <div className="ml-auto flex items-center gap-3">
-            <div className="relative">
-              <button onClick={() => setPwOpen(true)} className="w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors" aria-label="Parola değiştir" title="Parola Değiştir">
-                <KeyRound size={16} />
-              </button>
-              <button onClick={() => setPkOpen(true)} className="w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors" aria-label="Güvenlik anahtarları" title="Güvenlik Anahtarları (Passkey)">
-                <Fingerprint size={16} />
-              </button>
+            <button onClick={() => setPwOpen(true)} className="w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors flex-shrink-0" aria-label="Parola değiştir" title="Parola Değiştir">
+              <KeyRound size={16} />
+            </button>
+            <button onClick={() => setPkOpen(true)} className="w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors flex-shrink-0" aria-label="Güvenlik anahtarları" title="Güvenlik Anahtarları (Passkey)">
+              <Fingerprint size={16} />
+            </button>
+            <div className="relative flex-shrink-0">
               <button onClick={() => setNotifOpen(n => !n)} className="relative w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50 transition-colors" aria-label="Bildirimler">
                 <Bell size={16} />
                 {notifications && notifications.some(n => !n.read) && (
@@ -2205,7 +2205,7 @@ function PasswordModal({ open, onClose, onDone, email: initialEmail }: { open: b
 /* ───────────────────────────── Alıcı Firma Yönetimi (EXIMERA admin) ───────────────────────────── */
 /* ── P3.3: Alıcı AI kuralları yönetimi (yalnız EXIMERA iç birımı) ── */
 interface AiRuleRow { id: string; rule_key: string; assistant_id: string; pattern: string; reply: string; priority: number; enabled: number; updated_by: string | null; updated_at: string | null }
-function AiRulesPanel({ flash }: { flash: (m: string) => void }) {
+export function AiRulesPanel({ flash }: { flash: (m: string) => void }) {
   const [rules, setRules] = useState<AiRuleRow[] | null>(null);
   const [assistants, setAssistants] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -2281,7 +2281,7 @@ function AiRulesPanel({ flash }: { flash: (m: string) => void }) {
 
 /* ── P3.1: Yetki matrisi yönetimi (yalnız EXIMERA iç birımı) ── */
 interface PermOverride { role: string; module: string; can_view: number; can_edit: number; updated_by: string | null; updated_at: string | null }
-function PermMatrixPanel({ flash }: { flash: (m: string) => void }) {
+export function PermMatrixPanel({ flash }: { flash: (m: string) => void }) {
   const [data, setData] = useState<{ modules: string[]; moduleLabels: Record<string, string>; roles: string[]; roleLabels: Record<string, string>; defaults: Record<string, Record<string, { v: number; e: number }>>; overrides: PermOverride[] } | null>(null);
   const [busy, setBusy] = useState('');
   const load = async () => { try { setData(await apiRequest('/api/portal/admin/buyer-permissions')); } catch { setData(null); } };

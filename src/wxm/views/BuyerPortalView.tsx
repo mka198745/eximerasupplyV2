@@ -11,7 +11,9 @@ import { apiRequest } from '../../utils/databaseState';
 import {
   Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search,
   X, Check, ChevronLeft, ChevronRight, KeyRound, UserPlus, AlertTriangle,
+  ShieldCheck, Bot,
 } from 'lucide-react';
+import { AiRulesPanel, PermMatrixPanel } from '../../components/portal/BuyerPortal';
 
 const STATUS_LABELS: Record<string, string> = {
   new: 'Yeni', quoted: 'Teklif Bekliyor', ordered: 'Sipariş Oluşturuldu', confirmed: 'Onaylandı',
@@ -231,7 +233,7 @@ function NewCompanyModal({ onClose, onDone, flash }: { onClose: () => void; onDo
 }
 
 export function BuyerPortalView() {
-  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai'>('ozet');
   const [stats, setStats] = useState<MeStats | null>(null);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -319,6 +321,7 @@ export function BuyerPortalView() {
   const TABS: [typeof tab, string, typeof Building2][] = [
     ['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['talepler', 'Teklif Talepleri', FileText],
     ['siparisler', 'Siparişler', Package], ['faaliyetler', 'Faaliyetler', Users],
+    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot],
   ];
 
   return (
@@ -496,6 +499,14 @@ export function BuyerPortalView() {
             ))}
           </div>
         </div>
+      )}
+
+      {/* v38: P3.1 Yetki Matrisi + P3.3 AI Kuralları — portalRouter admin uçlarına bağlı */}
+      {tab === 'yetkiler' && (
+        <PermMatrixPanel flash={flash} />
+      )}
+      {tab === 'ai' && (
+        <AiRulesPanel flash={flash} />
       )}
 
       {showNewCompany && (

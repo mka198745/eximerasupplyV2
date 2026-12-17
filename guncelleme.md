@@ -1485,13 +1485,35 @@ ADMİN klasörlerine ayrı ayrı uygulanır. **v10 göçü otomatiktir** — ilk
 restart sonrası `logs/eximera.log` içinde göç satırı beklenmez; portal
 tablosu versiyonu 10'a yükselir (göç idempotent: zaten v10 ise dokunmaz).
 
+### 30b) Revizyon — admin panel sekmeleri + header buton düzeni
+
+Kullanıcı kontrollerinden çıkan iki düzeltme (kod + zip yenilendi):
+
+1. **Admin yönetim paneli → Alıcı Portalı Yönetimi'ne iki yeni sekme:**
+   - **Yetki Matrisi** (P3.1): 7 rol × 9 modül G/D hücre düzenleme, ↺ ile
+     varsayılana dönme — alıcı portalındaki panel ile AYNI bileşen
+     (BuyerPortal.tsx'ten export edildi), aynı `/api/portal/admin/
+     buyer-permissions` uçlarına bağlı; tüm değişimler `buyer.perm.*` audit'e.
+   - **AI Kuralları** (P3.3): kural ekle/pasifleştir/sil — aynı
+     `/api/portal/ai/rules` uçları; `ai.rule.*` audit'e.
+   - Önceki pakette bu iki panel yalnız alıcı portalının iç birım görünümünde
+     vardı; admin subdomain panelindeki Alıcı Portalı modülünde eksikti.
+2. **Alıcı portalı üst header düzeltmesi:** "Parola Değiştir" (KeyRound),
+   "Güvenlik Anahtarları" (Fingerprint) ve "Bildirimler" (Bell) butonları
+   tek bir `relative` kapsayıcının içinde hatalı yerleşiyordu (alt alta
+   görünüyor + bildirim açılır menüsü yanlış çapaya bağlıydı). Butonlar
+   header satırına taşıdı — **yan yana**; bildirim dropdown'u kendi çapasında.
+
+**Şema değişikliği YOK** — portal v10 aynen geçerli. Zip + parçalar yeni
+sha ile yenilendi (Sürümler tablosu + CANLIYA-ALMA.md güncel).
+
 ---
 
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v38 (güncel)** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama + admin paneli) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de (ai_rules + motor önceliği + admin paneli); portal şema v10 otomatik göç | `7eb88087e7fb` |
+| **v38 (güncel, rev.)** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; **rev:** admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
 | **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
 | **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
 | **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |

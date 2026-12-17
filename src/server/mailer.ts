@@ -67,20 +67,19 @@ async function transporter(): Promise<{ transport: import('nodemailer').Transpor
 }
 
 /** Bir firmanın e-posta kayıtlı aktif kullanıcılarına bildirim e-postası gönderir. */
-export async function sendCompanyMail(
-  companyId: string,
+// v39 P3.4: bildirim e-postalarını belirli alıcılara gönderir (tercihi açık kullanıcılar).
+// sendCompanyMail bu fonksiyonu kullanır — SSOT mailer'da kalır.
+export async function sendToEmails(
+  recipients: string[],
   subject: string,
   text: string,
 ): Promise<void> {
   try {
     const t = await transporter();
     if (!t) return;
-    const rows = await getMainStore().db.prepare(
-      "SELECT email FROM users WHERE company_id=? AND active=1 AND email IS NOT NULL AND email != ''"
-    ).all(companyId) as { email: string }[];
-    const recipients = [...new Set(rows.map(r => r.email).filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
-    if (!recipients.length) return;
-    for (const to of recipients) {
+    const list = [...new Set(recipients.filter(e => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)))];
+    if (!list.length) return;
+    for (const to of list) {
       try {
         await t.transport.sendMail({
           from: t.from,
@@ -94,6 +93,22 @@ export async function sendCompanyMail(
     }
   } catch (err) {
     console.error('SMTP servis hatası:', err);
+  }
+}
+
+// Firma aktif kullanıcılarının e-postalarına toplu bildirim (tercih filtresiz; filtre notify'da).
+export async function sendCompanyMail(
+  companyId: string,
+  subject: string,
+  text: string,
+): Promise<void> {
+  try {
+    const rows = await getMainStore().db.prepare(
+      "SELECT email FROM users WHERE company_id=? AND active=1 AND email IS NOT NULL AND email != ''"
+    ).all(companyId) as { email: string }[];
+    await sendToEmails(rows.map(r => r.email), subject, text);
+  } catch (err) {
+    console.error('SMTP firma listesi hatası:', err);
   }
 }
 

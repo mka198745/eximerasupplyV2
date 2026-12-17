@@ -11,7 +11,7 @@ import { apiRequest } from '../../utils/databaseState';
 import {
   Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search,
   X, Check, ChevronLeft, ChevronRight, KeyRound, UserPlus, AlertTriangle,
-  ShieldCheck, Bot,
+  ShieldCheck, Bot, Lock,
 } from 'lucide-react';
 import { AiRulesPanel, PermMatrixPanel } from '../../components/portal/BuyerPortal';
 
@@ -233,7 +233,7 @@ function NewCompanyModal({ onClose, onDone, flash }: { onClose: () => void; onDo
 }
 
 export function BuyerPortalView() {
-  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai' | 'guvenlik'>('ozet');
   const [stats, setStats] = useState<MeStats | null>(null);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -321,7 +321,7 @@ export function BuyerPortalView() {
   const TABS: [typeof tab, string, typeof Building2][] = [
     ['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['talepler', 'Teklif Talepleri', FileText],
     ['siparisler', 'Siparişler', Package], ['faaliyetler', 'Faaliyetler', Users],
-    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot],
+    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot], ['guvenlik', 'Güvenlik', Lock],
   ];
 
   return (
@@ -508,6 +508,9 @@ export function BuyerPortalView() {
       {tab === 'ai' && (
         <AiRulesPanel flash={flash} />
       )}
+      {tab === 'guvenlik' && (
+        <LoginSecurityPanel flash={flash} />
+      )}
 
       {showNewCompany && (
         <NewCompanyModal
@@ -523,6 +526,62 @@ export function BuyerPortalView() {
           flash={flash}
         />
       )}
+    </div>
+  );
+}
+
+
+/* ── v39 P3.5: Giriş güvenliği — hesap kilitleri (admin görünürlüğü + manuel açma) ── */
+interface LockRow { username: string; failed_attempts: number; locked_until: string | null; last_ip: string | null; last_attempt_at: string | null; unlocked_by: string | null; unlocked_at: string | null }
+function LoginSecurityPanel({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [data, setData] = useState<{ rows: LockRow[]; nowIso: string; policy: { maxAttempts: number; lockMinutes: number; ipPerMinute: number } } | null>(null);
+  const [busy, setBusy] = useState('');
+  const load = useCallback(async () => {
+    try { setData(await apiRequest('/api/portal/login-security')); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Güvenlik kayıtları alınamadı.', true); }
+  }, [flash]);
+  useEffect(() => { load(); }, [load]);
+  if (!data) return <div className="text-sm text-slate-400">Yükleniyor…</div>;
+  const isLocked = (r0: LockRow) => !!r0.locked_until && Date.parse(r0.locked_until) > Date.parse(data.nowIso);
+  const unlock = async (r0: LockRow) => {
+    setBusy(r0.username);
+    try { await apiRequest('/api/portal/login-security/unlock', { method: 'POST', body: JSON.stringify({ username: r0.username }) }); flash(`${r0.username} kilidi açıldı.`); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Kilit açılamadı.', true); }
+    finally { setBusy(''); }
+  };
+  const fmt = (t: string | null) => t ? new Date(t).toLocaleString('tr-TR') : '—';
+  const lockedCount = data.rows.filter(isLocked).length;
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Brute-force koruması: {data.policy.maxAttempts} başarısız deneme → {data.policy.lockMinutes} dk hesap kilidi; IP başına giriş limiti {data.policy.ipPerMinute}/dk. Kayıtlar DB'de kalıcıdır.</p>
+        <button onClick={load} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+      </div>
+      {lockedCount > 0 && (
+        <div className="text-sm font-bold text-red-700 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} className="inline mr-1.5" /> {lockedCount} hesap şu anda KİLİTLİ.</div>
+      )}
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-950">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500">
+            <tr><th className="px-4 py-3">Kullanıcı</th><th className="px-3 py-3">Hatalı Deneme</th><th className="px-3 py-3">Kilit Bitişi</th><th className="px-3 py-3">Son IP / Zaman</th><th className="px-3 py-3">Son Açma</th><th className="px-3 py-3">İşlem</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            {data.rows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Kayıt yok — başarısız giriş denemesi görülmedi.</td></tr>}
+            {data.rows.map(r0 => (
+              <tr key={r0.username} className={isLocked(r0) ? 'bg-red-50/60 dark:bg-red-500/10' : ''}>
+                <td className="px-4 py-3 font-bold text-slate-800 dark:text-slate-100">{r0.username}{isLocked(r0) && <span className="ml-2 px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px]">KİLİTLİ</span>}</td>
+                <td className="px-3 py-3 text-slate-600 dark:text-slate-300">{r0.failed_attempts}</td>
+                <td className="px-3 py-3 text-slate-600 dark:text-slate-300">{isLocked(r0) ? fmt(r0.locked_until) : '—'}</td>
+                <td className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">{r0.last_ip || '—'}<div className="text-[10px]">{fmt(r0.last_attempt_at)}</div></td>
+                <td className="px-3 py-3 text-xs text-slate-500 dark:text-slate-400">{r0.unlocked_by ? `${r0.unlocked_by} · ${fmt(r0.unlocked_at)}` : '—'}</td>
+                <td className="px-3 py-3">
+                  <button disabled={busy === r0.username || !isLocked(r0)} onClick={() => unlock(r0)} className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-40 disabled:cursor-not-allowed">Kilidi Aç</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

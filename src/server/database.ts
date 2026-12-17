@@ -492,6 +492,32 @@ export class SQLiteStore {
       `);
     }
     if (this.role === 'portal') {
+      // v11 — P3.4 bildirim tercihleri (kullanıcı baz) + P3.5 hesap kilitleme (kalıcı).
+      // portal_notifications.user_id: v11'den itibaren bildirimler KULLANICI bazlı yazılır
+      // (tercihi kapalı kullanıcıya kayıt açılmaz); eski satırlarda user_id NULL — herkes görür.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS notification_preferences(
+          user_id TEXT NOT NULL, event_key TEXT NOT NULL,
+          in_app INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT,
+          PRIMARY KEY(user_id, event_key)
+        );
+        CREATE TABLE IF NOT EXISTS login_security(
+          username TEXT PRIMARY KEY,
+          failed_attempts INTEGER NOT NULL DEFAULT 0,
+          locked_until TEXT,
+          last_ip TEXT, last_attempt_at TEXT,
+          unlocked_by TEXT, unlocked_at TEXT
+        );
+        INSERT OR IGNORE INTO schema_migrations VALUES(11,datetime('now'));
+      `);
+      // v10 öncesi DB'lerde portal_notifications'a user_id yok — idempotent ALTER:
+      const notifCols = this.db.prepare("PRAGMA table_info(portal_notifications)").all() as Array<{ name: string }>;
+      if (!notifCols.some(c => c.name === 'user_id')) {
+        this.db.exec('ALTER TABLE portal_notifications ADD COLUMN user_id TEXT');
+      }
+    }
+    if (this.role === 'portal') {
       // FAZ 1: Buyer Portal
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);

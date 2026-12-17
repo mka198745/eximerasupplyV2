@@ -1507,13 +1507,71 @@ Kullanıcı kontrollerinden çıkan iki düzeltme (kod + zip yenilendi):
 **Şema değişikliği YOK** — portal v10 aynen geçerli. Zip + parçalar yeni
 sha ile yenilendi (Sürümler tablosu + CANLIYA-ALMA.md güncel).
 
+## 31) v39 — Alıcı portalı P3 Paket 2: bildirim tercihleri (P3.4) + rate limit/hesap kilitleme (P3.5)
+
+Şema değişikliği: **portal v11 otomatik göç** — `notification_preferences` +
+`login_security` tabloları ve `portal_notifications.user_id` kolonu (idempotent
+ALTER) ilk açılışta eklenir.
+
+### 31.1) P3.4 — Bildirim tercihleri (kullanıcı baz; Master §7)
+
+- **22 olay kataloğu** (`PORTAL_NOTIFICATION_EVENTS`): teklif/sipariş/operasyon/
+  teslimat/kalite/sevkiyat/belge/ödeme+ fatura/destek — 6 grup başlığında.
+- **Kullanıcı bazlı tercihler:** her olay için "Portal bildirimi" ve "E-posta"
+  ayrı ayrı açılır/kapanır; kayıt yoksa varsayılan AÇIK. Tercihler
+  `notification_preferences(user_id, event_key, in_app, email)` tablosunda.
+- **Merkezî notify() revizyonu:** tüm bildirim olayları artık `eventKey` ile
+  etiketli (22 çağrı); notify şirket kullanıcılarını döngüye alır —
+  portal bildirimi kapalı kullanıcıya `portal_notifications` kaydı AÇILMAZ
+  (kayıtlar artık KULLANICI bazlı, `user_id` dolu; eski satırlar NULL —
+  geriye uyumlu), e-posta kapalı kullanıcıya mail gitmez
+  (mailer'a `sendToEmails` eklendi; `sendCompanyMail` aynen çalışır).
+- **Okundu uçları kullanıcı filtreli:** liste/okundu/tümünü-okundu
+  `user_id IS NULL OR user_id=?` kapsamıyla.
+- **Alıcı portal UI:** Bildirimler menüsüne **"Tercihler"** — 6 grup × 22 olay,
+  Portal/E-posta düğmeleri, kaydet → PUT.
+- **Uçlar (herhangi portal oturumu):** GET/PUT `/api/portal/notification-preferences`
+  (PUT: bilinmeyen olay 400, tek istekte ≤60 olay; audit `notify.prefs.updated`).
+
+### 31.2) P3.5 — Rate limit + hesap kilitleme (Master §13)
+
+- **Hesap kilitleme DB'de kalıcı** (`login_security`): aynı kullanıcı adında
+  **5 ardışık başarısız parola** → **15 dakika kilit**; başarılı giriş sayacı
+  sıfırlar. Bellek içi sayaç kaldırıldı — restart'ta silinmez, iki kurulum
+  (ANA/ADMİN symlink DB) aynı kaydı görür. Kilitliyken DOĞRU parola da 429.
+- **IP throttle:** giriş uçları (`/login`, `/temporary-login`,
+  `/passwordless-login`, `/passkey/portal-verify`) ayrıca IP başına
+  **10 istek/dakika** sıkı limitine tabi (`loginIpLimit` → 429); mevcut genel
+  `rateLimit` (500/dk) aynen kalır.
+- **Son hatalı denemede uyarı:** "Hesap bir sonraki hatalı denemede
+  kilitlenecektir" — kilit konduğunda kilit süresi mesajıyla.
+- **Admin görünürlüğü:** Admin paneli → Alıcı Portalı Yönetimi → **"Güvenlik"
+  sekmesi**: kilitli hesaplar (KİLİTLİ rozetli), hatalı deneme sayısı, kilit
+  bitişi, son IP/zaman, manuel açma geçmişi; **"Kilidi Aç"** butonu
+  (audit `login.unlocked`).
+- **Uçlar (yalnız role='admin'):** GET `/api/portal/login-security` (kayıtlar +
+  politika), POST `/api/portal/login-security/unlock` {username}.
+- **Test kapsamı (sandbox smoke):** tercih GET/PUT/geri-okuma + bilinmeyen
+  olay 400; kilit akışı (4 hata → uyarı, 5. → kilit, doğru parola 429, admin
+  unlock → 200); IP limit (dakika içinde 10+ istek → 429); tercihi kapalı
+  kullanıcıya bildirim düşmemesi + açınca `user_id` dolu kayıt; okundu uçları.
+
+### 31a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v39). ANA + ADMİN
+klasörlerine ayrı ayrı uygulanır. **v11 göçü otomatiktir** (v10 idempotent
+göçle aynı desen).
+
+---
+
 ---
 
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v38 (güncel, rev.)** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; **rev:** admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
+| **v39 (güncel)** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
+| **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
 | **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
 | **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
 | **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |

@@ -3,6 +3,7 @@ import { randomUUID, createHash } from 'node:crypto';
 import { temporaryAccessConfig } from './temporaryAccess';
 import { passwordlessAdminConfig } from './passwordlessAccess';
 import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore, getWorkStore } from './database';
+import { LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MINUTES, LOGIN_IP_PER_MINUTE } from './portalRouter';
 import { WORK_ROLE_LABELS, WORK_SECTORS } from './workPortalRouter';
 import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints, hasUserPasskeys, startLoginChallenge, takeChallenge, verifyPasskeyAssertion } from './adminAuth';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
@@ -53,8 +54,44 @@ export function requestToken(req: Request): string | null {
   return null;
 }
 const attempts = new Map<string,{count:number;at:number}>();
-// Parola girişi brute-force sayacı: kullanıcı adı → {hatalı deneme, kilit bitişi}. Başarıda sıfırlanır.
-const loginAttempts = new Map<string,{count:number;lockedUntil:number}>();
+// ── v39 P3.5: Hesap kilitleme — DB kalıcı (login_security, portal.sqlite).
+// Kural: aynı kullanıcı adında ardışık LOGIN_MAX_ATTEMPTS başarısız → LOGIN_LOCK_MINUTES dakika kilit;
+// başarılı giriş sayacı sıfırlar. Admin portal 'Güvenlik' sekmesinden manuel açılabilir.
+async function loginLockState(username:string):Promise<{locked:boolean;retryMin:number;attempts:number}> {
+  const row = await getPortalStore().db.prepare('SELECT failed_attempts, locked_until FROM login_security WHERE username=?').get(username) as {failed_attempts:number;locked_until:string|null}|undefined;
+  if (!row || !row.locked_until) return {locked:false,retryMin:0,attempts:row?Number(row.failed_attempts):0};
+  const until = Date.parse(row.locked_until);
+  if (Number.isNaN(until) || until <= Date.now()) return {locked:false,retryMin:0,attempts:0};
+  return {locked:true,retryMin:Math.max(1,Math.ceil((until-Date.now())/60000)),attempts:Number(row.failed_attempts)};
+}
+async function recordLoginFailure(username:string, ip:string):Promise<void> {
+  const now = new Date().toISOString();
+  const db = getPortalStore();
+  await db.db.prepare(`INSERT INTO login_security(username, failed_attempts, locked_until, last_ip, last_attempt_at) VALUES(?,?,NULL,?,?)
+    ON CONFLICT(username) DO UPDATE SET
+      failed_attempts = failed_attempts+1,
+      last_ip=excluded.last_ip, last_attempt_at=excluded.last_attempt_at`).run(username, 1, ip, now);
+  // Kilit süresi dolmuşsa sayaç sıfırdan başlar; 5'e ulaşınca kilit konur:
+  const row = await db.db.prepare('SELECT failed_attempts, locked_until FROM login_security WHERE username=?').get(username) as {failed_attempts:number;locked_until:string|null};
+  let failed = Number(row.failed_attempts);
+  if (row.locked_until && Date.parse(row.locked_until) <= Date.now()) failed = 1; // eski kilit dolmuş — yeniden say
+  if (failed >= LOGIN_MAX_ATTEMPTS) {
+    await db.db.prepare('UPDATE login_security SET failed_attempts=?, locked_until=? WHERE username=?').run(failed, new Date(Date.now()+LOGIN_LOCK_MINUTES*60000).toISOString(), username);
+  }
+}
+async function clearLoginFailures(username:string):Promise<void> {
+  await getPortalStore().db.prepare('UPDATE login_security SET failed_attempts=0, locked_until=NULL WHERE username=?').run(username);
+}
+// IP bazlı giriş throttle'u: LOGIN_IP_PER_MINUTE istek/dakika (rateLimit'ten daha sıkı).
+const loginIpAttempts = new Map<string,{count:number;at:number}>();
+function loginIpLimit(req:Request,res:Response,next:NextFunction) {
+  const key = req.ip || 'unknown'; const now = Date.now();
+  const entry = loginIpAttempts.get(key); const row = !entry || now-entry.at>60000 ? {count:0,at:now} : entry;
+  row.count++; loginIpAttempts.set(key,row);
+  if (loginIpAttempts.size>10000) for(const [k,v] of loginIpAttempts) if(now-v.at>60000) loginIpAttempts.delete(k);
+  if(row.count>LOGIN_IP_PER_MINUTE) {res.status(429).json({error:`Çok fazla giriş denemesi. Bir dakika sonra tekrar deneyin (IP başına ${LOGIN_IP_PER_MINUTE}/dk).`});return;}
+  next();
+}
 function rateLimit(req: Request,res: Response,next: NextFunction) {
   const key = req.ip || 'unknown'; const now = Date.now();
   const entry = attempts.get(key); const row = !entry || now-entry.at>60000 ? {count:0,at:now} : entry;
@@ -90,25 +127,22 @@ async function login(req:Request,res:Response,credentials:unknown) {
   if(!await db.db.prepare('SELECT id FROM users LIMIT 1').get()) {res.status(503).json({error:'Yönetici henüz oluşturulmamış. Sunucuda npm run admin:create komutunu çalıştırın.'});return;}
   // Parola zorunlu (demo hesabı ve şifresiz yol kaldırıldı); boş parola geçersiz sayılır.
   if(password===undefined||password==='') {res.clearCookie('wxm_session',{path:'/'});res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});return;}
-  // Brute-force koruması: aynı kullanıcı adı için 5 hatalı deneme → 15 dakika kilit (bellek içi).
-  const nowMs = Date.now();
-  const attempt = loginAttempts.get(username);
-  if (attempt && attempt.lockedUntil > nowMs) {
-    res.status(429).json({ error: 'Çok fazla hatalı deneme. Hesap geçici olarak kilitlendi — 15 dakika sonra tekrar deneyin.' });
+  // Brute-force koruması (P3.5): DB kalıcı kilit — restart'la silinmez, admin panelinden açılabilir.
+  const lock = await loginLockState(username);
+  if (lock.locked) {
+    res.status(429).json({ error: `Hesap geçici olarak kilitlendi — ${lock.retryMin} dakika sonra tekrar deneyin. Devam eden sorunlarda EXIMERA destek hattına başvurun.` });
     return;
   }
+  const ip = (req.headers['x-forwarded-for'] as string || '').split(',')[0].trim() || req.ip || 'unknown';
   const token = await db.login(username,password);
   if(!token) {
-    // Sayaç: daha önce kilit konduysa ve o süre dolduysa sıfırla; lockedUntil=0 kilit yok demektir.
-    const attemptExpired = !!attempt && attempt.lockedUntil > 0 && attempt.lockedUntil < nowMs;
-    const nextCount = (attemptExpired ? 0 : attempt?.count || 0) + 1;
-    loginAttempts.set(username, { count: nextCount, lockedUntil: nextCount >= 5 ? nowMs + 15 * 60 * 1000 : 0 });
-    if (loginAttempts.size > 10000) for (const [k, v] of loginAttempts) if (v.lockedUntil > 0 && v.lockedUntil < nowMs) loginAttempts.delete(k);
+    await recordLoginFailure(username, ip);
     res.clearCookie('wxm_session',{path:'/'});
-    res.status(401).json({error:'Kullanıcı adı veya parola hatalı.'});
+    const after = await loginLockState(username);
+    res.status(401).json({error:'Kullanıcı adı veya parola hatalı.' + (after.locked ? ` Hesap ${after.retryMin} dakika kilitlendi — tekrar deneyin.` : after.attempts >= LOGIN_MAX_ATTEMPTS - 1 ? ' Hesap bir sonraki hatalı denemede kilitlenecektir.' : '')});
     return;
   }
-  loginAttempts.delete(username);
+  await clearLoginFailures(username);
   // PUBLIC_BLOCKS_ADMIN=true (ana app'te admin yüzeyi kapalı): admin rolündeki hesaplar
   // ana domain'den GİRİŞ YAPAMAZ — admin kimlik bilgileri yalnız admin subdomain'de geçerli.
   if (process.env.PUBLIC_BLOCKS_ADMIN === 'true') {
@@ -136,12 +170,12 @@ async function login(req:Request,res:Response,credentials:unknown) {
   res.cookie('wxm_session',token,sessionCookie(req));
   res.json({ok:true, token, expiresAt: Date.now()+86400000});
 }
-storageRouter.post('/login',writeGuard,rateLimit,async (req,res)=>{ await login(req,res,req.body); });
+storageRouter.post('/login',writeGuard,rateLimit,loginIpLimit,async (req,res)=>{ await login(req,res,req.body); });
 storageRouter.get('/temporary-access',(_req,res)=>{
   const config=temporaryAccessConfig();
   res.json(config ? {enabled:true,username:config.username,expiresAt:config.expiresAt} : {enabled:false});
 });
-storageRouter.post('/temporary-login',writeGuard,rateLimit,async (req,res)=>{
+storageRouter.post('/temporary-login',writeGuard,rateLimit,loginIpLimit,async (req,res)=>{
   if (isAdminMode()) { res.status(403).json({error:'Admin kurulumunda geçici otomatik giriş kapalıdır — parola + güvenlik anahtarı zorunludur.'}); return; }
   const config=temporaryAccessConfig();
   if(!config){res.status(403).json({error:'Geçici otomatik giriş kapalı veya süresi dolmuş.'});return;}
@@ -151,7 +185,7 @@ storageRouter.get('/passwordless-access',(_req,res)=>{
   const config=passwordlessAdminConfig();
   res.json(config ? {enabled:true} : {enabled:false});
 });
-storageRouter.post('/passwordless-login',writeGuard,rateLimit,async (req,res)=>{
+storageRouter.post('/passwordless-login',writeGuard,rateLimit,loginIpLimit,async (req,res)=>{
   if (isAdminMode()) { res.status(403).json({error:'Admin kurulumunda şifresiz giriş kapalıdır — parola + güvenlik anahtarı zorunludur.'}); return; }
   if(!passwordlessAdminConfig()){res.status(403).json({error:'Şifresiz giriş kapalı.'});return;}
   const db=getMainStore();
@@ -168,7 +202,7 @@ storageRouter.post('/logout',writeGuard,async (req,res) => {const t=requestToken
 registerAdminAuthEndpoints(storageRouter);
 
 // Portal passkey 2FA: /login'in döndürdüğü challenge'ı doğrular → alıcı portalı oturumu açar.
-storageRouter.post('/passkey/portal-verify',writeGuard,rateLimit,(req,res)=>{
+storageRouter.post('/passkey/portal-verify',writeGuard,rateLimit,loginIpLimit,(req,res)=>{
   void (async()=>{
     const {challengeId, assertion} = (req.body||{}) as {challengeId?:unknown;assertion?:AuthenticationResponseJSON};
     const entry = takeChallenge(String(challengeId||''), 'auth-portal');

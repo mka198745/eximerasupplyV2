@@ -142,6 +142,7 @@ export function BuyerPortal() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [pwOpen, setPwOpen] = useState(false);
+  const [prefsOpen, setPrefsOpen] = useState(false);
   const [pkOpen, setPkOpen] = useState(false);
   const [activeNav, setActiveNav] = useState('dashboard');
   const [toast, setToast] = useState('');
@@ -441,7 +442,10 @@ export function BuyerPortal() {
                   <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100">
                     <span className="text-sm font-bold text-slate-900">Bildirimler</span>
                     {notifications.some(n => !n.read) && (
+                      <div className="flex items-center gap-3">
+                      <button onClick={() => { setNotifOpen(false); setPrefsOpen(true); }} className="text-xs font-bold text-slate-600 hover:text-blue-700">Tercihler</button>
                       <button onClick={markAllNotificationsRead} className="text-xs font-bold text-blue-600 hover:text-blue-700">Tümünü okundu işaretle</button>
+                    </div>
                     )}
                   </div>
                   {notifications.length === 0 ? (
@@ -564,6 +568,90 @@ export function BuyerPortal() {
         onClose={() => setPkOpen(false)}
         flash={flash}
       />
+
+      <NotificationPrefsModal
+        open={prefsOpen}
+        onClose={() => setPrefsOpen(false)}
+        flash={flash}
+      />
+    </div>
+  );
+}
+
+/* ── v39 P3.4: Bildirim tercihleri (kullanıcı baz; portal + e-posta) ── */
+interface NotifEvent { key: string; label: string; group: string }
+function NotificationPrefsModal({ open, onClose, flash }: { open: boolean; onClose: () => void; flash: (m: string) => void }) {
+  const [events, setEvents] = useState<NotifEvent[]>([]);
+  const [groups, setGroups] = useState<Array<{ key: string; label: string }>>([]);
+  const [prefs, setPrefs] = useState<Record<string, { inApp: boolean; email: boolean }>>({});
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setLoading(true); setError('');
+    apiRequest('/api/portal/notification-preferences')
+      .then((d) => { setEvents(d.events || []); setGroups(d.groups || []); setPrefs(d.prefs || {}); })
+      .catch((e) => setError(e instanceof Error ? e.message : 'Tercihler yüklenemedi.'))
+      .finally(() => setLoading(false));
+  }, [open]);
+
+  if (!open) return null;
+
+  const toggle = (key: string, field: 'inApp' | 'email') => {
+    setPrefs(p => ({ ...p, [key]: { inApp: p[key]?.inApp ?? true, email: p[key]?.email ?? true, [field]: !(p[key]?.[field] ?? true) } }));
+  };
+  const save = async () => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest('/api/portal/notification-preferences', { method: 'PUT', body: JSON.stringify({ prefs }) });
+      flash('Bildirim tercihleri kaydedildi.');
+      onClose();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const chip = (on: boolean, onCls: string) => `w-9 text-center text-[10px] font-bold rounded-md border py-1 ${on ? onCls : 'bg-slate-100 text-slate-400 border-slate-200 hover:bg-slate-200'}`;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50" onClick={onClose}>
+      <div className="w-full max-w-xl rounded-2xl bg-white shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+        <div className="px-5 py-4 bg-[#0B1F3A] text-white flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-bold">Bildirim Tercihleri</h3>
+            <p className="text-[11px] text-slate-300">Olay bazlı: portal bildirimi ve e-posta ayrı ayrı açılır/kapanır (kapatmadığınız takdirde açık varsayılır).</p>
+          </div>
+          <button onClick={onClose} aria-label="Kapat" className="text-slate-300 hover:text-white"><X size={18} /></button>
+        </div>
+        <div className="max-h-[60vh] overflow-y-auto px-5 py-4">
+          {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">{error}</div>}
+          {loading && <p className="text-sm text-slate-400 py-6 text-center">Yükleniyor…</p>}
+          {!loading && groups.map(g => (
+            <div key={g.key} className="mb-4">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">{g.label}</div>
+              <div className="rounded-xl border border-slate-200 divide-y divide-slate-100">
+                {events.filter(ev => ev.group === g.key).map(ev => {
+                  const p = prefs[ev.key] ?? { inApp: true, email: true };
+                  return (
+                    <div key={ev.key} className="flex items-center justify-between gap-3 px-3 py-2">
+                      <span className="text-sm text-slate-700">{ev.label}</span>
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button onClick={() => toggle(ev.key, 'inApp')} title="Portal bildirimi" className={chip(p.inApp, 'bg-emerald-50 text-emerald-700 border-emerald-200')}>{p.inApp ? 'Portal ✓' : 'Portal ✗'}</button>
+                        <button onClick={() => toggle(ev.key, 'email')} title="E-posta" className={chip(p.email, 'bg-blue-50 text-blue-700 border-blue-200')}>{p.email ? 'E-posta ✓' : 'E-posta ✗'}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50">
+          <button onClick={onClose} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold hover:bg-white">Vazgeç</button>
+          <button disabled={busy || loading} onClick={save} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Tercihleri Kaydet</button>
+        </div>
+      </div>
     </div>
   );
 }

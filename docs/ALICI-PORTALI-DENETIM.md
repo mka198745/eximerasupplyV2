@@ -20,7 +20,7 @@
 | §5.3D Sevkiyat | ✅ TAM | **17 sevkiyat alanı** (transport_mode, carrier, forwarder, container, seal, vessel, booking, bl_number, ports, etd/eta, actual_departure/arrival, delivery_address); gerçek veri yoksa tahmin gösterilmez (olay bazlı bildirim) |
 | §5.3E Belgeler | ✅ TAM | **19 kategori** + sürüm geçmişi + gerçek yükleme/indirme (10MB, MIME+magic) + taslak işaretleme |
 | §5.3F Ödemeler & Finans | ✅ TAM | **9 durumlu ödeme makinesi** (planned→awaited→declared→in_verification→confirmed/…/overdue/cancelled); alıcı 'declare' → EXIMERA 'confirm' — **bildirim ≠ tahsilat kuralı birebir** ✓; taksit + bakiye |
-| §5.3G Kalite & Gözetim | ⚠️ KISMEN | kolon bazlı kalite + onay/uyumsuz bildirimleri; ayrık gözetim/numune/lab tabloları yok (bknz. P3 notları) |
+| §5.3G Kalite & Gözetim | ✅ TAM | kolon bazlı kalite + onay/uyumsuz bildirimleri + **v41: ayrık gözetim/numune/lab tabloları** (quality_inspections + quality_samples; EXIMERA işler, alıcı görür; P3.8 ✓) |
 | §5.3H İletişim | ✅ TAM | tickets 7 durumlu akış + order bazlı mesaj + öncelik |
 | §6 Teklif & sipariş | ✅ TAM | quotation-requests → quotations → approve(admin) → order; "alıcı onayı ≠ kesinleşme" ✓ |
 | §7 Bildirim merkezi | ✅ TAM | portal_notifications (v39: kullanıcı bazlı kayıtlar) + 22 olay kataloğu + **kullanıcı bazlı tercihler** (portal/e-posta ayrı, P3.4 ✓) + okundu takibi (user filtreli) |
@@ -28,7 +28,7 @@
 | §10 Roller | ✅ TAM* | 7 rol birebir + kullanıcı yönetimi + **rol×modül yetki matrisi (v38):** buyer_role_permissions + DEFAULT_BUYER_MATRIX + 32 uçta requireBuyerModule backend zorlaması + admin 'Yetki Matrisi' paneli (P3.1 ✓) |
 | §11 Admin entegrasyonu | ✅ TAM | Tek DB (SSOT); role='admin' iç panel; talepler/ödeme bildirimleri admin paneline düşer (Talep 27); durum değişimi alıcıya bildirim |
 | §13 Güvenlik | ✅ TAM | scrypt hash, oturum TTL, passkey 2FA, upload kontrol, portal_audit, şirket izolasyonu, work-rol kilidi + **v39: DB kalıcı hesap kilitleme (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin kilidi-açma paneli** (P3.5 ✓) |
-| §14 Raporlar | ✅ TAM* | /reports + export.xlsx/csv + yazdır-PDF (*PDF üretimi tarayıcı yazdırma ile) |
+| §14 Raporlar | ✅ TAM | /reports + export.xlsx/csv + **server PDF üretimi (v41: pdfkit + Türkçe font; özet/sipariş/geciken — P3.7 ✓)** + yazdır seçeneği |
 | §15 UX | ✅ TAM | 2 tıkla detay, durum renkleri, AI sağ panel/mobil tam ekran, Türkçe doğrulama |
 | §16 SEO | ✅ TAM | /portal + /giris noindex,nofollow; cache dışı |
 | §17 FAZ 1–8 | ✅ TAM | FAZ 1–8 teslim edilmiş (M1–M8 paketleri) |
@@ -65,8 +65,8 @@
 | P3.4 | **Bildirim tercihleri** — kullanıcı baz kapat/aç yok | §7 | notification_preferences tablosu + panel + e-posta tercihe bağlı | ORTA — **✅ v39'da teslim edildi** |
 | P3.5 | **Rate limiting + hesap kilitleme** — login uçlarında kısıt yok | §13 | başarısız deneme sayacı + kilit + IP bazlı throttle | ORTA — **✅ v39'da teslim edildi** |
 | P3.6 | **Öğrenme adayları yönetimi** — eşleşmeyen sorular kaydediliyor, aday onay paneli yok | §9.5 | admin panelinde "cevaplanamayan sorular" listesi + synonym ekleme | ORTA — **✅ v40'ta teslim edildi** |
-| P3.7 | **PDF üretimi** yalnız tarayıcı yazdırma | §14 | exceljs ile PDF üretimi veya mevcut yazdırma akışının yeterli kabulü | DÜŞÜK |
-| P3.8 | Gözetim/numune/lab ayrık tabloları yok (kolon bazlı kalite yeterli olabilir) | §5.3G | ihtiyaç onayı sonrası kalite kayıt tablosu | DÜŞÜK |
+| P3.7 | **PDF üretimi** yalnız tarayıcı yazdırma | §14 | exceljs ile PDF üretimi veya mevcut yazdırma akışının yeterli kabulü | DÜŞÜK — **✅ v41'de teslim edildi** |
+| P3.8 | Gözetim/numune/lab ayrık tabloları yok (kolon bazlı kalite yeterli olabilir) | §5.3G | ihtiyaç onayı sonrası kalite kayıt tablosu | DÜŞÜK — **✅ v41'de teslim edildi** |
 
 > Not: Ticket durum seti (7) master'la eşit sayıda; 'Atandı' yerine 'cancelled'
 > olmak üzere küçük adlandırma farkı var — işlevsel fark yok (TICKET_STATUSES).
@@ -88,7 +88,10 @@
   (portal şema v11; ayrıntılar guncelleme.md BÖLÜM 31).
 - **P3.6 öğrenme adayları paneli teslim edildi** (ayrıntılar guncelleme.md
   BÖLÜM 32; KB seed düzeltmeleri dahil).
-- Kalan: P3.7 PDF üretimi + P3.8 gözetim/numune/lab tabloları (v41).
+- **P3.7 PDF üretimi + P3.8 gözetim/numune/lab tabloları teslim edildi**
+  (portal şema v12; ayrıntılar guncelleme.md BÖLÜM 33).
+- **P3.1–P3.8'nin TAMAMI kapatıldı** — Master Prompt uyum tablosunda kalan tüm
+  KISMEN satırları TAM'a döner (§5.3G, §7, §8-9, §10, §13, §14).
 - Kısmi işaretli satırlar (*) P3.4–P3.8 tamamlanınca TAM'a döner.
 
 ## 6. SONUÇ

@@ -1611,13 +1611,67 @@ yok — v11 göçü zaten canlıysa dokunmaz. İlk açılışta KB otomatik temi
 
 ---
 
+## 33) v41 — Alıcı portalı P3 Paket 4 (SON): PDF üretimi (P3.7) + gözetim/numune/lab tabloları (P3.8)
+
+Şema değişikliği: **portal v12 otomatik göç** — `quality_inspections` +
+`quality_samples` tabloları ve indeksleri ilk açılışta eklenir.
+
+### 33.1) P3.7 — Server tarafı PDF üretimi (tarayıcı yazdırma bağımlılığı giderildi)
+
+- **Yeni uç:** GET `/api/portal/reports/export.pdf?type=summary|orders|late`
+  (yetki: reports modülü 'view' — Excel/CSV ile aynı).
+- **pdfkit + DejaVu Türkçe font gömülü** (assets/fonts/, etiketteki desenle aynı):
+  başlık bandı (EXIMERA lacivert), kapsam (firma adı), rapor tarihi, bölüm
+  başlıkları, çizgili tablolar, alt feragatname ("canlı kayıtlardan üretilmiştir;
+  kaydı olmayan değer gösterilmez; EXIMERA uzman onayı esastır").
+- **Üç rapor:** Özet (genel durum + aylık 12 + yıllık 5) · Sipariş Listesi
+  (≤300 kayıt) · Geciken Teslimatlar (en büyük gecikme önce; ≥7 gün koyu).
+- **Raporlar ekranı butonları:** PDF — Özet / PDF — Sipariş Listesi /
+  PDF — Gecikenler (gerçek dosya indirir; "Yazdır" sekmesi ekran çıktısı için aynen kalır).
+- **v41 dersi (kodda notlu):** pdfkit'te `doc.end()` çağrılmazsa 'end' olayı hiç
+  tetiklenmez, istek asılı kalır — uç artık açıkça end() yapıyor (sandbox testi:
+  3 tip ~200 ms, %PDF-1.3 imzalı, geçersiz tip 400).
+
+### 33.2) P3.8 — Gözetim / numune / lab kayıtları (§5.3G ayrık denetlenebilir tablolar)
+
+- **Yeni tablolar (v12):**
+  - `quality_inspections` — siparişe bağlı gözetim: tip (üretim öncesi/sırasında/
+    sevkiyat öncesi/konteyner yükleme), durum (planlandı/sürüyor/uygun/şartlı/uygun
+    değil/iptal), denetçi, kurum (agency), planlanan/gerçekleşen tarih, AQL seviyesi,
+    numune adedi, uygun/uygunsuz adet, kısa sonuç, bulgular, rapor/ek notu,
+    created_by/updated_at.
+  - `quality_samples` — gözetim bazlı numuneler: kod, tip (arşiv/lab test/tanık),
+    miktar, çekilme tarihi/yeri, lab adı, test yöntemi (ISO/ASTM), sonuç
+    (beklemede/uygun/uygun değil/şartlı) + not.
+- **Yetki modeli (uydurma yok ilkesiyle birebir):** kayıtları yalnız EXIMERA iç
+  birımı (role='admin') ekler/günceller — gözetim firması raporu sistem EXIMERA
+  tarafından işlenir; alıcı yalnız KENDİ siparişlerine ait kayıtları GÖRÜR
+  (kayıt yoksa "uydurma kayıt gösterilmez" açıklaması görünür).
+- **Uçlar:** GET `/quality/inspections` (firma geneli, sampleCount'lu) · GET/POST
+  `/orders/:id/inspections` (sipariş bazlı okuma/ekleme) · PATCH `/inspections/:id`
+  · POST `/inspections/:id/samples` · PATCH `/samples/:id` — hepsi modül+rol
+  guard'lı, audit `inspection.*` / `sample.*`.
+- **UI:** Sipariş detayında yeni **"Gözetim & Numune" sekmesi** — gözetim kartları
+  (durum çipleri + admin hızlı durum butonları: Uygun/Şartlı/Uygunsuz), açılınca
+  bulgular + numune listesi (sonuç çipleri + admin hızlı sonuç butonları) ve
+  admin numune ekleme formu (kod/tip/lab/yöntem/sonuç).
+
+### 33a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v41). **v12 göçü
+otomatiktir.** P3.1–P3.8'nin tamamı bu sürümle kapanır — alıcı portalı Master
+Prompt uyum tablosunda kalan tüm KISMEN satırları TAM'a döner.
+
+---
+
 ---
 
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v40 (güncel)** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
+| **v41 (güncel)** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `f4298addbd73` |
+| **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
 | **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
 | **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
 | **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |

@@ -518,6 +518,38 @@ export class SQLiteStore {
       }
     }
     if (this.role === 'portal') {
+      // v12 — P3.8: gözetim/numune/lab kayıtları (§5.3G) — kolon bazlı kalitenin ÖTESİNDE
+      // ayrık, denetlenebilir kayıt tabloları. Kayıtları yalnız EXIMERA iç birımı (role='admin')
+      // ekler/günceller; alıcı yalnız kendi siparişlerine ait kayıtları GÖRÜR (uydurma yok).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS quality_inspections(
+          id TEXT PRIMARY KEY, order_id TEXT NOT NULL, company_id TEXT NOT NULL,
+          inspection_type TEXT NOT NULL DEFAULT 'pre_production',
+          status TEXT NOT NULL DEFAULT 'scheduled',
+          inspector TEXT, agency TEXT,
+          scheduled_at TEXT, performed_at TEXT,
+          aql_level TEXT, sample_size INTEGER,
+          passed_qty INTEGER, failed_qty INTEGER,
+          result TEXT, findings TEXT, attachments_note TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_qi_order ON quality_inspections(order_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_qi_company ON quality_inspections(company_id, created_at);
+        CREATE TABLE IF NOT EXISTS quality_samples(
+          id TEXT PRIMARY KEY, inspection_id TEXT NOT NULL REFERENCES quality_inspections(id) ON DELETE CASCADE,
+          sample_code TEXT NOT NULL, sample_type TEXT NOT NULL DEFAULT 'retained',
+          size_qty TEXT, drawn_at TEXT, location TEXT,
+          lab_name TEXT, test_method TEXT,
+          result TEXT, result_note TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_qs_inspection ON quality_samples(inspection_id, created_at);
+        INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(12,datetime('now'));
+      `);
+    }
+    if (this.role === 'portal') {
       // FAZ 1: Buyer Portal
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);

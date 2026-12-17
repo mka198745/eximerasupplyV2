@@ -1,10 +1,10 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v40: alıcı portalı P3 Paket 3** (P3.6 öğrenme
-> adayları onay paneli — kurala dönüştür / eş anlam ekle / yok say + KB seed düzeltmeleri;
-> şema değişikliği YOK, portal şema v11 aynen) — v38 P3 Paket 1 + v39 P3 Paket 2 +
-> üretici portalı P1.1–P1.9 + admin revizyonu teslimlerinin tamamı dahil.
-> **sha256:** `ccd942f730874d0892fbc539cc9eb0214a28d62b114ea836198a740ed9b69d2a`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v41: alıcı portalı P3 Paket 4 (SON)** (P3.7 server
+> PDF üretimi — pdfkit+Türkçe font; P3.8 gözetim/numune/lab ayrık tabloları; portal şema
+> v12 otomatik göç) — P3.1–P3.8'nin TAMAMI + v38–v40 paketleri + üretici portalı P1.1–P1.9 +
+> admin revizyonu teslimlerinin tamamı dahil.
+> **sha256:** `f4298addbd73e33d302786fbc33ef2d5cb49737bfccc6ced1ae6a01008c27740`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -64,7 +64,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-ccd942f730874d0892fbc539cc9eb0214a28d62b114ea836198a740ed9b69d2a
+f4298addbd73e33d302786fbc33ef2d5cb49737bfccc6ced1ae6a01008c27740
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -112,13 +112,13 @@ curl -s https://ALANADINIZ/api/health
 # Üç modüler DB yerinde mi:
 ls data/*.sqlite
 
-# Portal şema sürümü — v39 boot'u v10→v11 otomatik göçü çalıştırır (P3.4/P3.5 tabloları):
+# Portal şema sürümü — v41 boot'u v11→v12 otomatik göçü çalıştırır (P3.8 tabloları):
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('portal şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
-# → portal şema: 11
+# → portal şema: 12
 
-# v11 tabloları yerinde mi (P3.4 bildirim tercihleri + P3.5 hesap kilidi):
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('notification_preferences','login_security')\").all().map(r=>r.name);console.log('v11 tabloları:',t.sort().join(','))"
-# → v11 tabloları: login_security,notification_preferences
+# v12 tabloları yerinde mi (P3.8 gözetim + numune):
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name IN ('quality_inspections','quality_samples')\").all().map(r=>r.name);console.log('v12 tabloları:',t.sort().join(','))"
+# → v12 tabloları: quality_inspections,quality_samples
 
 # ANA DB yalnız çekirdek tablolar + canlı kullanıcılar:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera.sqlite');const t=db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name\").all().map(r=>r.name);console.log('ANA tablolar:',t.join(','));console.log('users:',db.prepare('SELECT COUNT(*) c FROM users').get().c)"
@@ -168,7 +168,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine ccd942f73087…d2a olmalı (yeni indirme GEREKMEZ)
+# → yine f4298addbd73…740 olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

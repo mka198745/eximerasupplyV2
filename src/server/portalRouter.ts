@@ -1574,6 +1574,123 @@ portalRouter.get('/reports/export.xlsx', ((req: any, res: any, next: any) => { v
 });
 
 // CSV dışa aktarma (UTF-8 BOM — Excel'de Türkçe düzgün açılır)
+// ── P3.7: PDF üretimi (server tarafı — pdfkit, DejaVu Türkçe font gömülü; tarayıcı yazdırma BAĞIMLILIĞI GİDERİLDİ) ──
+// reportType=summary | orders | late — /reports verisini aynı filtrelerle PDF'e döker.
+// Not: PDF, resmi rapor UNVANIDIR; veri yalnız canlı kayıtlardan gelir (uydurma yok).
+portalRouter.get('/reports/export.pdf', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('reports', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getPortalStore();
+  const isAdmin = isAdminCheck(session);
+  const companyWhere = isAdmin ? '' : 'AND company_id=?';
+  const companyParams: any[] = isAdmin ? [] : [session.companyId];
+  const reportType = String(req.query.type || 'summary');
+  if (!['summary', 'orders', 'late'].includes(reportType)) { res.status(400).json({ error: 'Geçersiz rapor tipi.' }); return; }
+  const companyName = isAdmin ? 'Tüm Firmalar' : ((await db.db.prepare('SELECT name FROM companies WHERE id=?').get(session.companyId) as { name: string } | undefined)?.name || '—');
+  const currency = isAdmin ? 'USD' : ((await db.db.prepare('SELECT currency FROM companies WHERE id=?').get(session.companyId) as { currency: string } | undefined)?.currency || 'USD');
+  const fmtMoney = (v: unknown) => `${Number(v || 0).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} ${currency}`;
+  const fmtDate = (v: unknown) => { const d = parseOrderDate(v); return d ? d.toLocaleDateString('tr-TR') : '—'; };
+
+  const PDFDocument = (await import('pdfkit')).default;
+  const fontCandidates = [path.join(process.cwd(), 'assets', 'fonts', 'DejaVuSans.ttf'), path.join(process.cwd(), 'src', 'assets', 'fonts', 'DejaVuSans.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'];
+  const boldCandidates = [path.join(process.cwd(), 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), path.join(process.cwd(), 'src', 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'];
+  const fontPath = fontCandidates.find(p0 => fs.existsSync(p0));
+  const boldPath = boldCandidates.find(p0 => fs.existsSync(p0)) || fontPath;
+  const doc = new PDFDocument({ size: 'A4', margin: 42, info: { Title: `EXIMERA Raporu (${reportType})`, Author: 'EXIMERA Supply Chain' } });
+  const chunks: Buffer[] = [];
+  doc.on('data', (c: Buffer) => chunks.push(c));
+  const done = new Promise<Buffer>((resolve) => { doc.on('end', () => resolve(Buffer.concat(chunks))); });
+  if (fontPath) { doc.registerFont('tr', fontPath); if (boldPath) doc.registerFont('trb', boldPath); }
+  const F = (bold = false) => fontPath ? (bold ? 'trb' : 'tr') : (bold ? 'Helvetica-Bold' : 'Helvetica');
+  const NAVY = '#0B1F3A'; const BLUE = '#1F5EFF'; const MUTED = '#5A6472';
+  const pageW = doc.page.width - 84;
+
+  // Başlık bloğu
+  doc.rect(0, 0, doc.page.width, 64).fill(NAVY);
+  doc.fill('#FFFFFF').font(F(true)).fontSize(15).text('EXIMERA Supply Chain', 42, 18);
+  doc.font(F()).fontSize(8).fill('#BFC5CE').text('ALICI PORTALI — RESMİ RAPOR', 42, 40);
+  doc.fill(MUTED).font(F()).fontSize(8).text(`Rapor tarihi: ${new Date().toLocaleDateString('tr-TR')}`, 42, doc.page.height - 66);
+  doc.text(`Kapsam: ${companyName}`, 42, doc.page.height - 54);
+
+  const sectionTitle = (t: string, y?: number) => {
+    doc.y = y ?? doc.y + 16;
+    doc.font(F(true)).fontSize(12).fill(NAVY).text(t, 42, doc.y);
+    doc.moveTo(42, doc.y + 3).lineTo(42 + pageW, doc.y + 3).lineWidth(0.8).strokeColor('#BFC5CE').stroke();
+    doc.y += 10;
+  };
+  const kv = (label: string, value: string) => {
+    doc.font(F()).fontSize(9).fill(MUTED).text(label, 42, doc.y, { continued: true, width: 130 });
+    doc.font(F(true)).fontSize(9).fill('#172033').text(value, { width: pageW - 130 });
+  };
+  const tableHeader = (cols: string[], widths: number[]) => {
+    const y = doc.y + 4;
+    doc.rect(42, y, pageW, 18).fill('#EFF3F9');
+    doc.font(F(true)).fontSize(8).fill(NAVY);
+    let x = 46;
+    cols.forEach((c0, i0) => { doc.text(c0, x, y + 5, { width: widths[i0] - 8 }); x += widths[i0]; });
+    doc.y = y + 20;
+  };
+  const tableRow = (cells: string[], widths: number[], bold0 = false) => {
+    if (doc.y > doc.page.height - 80) { doc.addPage(); }
+    doc.font(F(bold0)).fontSize(8.5).fill('#172033');
+    let x = 46;
+    const startY = doc.y;
+    cells.forEach((c0, i0) => { doc.text(c0, x, startY, { width: widths[i0] - 8 }); x += widths[i0]; });
+    doc.y = startY + 15;
+    doc.moveTo(42, doc.y - 3).lineTo(42 + pageW, doc.y - 3).lineWidth(0.4).strokeColor('#E2E6EC').stroke();
+  };
+
+  if (reportType === 'summary') {
+    const monthlyRows = await db.db.prepare(`SELECT substr(created_at,1,7) ym, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY ym ORDER BY ym DESC LIMIT 12`).all(...companyParams) as { ym: string; c: number; v: number }[];
+    const yearlyRows = await db.db.prepare(`SELECT substr(created_at,1,4) y, COUNT(*) c, COALESCE(SUM(total_price),0) v FROM orders WHERE deleted_at IS NULL AND status != 'cancelled' ${companyWhere} GROUP BY y ORDER BY y DESC LIMIT 5`).all(...companyParams) as { y: string; c: number; v: number }[];
+    const perfRows = await db.db.prepare(`SELECT eta, actual_arrival FROM orders WHERE deleted_at IS NULL AND eta IS NOT NULL AND actual_arrival IS NOT NULL ${companyWhere}`).all(...companyParams) as { eta: string; actual_arrival: string }[];
+    let onTime = 0; let late = 0;
+    for (const r0 of perfRows) { const e0 = parseOrderDate(r0.eta); const a0 = parseOrderDate(r0.actual_arrival); if (!e0 || !a0) continue; if ((a0.getTime() - e0.getTime()) / 86400000 <= 0) onTime += 1; else late += 1; }
+    const evaluated = onTime + late;
+    doc.fill('#172033').font(F(true)).fontSize(16).text('Özet Rapor', 42, 78);
+    sectionTitle('Genel Durum');
+    kv('Toplam sipariş:', String(yearlyRows.reduce((a, r0) => a + Number(r0.c), 0)));
+    kv('Toplam hacim:', fmtMoney(yearlyRows.reduce((a, r0) => a + Number(r0.v), 0)));
+    kv('Teslim değerlendirme:', `${evaluated} sipariş`);
+    kv('Zamanında teslim:', `${onTime}${evaluated ? ` (%${Math.round((onTime / evaluated) * 100)})` : ''}`);
+    kv('Geciken teslim:', String(late));
+    sectionTitle('Aylık Özet (son 12 ay)');
+    tableHeader(['Ay', 'Sipariş', 'Hacim'], [180, 90, 150]);
+    for (const r0 of monthlyRows.reverse()) {
+      const [yy, mo] = r0.ym.split('-');
+      tableRow([`${MONTH_LABELS_TR[Number(mo) - 1] || mo} ${yy.slice(2)}`, String(r0.c), fmtMoney(r0.v)], [180, 90, 150]);
+    }
+    sectionTitle('Yıllık Özet');
+    tableHeader(['Yıl', 'Sipariş', 'Hacim'], [180, 90, 150]);
+    for (const r0 of yearlyRows) tableRow([r0.y, String(r0.c), fmtMoney(r0.v)], [180, 90, 150]);
+  } else if (reportType === 'orders') {
+    const rows = await db.db.prepare(`SELECT o.order_number,o.order_date,o.product_name,o.quantity,o.total_price,o.status,COALESCE(NULLIF(o.destination_country,''),o.origin_country) country FROM orders o WHERE o.deleted_at IS NULL ${companyWhere} ORDER BY o.created_at DESC LIMIT 300`).all(...companyParams) as any[];
+    doc.fill('#172033').font(F(true)).fontSize(16).text('Sipariş Listesi', 42, 78);
+    sectionTitle(`Siparişler (${Math.min(rows.length, 300)} kayıt)`);
+    tableHeader(['Sipariş No', 'Tarih', 'Ürün', 'Miktar', 'Tutar', 'Durum'], [95, 60, 155, 45, 80, 60]);
+    for (const r0 of rows) tableRow([String(r0.order_number), fmtDate(r0.order_date), String(r0.product_name).slice(0, 32), String(r0.quantity ?? '—'), fmtMoney(r0.total_price), STATUS_LABELS[r0.status] || String(r0.status)], [95, 60, 155, 45, 80, 60]);
+  } else {
+    const perfRows = await db.db.prepare(`SELECT order_number, product_name, eta, actual_arrival FROM orders WHERE deleted_at IS NULL AND eta IS NOT NULL AND actual_arrival IS NOT NULL ${companyWhere}`).all(...companyParams) as { order_number: string; product_name: string; eta: string; actual_arrival: string }[];
+    const lateRows: Array<{ n: string; p: string; e: string; a: string; d: number }> = [];
+    for (const r0 of perfRows) { const e0 = parseOrderDate(r0.eta); const a0 = parseOrderDate(r0.actual_arrival); if (!e0 || !a0) continue; const d0 = Math.round((a0.getTime() - e0.getTime()) / 86400000); if (d0 > 0) lateRows.push({ n: r0.order_number, p: r0.product_name, e: r0.eta, a: r0.actual_arrival, d: d0 }); }
+    lateRows.sort((a0, b0) => b0.d - a0.d);
+    doc.fill('#172033').font(F(true)).fontSize(16).text('Geciken Teslimatlar', 42, 78);
+    sectionTitle(`Geciken (${lateRows.length} sipariş — en büyük gecikme önce)`);
+    tableHeader(['Sipariş No', 'Ürün', 'ETA', 'Fiili Varış', 'Gecikme (gün)'], [95, 150, 75, 75, 80]);
+    for (const r0 of lateRows.slice(0, 120)) tableRow([r0.n, String(r0.p).slice(0, 30), fmtDate(r0.e), fmtDate(r0.a), String(r0.d)], [95, 150, 75, 75, 80], r0.d >= 7);
+  }
+
+  // Alt bilgi — denetlenebilirlik
+  doc.font(F()).fontSize(7).fill(MUTED).text(
+    'Bu rapor EXIMERA Supply Chain alıcı portalındaki canlı kayıtlardan üretilmiştir; sistemde kaydı olmayan değer gösterilmez. Resmi işlemlerde EXIMERA uzman onayı esastır.',
+    42, doc.page.height - 42, { width: pageW });
+
+  doc.end();           // KRİTİK: end() çağrılmazsa 'end' olayı hiç tetiklenmez, istek asılı kalır (v41 dersi)
+  const pdf = await done;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', contentDisposition(`EXIMERA-Rapor-${reportType}-${new Date().toISOString().slice(0, 10)}.pdf`));
+  res.send(pdf);
+});
+
 portalRouter.get('/reports/export.csv', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('reports', 'view'), async (req, res) => {
   const session = res.locals.portalUser as PortalSession;
   const db = getPortalStore();
@@ -1653,6 +1770,182 @@ portalRouter.get('/quality', ((req: any, res: any, next: any) => { void requireP
     qualityStatus: r.quality_status || 'pending', qualityNote: r.quality_note || undefined,
     companyName: (r.company_name as string) || undefined,
   })) });
+});
+
+// ── P3.8: Gözetim / numune / lab kayıtları (§5.3G — ayrık denetlenebilir kayıtlar) ──
+const INSPECTION_TYPES = new Set(['pre_production', 'during_production', 'pre_shipment', 'container_loading']);
+const INSPECTION_TYPE_LABELS: Record<string, string> = { pre_production: 'Üretim Öncesi', during_production: 'Üretim Sırasında', pre_shipment: 'Sevkiyat Öncesi', container_loading: 'Konteyner Yükleme' };
+const INSPECTION_STATUSES = new Set(['scheduled', 'in_progress', 'passed', 'partial', 'failed', 'cancelled']);
+const INSPECTION_STATUS_LABELS: Record<string, string> = { scheduled: 'Planlandı', in_progress: 'Sürüyor', passed: 'Uygun', partial: 'Şartlı Uygun', failed: 'Uygun Değil', cancelled: 'İptal' };
+const SAMPLE_TYPES = new Set(['retained', 'lab_test', 'witness']);
+const SAMPLE_TYPE_LABELS: Record<string, string> = { retained: 'Arşiv Numunesi', lab_test: 'Laboratuvar Testi', witness: 'Tanık Numunesi' };
+const SAMPLE_RESULTS = new Set(['pending', 'pass', 'fail', 'conditional']);
+const SAMPLE_RESULT_LABELS: Record<string, string> = { pending: 'Beklemede', pass: 'Uygun', fail: 'Uygun Değil', conditional: 'Şartlı' };
+
+// Alıcı görünümü: yalnız kendi siparişlerine ait gözetimler (+ numuneler sayısı)
+portalRouter.get('/quality/inspections', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getPortalStore();
+  const orderId = String(req.query.orderId || '');
+  const companyWhere = session.companyId ? 'AND qi.company_id=?' : '';
+  const params: any[] = session.companyId ? [session.companyId] : [];
+  const orderFilter = orderId ? 'AND qi.order_id=?' : '';
+  if (orderId) params.push(orderId);
+  const rows = await db.db.prepare(`SELECT qi.*, o.order_number, o.product_name, c.name AS company_name,
+      (SELECT COUNT(*) FROM quality_samples qs WHERE qs.inspection_id=qi.id) AS sample_count
+    FROM quality_inspections qi
+    LEFT JOIN orders o ON o.id=qi.order_id LEFT JOIN companies c ON c.id=qi.company_id
+    WHERE 1=1 ${companyWhere} ${orderFilter} ORDER BY qi.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ inspections: rows.map(r => ({
+    id: r.id, orderId: r.order_id, orderNumber: r.order_number || undefined, productName: r.product_name || undefined,
+    inspectionType: r.inspection_type, status: r.status, inspector: r.inspector || undefined, agency: r.agency || undefined,
+    scheduledAt: r.scheduled_at || undefined, performedAt: r.performed_at || undefined,
+    aqlLevel: r.aql_level || undefined, sampleSize: r.sample_size === null || r.sample_size === undefined ? undefined : Number(r.sample_size),
+    passedQty: r.passed_qty === null || r.passed_qty === undefined ? undefined : Number(r.passed_qty),
+    failedQty: r.failed_qty === null || r.failed_qty === undefined ? undefined : Number(r.failed_qty),
+    result: r.result || undefined, findings: r.findings || undefined, attachmentsNote: r.attachments_note || undefined,
+    sampleCount: Number(r.sample_count) || 0, companyName: (r.company_name as string) || undefined,
+    createdBy: r.created_by || undefined, createdAt: r.created_at,
+  })) });
+});
+
+// Sipariş detayından numuneler dahil — alıcı okuma (kendi siparişi)
+portalRouter.get('/orders/:id/inspections', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  const db = getPortalStore();
+  const order = await accessibleOrder(db, String(req.params.id), session);
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  const rows = await db.db.prepare(`SELECT qi.*, c.name AS company_name FROM quality_inspections qi LEFT JOIN companies c ON c.id=qi.company_id WHERE qi.order_id=? ORDER BY qi.created_at DESC`).all(order.id) as Record<string, unknown>[];
+  const ids = rows.map(r0 => String(r0.id));
+  let samples: Record<string, unknown>[] = [];
+  if (ids.length) {
+    const ph = ids.map(() => '?').join(',');
+    samples = await db.db.prepare(`SELECT qs.*, qi.order_id FROM quality_samples qs LEFT JOIN quality_inspections qi ON qi.id=qs.inspection_id WHERE qs.inspection_id IN (${ph}) ORDER BY qs.created_at DESC`).all(...ids) as Record<string, unknown>[];
+  }
+  const mapSample = (r0: Record<string, unknown>) => ({
+    id: r0.id, inspectionId: r0.inspection_id, sampleCode: r0.sample_code, sampleType: r0.sample_type,
+    sizeQty: r0.size_qty || undefined, drawnAt: r0.drawn_at || undefined, location: r0.location || undefined,
+    labName: r0.lab_name || undefined, testMethod: r0.test_method || undefined,
+    result: r0.result, resultNote: r0.result_note || undefined, createdAt: r0.created_at,
+  });
+  res.json({
+    inspections: rows.map(r0 => ({
+      id: r0.id, inspectionType: r0.inspection_type, status: r0.status, inspector: r0.inspector || undefined, agency: r0.agency || undefined,
+      scheduledAt: r0.scheduled_at || undefined, performedAt: r0.performed_at || undefined,
+      aqlLevel: r0.aql_level || undefined, sampleSize: r0.sample_size === null || r0.sample_size === undefined ? undefined : Number(r0.sample_size),
+      passedQty: r0.passed_qty === null || r0.passed_qty === undefined ? undefined : Number(r0.passed_qty),
+      failedQty: r0.failed_qty === null || r0.failed_qty === undefined ? undefined : Number(r0.failed_qty),
+      result: r0.result || undefined, findings: r0.findings || undefined, attachmentsNote: r0.attachments_note || undefined,
+      companyName: (r0.company_name as string) || undefined, createdBy: r0.created_by || undefined, createdAt: r0.created_at,
+    })),
+    samples: samples.map(mapSample),
+  });
+});
+
+// Kayıt: yalnız EXIMERA iç birımı (gözetim firması raporu sisteme EXIMERA işler)
+portalRouter.post('/orders/:id/inspections', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Gözetim kaydı ekleme yalnız EXIMERA iç birımı içindir.' }); return; }
+  const db = getPortalStore();
+  const order = await db.db.prepare('SELECT id,company_id,order_number FROM orders WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; company_id: string; order_number: string } | undefined;
+  if (!order) { res.status(404).json({ error: 'Sipariş bulunamadı.' }); return; }
+  try {
+    const b = req.body || {};
+    const inspectionType = String(b.inspectionType || 'pre_shipment');
+    if (!INSPECTION_TYPES.has(inspectionType)) { res.status(400).json({ error: 'Geçersiz gözetim tipi.' }); return; }
+    const status = String(b.status || 'scheduled');
+    if (!INSPECTION_STATUSES.has(status)) { res.status(400).json({ error: 'Geçersiz gözetim durumu.' }); return; }
+    const inspector = str(b.inspector, 120);
+    const agency = str(b.agency, 160);
+    const scheduledAt = str(b.scheduledAt, 40);
+    const performedAt = str(b.performedAt, 40);
+    const aqlLevel = str(b.aqlLevel, 20);
+    const sampleSize = b.sampleSize === undefined || b.sampleSize === null || b.sampleSize === '' ? null : Math.max(0, Math.min(1000000, Number(b.sampleSize)));
+    const passedQty = b.passedQty === undefined || b.passedQty === null || b.passedQty === '' ? null : Math.max(0, Math.min(1000000, Number(b.passedQty)));
+    const failedQty = b.failedQty === undefined || b.failedQty === null || b.failedQty === '' ? null : Math.max(0, Math.min(1000000, Number(b.failedQty)));
+    const result = str(b.result, 40);
+    const findings = str(b.findings, 2000);
+    const attachmentsNote = str(b.attachmentsNote, 300);
+    const id = randomUUID(); const now = new Date().toISOString();
+    await db.db.prepare(`INSERT INTO quality_inspections(id,order_id,company_id,inspection_type,status,inspector,agency,scheduled_at,performed_at,aql_level,sample_size,passed_qty,failed_qty,result,findings,attachments_note,created_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, order.id, order.company_id, inspectionType, status, inspector, agency, scheduledAt, performedAt, aqlLevel, sampleSize, passedQty, failedQty, result, findings, attachmentsNote, session.username, now, now);
+    audit('inspection.created', { by: session.username, inspectionId: id, orderId: order.id, inspectionType, status }, order.company_id);
+    res.status(201).json({ ok: true, id });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Gözetim kaydedilemedi.' }); return; }
+});
+
+portalRouter.patch('/inspections/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Gözetim güncelleme yalnız EXIMERA iç birımı içindir.' }); return; }
+  const db = getPortalStore();
+  const row = await db.db.prepare('SELECT id, order_id, status FROM quality_inspections WHERE id=?').get(String(req.params.id)) as { id: string; order_id: string; status: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Gözetim kaydı bulunamadı.' }); return; }
+  try {
+    const b = req.body || {};
+    const sets: string[] = []; const vals: (string | number | null)[] = [];
+    if (b.inspectionType !== undefined) { const v0 = String(b.inspectionType); if (!INSPECTION_TYPES.has(v0)) { res.status(400).json({ error: 'Geçersiz gözetim tipi.' }); return; } sets.push('inspection_type=?'); vals.push(v0); }
+    if (b.status !== undefined) { const v0 = String(b.status); if (!INSPECTION_STATUSES.has(v0)) { res.status(400).json({ error: 'Geçersiz gözetim durumu.' }); return; } sets.push('status=?'); vals.push(v0); }
+    for (const [k0, col, len] of [['inspector', 'inspector', 120], ['agency', 'agency', 160], ['scheduledAt', 'scheduled_at', 40], ['performedAt', 'performed_at', 40], ['aqlLevel', 'aql_level', 20], ['result', 'result', 40], ['findings', 'findings', 2000], ['attachmentsNote', 'attachments_note', 300]] as Array<[string, string, number]>) {
+      if (b[k0] !== undefined) { sets.push(`${col}=?`); vals.push(str(b[k0], len)); }
+    }
+    for (const [k0, col] of [['sampleSize', 'sample_size'], ['passedQty', 'passed_qty'], ['failedQty', 'failed_qty']] as Array<[string, string]>) {
+      if (b[k0] !== undefined) { sets.push(`${col}=?`); vals.push(b[k0] === null || b[k0] === '' ? null : Math.max(0, Math.min(1000000, Number(b[k0])))); }
+    }
+    if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+    sets.push('updated_at=?'); vals.push(new Date().toISOString());
+    vals.push(row.id);
+    await db.db.prepare(`UPDATE quality_inspections SET ${sets.join(',')} WHERE id=?`).run(...vals);
+    audit('inspection.updated', { by: session.username, inspectionId: row.id, fields: sets.filter(f0 => f0 !== 'updated_at=?').length }, '');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Gözetim güncellenemedi.' }); return; }
+});
+
+// Numune kayıtları — gözetim bazlı
+portalRouter.post('/inspections/:id/samples', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Numune kaydı ekleme yalnız EXIMERA iç birımı içindir.' }); return; }
+  const db = getPortalStore();
+  const insp = await db.db.prepare('SELECT id FROM quality_inspections WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+  if (!insp) { res.status(404).json({ error: 'Gözetim kaydı bulunamadı.' }); return; }
+  try {
+    const b = req.body || {};
+    const sampleCode = str(b.sampleCode, 60, true)!;
+    const sampleType = String(b.sampleType || 'retained');
+    if (!SAMPLE_TYPES.has(sampleType)) { res.status(400).json({ error: 'Geçersiz numune tipi.' }); return; }
+    const result = b.result === undefined ? 'pending' : String(b.result);
+    if (!SAMPLE_RESULTS.has(result)) { res.status(400).json({ error: 'Geçersiz numune sonucu.' }); return; }
+    const id = randomUUID(); const now = new Date().toISOString();
+    await db.db.prepare(`INSERT INTO quality_samples(id,inspection_id,sample_code,sample_type,size_qty,drawn_at,location,lab_name,test_method,result,result_note,created_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, insp.id, sampleCode, sampleType, str(b.sizeQty, 80), str(b.drawnAt, 40), str(b.location, 160), str(b.labName, 160), str(b.testMethod, 160), result, str(b.resultNote, 1000), session.username, now, now);
+    audit('sample.created', { by: session.username, sampleId: id, inspectionId: insp.id, sampleType }, '');
+    res.status(201).json({ ok: true, id });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Numune kaydedilemedi.' }); return; }
+});
+
+portalRouter.patch('/samples/:id', ((req: any, res: any, next: any) => { void requirePortalSession(req, res, next); }), requireBuyerModule('quality', 'view'), async (req, res) => {
+  const session = res.locals.portalUser as PortalSession;
+  if (session.role !== 'admin') { res.status(403).json({ error: 'Numune güncelleme yalnız EXIMERA iç birımı içindir.' }); return; }
+  const db = getPortalStore();
+  const row = await db.db.prepare('SELECT id FROM quality_samples WHERE id=?').get(String(req.params.id)) as { id: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Numune bulunamadı.' }); return; }
+  try {
+    const b = req.body || {};
+    const sets: string[] = []; const vals: (string | number | null)[] = [];
+    if (b.sampleCode !== undefined) { sets.push('sample_code=?'); vals.push(str(b.sampleCode, 60, true)!); }
+    if (b.sampleType !== undefined) { const v0 = String(b.sampleType); if (!SAMPLE_TYPES.has(v0)) { res.status(400).json({ error: 'Geçersiz numune tipi.' }); return; } sets.push('sample_type=?'); vals.push(v0); }
+    if (b.result !== undefined) { const v0 = String(b.result); if (!SAMPLE_RESULTS.has(v0)) { res.status(400).json({ error: 'Geçersiz numune sonucu.' }); return; } sets.push('result=?'); vals.push(v0); }
+    for (const [k0, col, len] of [['sizeQty', 'size_qty', 80], ['drawnAt', 'drawn_at', 40], ['location', 'location', 160], ['labName', 'lab_name', 160], ['testMethod', 'test_method', 160], ['resultNote', 'result_note', 1000]] as Array<[string, string, number]>) {
+      if (b[k0] !== undefined) { sets.push(`${col}=?`); vals.push(str(b[k0], len)); }
+    }
+    if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+    sets.push('updated_at=?'); vals.push(new Date().toISOString());
+    vals.push(row.id);
+    await db.db.prepare(`UPDATE quality_samples SET ${sets.join(',')} WHERE id=?`).run(...vals);
+    audit('sample.updated', { by: session.username, sampleId: row.id, fields: sets.filter(f0 => f0 !== 'updated_at=?').length }, '');
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Numune güncellenemedi.' }); return; }
 });
 
 // ── M5: Dashboard v2 — 10 KPI + aylık hacim + durum dağılımı + listeler ───

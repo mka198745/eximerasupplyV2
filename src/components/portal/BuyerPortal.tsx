@@ -1139,7 +1139,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
   const [paymentsSummary, setPaymentsSummary] = useState<PaymentsSummary | null>(null);
   const [invoices, setInvoices] = useState<InvoiceEntry[]>([]);
   const [busy, setBusy] = useState(false);
-  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents' | 'finance' | 'quality'>('overview');
+  const [detailTab, setDetailTab] = useState<'overview' | 'shipping' | 'timeline' | 'documents' | 'finance' | 'quality' | 'inspections'>('overview');
 
   /* R6: sunucu taraflı liste (arama + durum filtresi + sayfalama) */
   const [list, setList] = useState<Order[] | null>(null);
@@ -1439,7 +1439,7 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
         {detail && (
           <div className="space-y-5">
             <div className="flex flex-wrap gap-2">
-              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler'],['finance','Ödemeler'],['quality','Ürün & Kalite']] as const).map(([k, label]) => (
+              {([['overview','Genel Bakış'],['shipping','Sevkiyat Bilgileri'],['timeline','Operasyon Takvimi'],['documents','Belgeler'],['finance','Ödemeler'],['quality','Ürün & Kalite'],['inspections','Gözetim & Numune']] as const).map(([k, label]) => (
                 <button key={k} onClick={() => setDetailTab(k)} className={cn('px-4 py-2 rounded-lg text-sm font-bold transition-colors', detailTab === k ? 'bg-blue-600 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50')}>
                   {label}
                 </button>
@@ -1910,6 +1910,9 @@ function OrdersScreen({ fetchPage, onChanged, flash, isAdmin }: { fetchPage: (sp
                 )}
               </div>
             </>
+            )}
+            {detailTab === 'inspections' && detail && (
+              <QualityInspectionsPanel orderId={detail.order.id} isAdmin={isAdmin} flash={flash} onChanged={onChanged} />
             )}
           </div>
         )}
@@ -3559,6 +3562,180 @@ function DocumentsCenterScreen({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
+/* ── v41 P3.8: Gözetim & numune kayıtları (sipariş detayı sekmesi) ── */
+interface InspectionRow { id: string; inspectionType: string; status: string; inspector?: string; agency?: string; scheduledAt?: string; performedAt?: string; aqlLevel?: string; sampleSize?: number; passedQty?: number; failedQty?: number; result?: string; findings?: string; attachmentsNote?: string; sampleCount?: number; companyName?: string; createdBy?: string; createdAt: string }
+interface SampleRow { id: string; inspectionId: string; sampleCode: string; sampleType: string; sizeQty?: string; drawnAt?: string; location?: string; labName?: string; testMethod?: string; result: string; resultNote?: string; createdAt: string }
+const INSP_TYPE_LABELS: Record<string, string> = { pre_production: 'Üretim Öncesi', during_production: 'Üretim Sırasında', pre_shipment: 'Sevkiyat Öncesi', container_loading: 'Konteyner Yükleme' };
+const INSP_STATUS_LABELS: Record<string, string> = { scheduled: 'Planlandı', in_progress: 'Sürüyor', passed: 'Uygun', partial: 'Şartlı Uygun', failed: 'Uygun Değil', cancelled: 'İptal' };
+const SAMPLE_TYPE_LABELS: Record<string, string> = { retained: 'Arşiv Numunesi', lab_test: 'Laboratuvar Testi', witness: 'Tanık Numunesi' };
+const SAMPLE_RESULT_LABELS: Record<string, string> = { pending: 'Beklemede', pass: 'Uygun', fail: 'Uygun Değil', conditional: 'Şartlı' };
+const inspTone = (st: string) => st === 'passed' ? 'emerald' : st === 'failed' ? 'red' : st === 'partial' ? 'amber' : st === 'cancelled' ? 'slate' : 'blue';
+const sampleTone = (r0: string) => r0 === 'pass' ? 'emerald' : r0 === 'fail' ? 'red' : r0 === 'conditional' ? 'amber' : 'blue';
+
+function QualityInspectionsPanel({ orderId, isAdmin, flash, onChanged }: { orderId: string; isAdmin: boolean; flash: (m: string) => void; onChanged: () => void }) {
+  const [data, setData] = useState<{ inspections: InspectionRow[]; samples: SampleRow[] } | null>(null);
+  const [error, setError] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [openInsp, setOpenInsp] = useState<string | null>(null);
+  const [form, setForm] = useState({ inspectionType: 'pre_shipment', status: 'scheduled', inspector: '', agency: '', scheduledAt: '', performedAt: '', aqlLevel: '', sampleSize: '', passedQty: '', failedQty: '', result: '', findings: '', attachmentsNote: '' });
+  const [sampleForm, setSampleForm] = useState({ sampleCode: '', sampleType: 'retained', sizeQty: '', drawnAt: '', location: '', labName: '', testMethod: '', result: 'pending', resultNote: '' });
+  const [busy, setBusy] = useState(false);
+  const inp = 'px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-800 text-xs';
+
+  const load = async () => {
+    try { setData(await apiRequest(`/api/portal/orders/${orderId}/inspections`)); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Gözetim kayıtları alınamadı.'); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [orderId]);
+
+  const addInspection = async () => {
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`/api/portal/orders/${orderId}/inspections`, { method: 'POST', body: JSON.stringify(form) });
+      flash('Gözetim kaydı eklendi.');
+      setShowForm(false); setForm({ inspectionType: 'pre_shipment', status: 'scheduled', inspector: '', agency: '', scheduledAt: '', performedAt: '', aqlLevel: '', sampleSize: '', passedQty: '', failedQty: '', result: '', findings: '', attachmentsNote: '' });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const addSample = async (inspectionId: string) => {
+    if (!sampleForm.sampleCode.trim()) { setError('Numune kodu zorunludur.'); return; }
+    setBusy(true); setError('');
+    try {
+      await apiRequest(`/api/portal/inspections/${inspectionId}/samples`, { method: 'POST', body: JSON.stringify(sampleForm) });
+      flash('Numune kaydı eklendi.');
+      setSampleForm({ sampleCode: '', sampleType: 'retained', sizeQty: '', drawnAt: '', location: '', labName: '', testMethod: '', result: 'pending', resultNote: '' });
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Numune kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+  const quickStatus = async (insp: InspectionRow, status: string) => {
+    setBusy(true); setError('');
+    try { await apiRequest(`/api/portal/inspections/${insp.id}`, { method: 'PATCH', body: JSON.stringify({ status }) }); flash(`Gözetim durumu: ${INSP_STATUS_LABELS[status] || status}`); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const quickSampleResult = async (s0: SampleRow, result: string) => {
+    setBusy(true); setError('');
+    try { await apiRequest(`/api/portal/samples/${s0.id}`, { method: 'PATCH', body: JSON.stringify({ result }) }); flash(`Numune sonucu: ${SAMPLE_RESULT_LABELS[result] || result}`); await load(); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const statusChip = (st: string) => {
+    const tone = inspTone(st);
+    const cls: Record<string, string> = { emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200', red: 'bg-red-50 text-red-700 border-red-200', amber: 'bg-amber-50 text-amber-700 border-amber-200', blue: 'bg-blue-50 text-blue-700 border-blue-200', slate: 'bg-slate-100 text-slate-500 border-slate-300' };
+    return <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', cls[tone])}>{INSP_STATUS_LABELS[st] || st}</span>;
+  };
+
+  return (
+    <div className="space-y-4">
+      {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex items-center gap-3 mb-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Gözetim Kayıtları</h2>
+          <span className="text-[11px] text-slate-400">gözetim firması raporları EXIMERA iç birimi tarafından işlenir — kayıt yoksa gösterilmez</span>
+          {isAdmin && (
+            <button onClick={() => setShowForm(s0 => !s0)} className="ml-auto text-xs font-bold px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white">+ Gözetim Ekle</button>
+          )}
+        </div>
+        {showForm && isAdmin && (
+          <div className="mb-4 rounded-xl border border-blue-200 bg-blue-50/40 p-3 space-y-2">
+            <div className="grid gap-2 md:grid-cols-4">
+              <label className="text-[11px] text-slate-500">Tip<select value={form.inspectionType} onChange={e => setForm({ ...form, inspectionType: e.target.value })} className={`${inp} w-full mt-0.5`}>{Object.entries(INSP_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+              <label className="text-[11px] text-slate-500">Durum<select value={form.status} onChange={e => setForm({ ...form, status: e.target.value })} className={`${inp} w-full mt-0.5`}>{Object.entries(INSP_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+              <label className="text-[11px] text-slate-500">Denetçi<input value={form.inspector} onChange={e => setForm({ ...form, inspector: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+              <label className="text-[11px] text-slate-500">Kurum (agency)<input value={form.agency} onChange={e => setForm({ ...form, agency: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+              <label className="text-[11px] text-slate-500">Planlanan<input value={form.scheduledAt} onChange={e => setForm({ ...form, scheduledAt: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="2026-01-20" /></label>
+              <label className="text-[11px] text-slate-500">Gerçekleşen<input value={form.performedAt} onChange={e => setForm({ ...form, performedAt: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="2026-01-20" /></label>
+              <label className="text-[11px] text-slate-500">AQL Seviyesi<input value={form.aqlLevel} onChange={e => setForm({ ...form, aqlLevel: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="II / 2.5" /></label>
+              <label className="text-[11px] text-slate-500">Numune Adedi<input value={form.sampleSize} onChange={e => setForm({ ...form, sampleSize: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+              <label className="text-[11px] text-slate-500">Uygun Adet<input value={form.passedQty} onChange={e => setForm({ ...form, passedQty: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+              <label className="text-[11px] text-slate-500">Uygunsuz Adet<input value={form.failedQty} onChange={e => setForm({ ...form, failedQty: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+              <label className="text-[11px] text-slate-500">Sonuç<input value={form.result} onChange={e => setForm({ ...form, result: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="kısa sonuç" /></label>
+            </div>
+            <label className="text-[11px] text-slate-500 block">Bulgular<textarea value={form.findings} onChange={e => setForm({ ...form, findings: e.target.value })} rows={2} className={`${inp} w-full mt-0.5`} placeholder="gözetim bulguları…" /></label>
+            <label className="text-[11px] text-slate-500 block">Rapor/ek notu<input value={form.attachmentsNote} onChange={e => setForm({ ...form, attachmentsNote: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="resmi rapor belge merkezinde: …" /></label>
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setShowForm(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold hover:bg-white">Vazgeç</button>
+              <button disabled={busy} onClick={addInspection} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Kaydet</button>
+            </div>
+          </div>
+        )}
+        {data === null ? <p className="text-sm text-slate-400 py-4 text-center">Yükleniyor…</p> : data.inspections.length === 0 ? (
+          <p className="text-sm text-slate-400 py-4 text-center">Bu siparişte kayıtlı gözetim yok — uydurma kayıt gösterilmez; gözetim firması raporu EXIMERA tarafından işlendiğinde burada görünür.</p>
+        ) : (
+          <div className="space-y-3">
+            {data.inspections.map(i0 => (
+              <div key={i0.id} className="rounded-xl border border-slate-200 overflow-hidden">
+                <div className="flex flex-wrap items-center gap-3 px-4 py-2.5 bg-slate-50 cursor-pointer" onClick={() => setOpenInsp(openInsp === i0.id ? null : i0.id)}>
+                  <span className="text-sm font-bold text-slate-800">{INSP_TYPE_LABELS[i0.inspectionType] || i0.inspectionType}</span>
+                  {statusChip(i0.status)}
+                  <span className="text-xs text-slate-500">{i0.inspector || 'denetçi —'}{i0.agency ? ` · ${i0.agency}` : ''}</span>
+                  <span className="text-xs text-slate-400">{i0.performedAt || i0.scheduledAt || ''}</span>
+                  <span className="text-[11px] text-slate-400">numune: {i0.sampleCount ?? 0}</span>
+                  {isAdmin && (
+                    <span className="ml-auto flex gap-1.5" onClick={e => e.stopPropagation()}>
+                      {i0.status !== 'passed' && <button disabled={busy} onClick={() => quickStatus(i0, 'passed')} className="text-[10px] font-bold px-2 py-1 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50">Uygun</button>}
+                      {i0.status !== 'partial' && <button disabled={busy} onClick={() => quickStatus(i0, 'partial')} className="text-[10px] font-bold px-2 py-1 rounded-md border border-amber-200 text-amber-700 hover:bg-amber-50">Şartlı</button>}
+                      {i0.status !== 'failed' && <button disabled={busy} onClick={() => quickStatus(i0, 'failed')} className="text-[10px] font-bold px-2 py-1 rounded-md border border-red-200 text-red-700 hover:bg-red-50">Uygunsuz</button>}
+                    </span>
+                  )}
+                </div>
+                {openInsp === i0.id && (
+                  <div className="px-4 py-3 border-t border-slate-100 space-y-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 text-xs">
+                      <div><span className="text-slate-400">AQL:</span> <b className="text-slate-700">{i0.aqlLevel || '—'}</b></div>
+                      <div><span className="text-slate-400">Numune adedi:</span> <b className="text-slate-700">{i0.sampleSize ?? '—'}</b></div>
+                      <div><span className="text-slate-400">Uygun/Uygunsuz:</span> <b className="text-slate-700">{i0.passedQty ?? '—'} / {i0.failedQty ?? '—'}</b></div>
+                      <div><span className="text-slate-400">Sonuç:</span> <b className="text-slate-700">{i0.result || '—'}</b></div>
+                      {i0.findings && <div className="col-span-2 sm:col-span-4"><span className="text-slate-400">Bulgular:</span> <span className="text-slate-700 whitespace-pre-wrap">{i0.findings}</span></div>}
+                      {i0.attachmentsNote && <div className="col-span-2 sm:col-span-4"><span className="text-slate-400">Rapor/ek:</span> <span className="text-slate-700">{i0.attachmentsNote}</span></div>}
+                      <div className="col-span-2 sm:col-span-4 text-[10px] text-slate-400">kayıt: {i0.createdBy || '—'} · {i0.createdAt?.slice(0, 10)}</div>
+                    </div>
+                    {/* Numuneler */}
+                    <div className="rounded-lg border border-slate-200">
+                      <div className="px-3 py-1.5 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-500">Numuneler ({(data.samples || []).filter(s0 => s0.inspectionId === i0.id).length})</div>
+                      {(data.samples || []).filter(s0 => s0.inspectionId === i0.id).length === 0 ? (
+                        <p className="px-3 py-2 text-xs text-slate-400">Numune kaydı yok.</p>
+                      ) : (
+                        <ul className="divide-y divide-slate-100">
+                          {(data.samples || []).filter(s0 => s0.inspectionId === i0.id).map(s0 => (
+                            <li key={s0.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs">
+                              <span className="font-mono font-bold text-slate-700">{s0.sampleCode}</span>
+                              <span className="text-slate-500">{SAMPLE_TYPE_LABELS[s0.sampleType] || s0.sampleType}</span>
+                              {s0.labName && <span className="text-slate-400">lab: {s0.labName}</span>}
+                              {s0.testMethod && <span className="text-slate-400">yöntem: {s0.testMethod}</span>}
+                              <span className={cn('ml-auto text-[10px] font-bold px-2 py-0.5 rounded-full border', { emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200', red: 'bg-red-50 text-red-700 border-red-200', amber: 'bg-amber-50 text-amber-700 border-amber-200', blue: 'bg-blue-50 text-blue-700 border-blue-200' }[sampleTone(s0.result)])}>{SAMPLE_RESULT_LABELS[s0.result] || s0.result}</span>
+                              {isAdmin && s0.result !== 'pass' && <button disabled={busy} onClick={() => quickSampleResult(s0, 'pass')} className="text-[10px] font-bold px-2 py-0.5 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50">Uygun</button>}
+                              {isAdmin && s0.result !== 'fail' && <button disabled={busy} onClick={() => quickSampleResult(s0, 'fail')} className="text-[10px] font-bold px-2 py-0.5 rounded-md border border-red-200 text-red-700 hover:bg-red-50">Uygunsuz</button>}
+                              {s0.resultNote && <div className="w-full text-slate-500">{s0.resultNote}</div>}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {isAdmin && (
+                        <div className="px-3 py-2 border-t border-slate-100 grid gap-2 md:grid-cols-4 items-end">
+                          <label className="text-[10px] text-slate-500 md:col-span-2">Numune kodu *<input value={sampleForm.sampleCode} onChange={e => setSampleForm({ ...sampleForm, sampleCode: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="SMP-2026-001" /></label>
+                          <label className="text-[10px] text-slate-500">Tip<select value={sampleForm.sampleType} onChange={e => setSampleForm({ ...sampleForm, sampleType: e.target.value })} className={`${inp} w-full mt-0.5`}>{Object.entries(SAMPLE_TYPE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                          <label className="text-[10px] text-slate-500">Lab<input value={sampleForm.labName} onChange={e => setSampleForm({ ...sampleForm, labName: e.target.value })} className={`${inp} w-full mt-0.5`} /></label>
+                          <label className="text-[10px] text-slate-500 md:col-span-2">Test yöntemi<input value={sampleForm.testMethod} onChange={e => setSampleForm({ ...sampleForm, testMethod: e.target.value })} className={`${inp} w-full mt-0.5`} placeholder="ISO / ASTM…" /></label>
+                          <label className="text-[10px] text-slate-500">Sonuç<select value={sampleForm.result} onChange={e => setSampleForm({ ...sampleForm, result: e.target.value })} className={`${inp} w-full mt-0.5`}>{Object.entries(SAMPLE_RESULT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+                          <button disabled={busy} onClick={() => addSample(i0.id)} className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold disabled:opacity-50">+ Numune Ekle</button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 interface QualityRow { orderId: string; orderNumber: string; productName: string; quantity: number; lotNumber?: string; specification?: string; qualityStatus: string; qualityNote?: string; companyName?: string }
 
 function QualityScreen({ isAdmin }: { isAdmin: boolean }) {
@@ -3634,8 +3811,12 @@ function ReportsScreen({ isAdmin }: { isAdmin: boolean }) {
         <span className="text-xs text-slate-500">{isAdmin ? 'Kapsam: tüm firmalar' : 'Kapsam: firmanız'}</span>
         <div className="ml-auto flex items-center gap-2 print:hidden">
           <a href="/api/portal/reports/export.xlsx" className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold"><Download size={15} /> Excel</a>
+          <a href="/api/portal/reports/export.xlsx" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Download size={15} /> Excel</a>
           <a href="/api/portal/reports/export.csv" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Download size={15} /> CSV</a>
-          <button onClick={() => window.print()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Printer size={15} /> Yazdır / PDF</button>
+          <a href="/api/portal/reports/export.pdf?type=summary" className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold"><FileText size={15} /> PDF — Özet</a>
+          <a href="/api/portal/reports/export.pdf?type=orders" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-blue-300 text-blue-700 text-sm font-bold hover:bg-blue-50"><FileText size={15} /> PDF — Sipariş Listesi</a>
+          <a href="/api/portal/reports/export.pdf?type=late" className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-orange-300 text-orange-700 text-sm font-bold hover:bg-orange-50"><FileText size={15} /> PDF — Gecikenler</a>
+          <button onClick={() => window.print()} className="flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold hover:bg-slate-50"><Printer size={15} /> Yazdır</button>
         </div>
       </div>
 

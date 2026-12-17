@@ -36,10 +36,10 @@ cd /home/eximeras/public_html/eximerasupply
 ### A-1) Canlı veritabanı YEDEĞİ (atlamadan)
 
 ```bash
-mkdir -p ~/eximera-yedek-v38-$(date +%F-%H%M)
-cp data/*.sqlite ~/eximera-yedek-v38-$(date +%F-%H%M)/
-cp -r data/uploads ~/eximera-yedek-v38-$(date +%F-%H%M)/uploads 2>/dev/null
-ls -la ~/eximera-yedek-v38-$(date +%F-%H%M)/
+mkdir -p ~/eximera-yedek-v41-$(date +%F-%H%M)
+cp data/*.sqlite ~/eximera-yedek-v41-$(date +%F-%H%M)/
+cp -r data/uploads ~/eximera-yedek-v41-$(date +%F-%H%M)/uploads 2>/dev/null
+ls -la ~/eximera-yedek-v41-$(date +%F-%H%M)/
 # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/) — hepsi burada olmalı
 ```
 
@@ -146,6 +146,17 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 4. Ana domain'de `/wxm` admin girişi **kapalı** (`PUBLIC_BLOCKS_ADMIN=true` env'de
    duruyor) → admin yalnız subdomain'den: doğru davranış.
 5. Alıcı hesabı + hizmet sağlayıcı hesabı eski akışlarında regresyon yok.
+6. **v41 YENİ — Alıcı portalı P3 Paket 4 (SON):**
+   - **Raporlar** ekranında **PDF — Özet / PDF — Sipariş Listesi / PDF —
+     Gecikenler** butonları gerçek PDF indirir (Türkçe karakterler düzgün,
+     üstte lacivert başlık bandı + kapsam/tarih, altta feragatname),
+   - Admin panelinde bir siparişi açınca **"Gözetim & Numune"** sekmesi var;
+     admin "+ Gözetim Ekle" (tip/denetçi/kurum/AQL/numune/bulgular) ve
+     "+ Numune Ekle" (kod/tip/lab/yöntem/sonuç) formlarıyla kayıt açar,
+     kartlardan hızlı **Uygun/Şartlı/Uygunsuz** + numune sonucu set edilir,
+   - Alıcı hesabıyla girişte aynı sekmede gözetim + numune kayıtları
+     **salt-okunur** görünür (kayıt yoksa uydurma gösterilmez); alıcıdan
+     yazma isteği **403** döner.
 
 ---
 
@@ -257,7 +268,10 @@ Firmaları, Destek, …) canlı veriyle açılıyor. v31 ile admin, üretici rap
 uçlarına `?companyId=` ile firma seçerek erişebilir (firma kolonu dahil).
 **v38 yeni:** Alıcı Portalı altında **"Yetki Matrisi"** (7 rol × 9 modül G/D
 hücreleri, ↺ ile varsayılana dön) ve **"AI Kuralları"** (kural ekle/pasifleştir/
-sil) panelleri — ikisi de admin-only, tüm değişimler audit'e yazılır.
+sil + **Öğrenme** aday onay sekmesi) panelleri — ikisi de admin-only, tüm
+değişimler audit'e yazılır. **v41 yeni:** Sipariş detayında **"Gözetim &
+Numune"** sekmesi (gözetim + numune ekleme/düzeltme, admin-only yazım) ve
+Raporlar ekranında **PDF** butonları.
 
 ---
 
@@ -267,9 +281,9 @@ sil) panelleri — ikisi de admin-only, tüm değişimler audit'e yazılır.
 
 ```bash
 pkill -f start-standalone || true
-cp ~/eximera-yedek-v38-*/eximera.sqlite data/eximera.sqlite
-cp ~/eximera-yedek-v38-*/wxm.sqlite data/wxm.sqlite
-cp ~/eximera-yedek-v38-*/portal.sqlite data/portal.sqlite
+cp ~/eximera-yedek-v41-*/eximera.sqlite data/eximera.sqlite
+cp ~/eximera-yedek-v41-*/wxm.sqlite data/wxm.sqlite
+cp ~/eximera-yedek-v41-*/portal.sqlite data/portal.sqlite
 bash scripts/restart.sh
 ```
 
@@ -291,7 +305,9 @@ curl -s https://ALANADINIZ/api/health
 | 502 / Passenger hata sayfası | `logs/eximera.log` son 30 satır; Node 24 seçili mi (Node selector) |
 | `node:sqlite` hataası | Node < 22.13 — Node selector'da 24.x seç |
 | Admin subdomain 403 "yalnız admin portalından" | Admin app env'ine `PUBLIC_BLOCKS_ADMIN` sızmış — sil, Restart |
-| Excel/CSV indirilmiyor | Oturum çerezi gerekir — panelde oturum açıkken `<a>` linkine tıkla |
+| Excel/CSV/PDF indirilmiyor | Oturum çerezi gerekir — panelde oturum açıkken `<a>` linkine tıkla |
+| PDF bozuk/karakterler bozuk | Tarayıcı PDF görüntüleyicisinde değil indirilen dosyada bak; sorun sürerse log'a bak (`logs/eximera.log`) |
+| Portal şema 12 çıkmıyor | Restart edilmedi — `bash scripts/restart.sh` sonrası tekrar bak; sürüm boot'ta otomatik yükselir |
 | Rapor "—" gösteriyor | O firmada veri yok (uydurma yok ilkesi) — veri girildikçe dolar |
 
 ---

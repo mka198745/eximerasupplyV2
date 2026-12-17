@@ -36,10 +36,10 @@ cd /home/eximeras/public_html/eximerasupply
 ### A-1) Canlı veritabanı YEDEĞİ (atlamadan)
 
 ```bash
-mkdir -p ~/eximera-yedek-v31-$(date +%F-%H%M)
-cp data/*.sqlite ~/eximera-yedek-v31-$(date +%F-%H%M)/
-cp -r data/uploads ~/eximera-yedek-v31-$(date +%F-%H%M)/uploads 2>/dev/null
-ls -la ~/eximera-yedek-v31-$(date +%F-%H%M)/
+mkdir -p ~/eximera-yedek-v38-$(date +%F-%H%M)
+cp data/*.sqlite ~/eximera-yedek-v38-$(date +%F-%H%M)/
+cp -r data/uploads ~/eximera-yedek-v38-$(date +%F-%H%M)/uploads 2>/dev/null
+ls -la ~/eximera-yedek-v38-$(date +%F-%H%M)/
 # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/) — hepsi burada olmalı
 ```
 
@@ -130,13 +130,22 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 ### A-7) DOĞRULAMA — tarayıcı
 
 1. Ana site + portal giriş ekranı açılıyor (**demo butonu yok**).
-2. Üretici firma hesabıyla Portal girişi → **yeni "Raporlar" bölümü**:
-   - Performans skor kartı değerleri canlı kayıtlardan geliyor (veri yoksa "—"),
-   - Sipariş / Kalite / Finans rapor kartları → **Excel (.xlsx)** ve **CSV**
-     indirmeleri gerçekten iniyor ve Excel'de Türkçe karakterler düzgün.
-3. Ana domain'de `/wxm` admin girişi **kapalı** (`PUBLIC_BLOCKS_ADMIN=true` env'de
+2. Üretici firma hesabıyla Portal girişi → **"Raporlar" bölümü** (v31):
+   - Performans skor kartı canlı kayıtlardan (veri yoksa "—"), Excel/CSV
+     indirmeleri Türkçe karakterlerle düzgün.
+3. **v38 YENİ — Alıcı portalı P3 Paket 1:**
+   - Admin (İç Birim) panelinde **"AI Kuralları"** ve **"Yetki Matrisi"**
+     iki yeni sekme açılıyor,
+   - Yetki Matrisi'nde bir hücre çevrilince mavi (override) + ↺ görünür;
+     alıcı kullanıcıyla girişte yetkisiz modül **sidebar'da gizli** ve API
+     isteği **403** dönüyor,
+   - "AI Kuralları"ndan eklenen kural alıcı sohbetinde **öncelikli** yanıt
+     veriyor (DB_RULE:BRULE-…),
+   - Alıcı sohbetinde **Kalite Kontrol** ve **Dış Ticaret Operasyon**
+     asistanları listede (8 asistan) ve yanıtları doğrulanmış havuzdan.
+4. Ana domain'de `/wxm` admin girişi **kapalı** (`PUBLIC_BLOCKS_ADMIN=true` env'de
    duruyor) → admin yalnız subdomain'den: doğru davranış.
-4. Alıcı hesabı + hizmet sağlayıcı hesabı eski akışlarında regresyon yok.
+5. Alıcı hesabı + hizmet sağlayıcı hesabı eski akışlarında regresyon yok.
 
 ---
 
@@ -246,6 +255,9 @@ Tarayıcı: admin subdomain → **parola + passkey iki adımlı giriş** → İ�
 Paneli sekmeleri (Gelen Talepler, Sipariş Yönetimi, Üretici Firmalar, Hizmet
 Firmaları, Destek, …) canlı veriyle açılıyor. v31 ile admin, üretici rapor
 uçlarına `?companyId=` ile firma seçerek erişebilir (firma kolonu dahil).
+**v38 yeni:** Alıcı Portalı altında **"Yetki Matrisi"** (7 rol × 9 modül G/D
+hücreleri, ↺ ile varsayılana dön) ve **"AI Kuralları"** (kural ekle/pasifleştir/
+sil) panelleri — ikisi de admin-only, tüm değişimler audit'e yazılır.
 
 ---
 
@@ -255,9 +267,9 @@ uçlarına `?companyId=` ile firma seçerek erişebilir (firma kolonu dahil).
 
 ```bash
 pkill -f start-standalone || true
-cp ~/eximera-yedek-v31-*/eximera.sqlite data/eximera.sqlite
-cp ~/eximera-yedek-v31-*/wxm.sqlite data/wxm.sqlite
-cp ~/eximera-yedek-v31-*/portal.sqlite data/portal.sqlite
+cp ~/eximera-yedek-v38-*/eximera.sqlite data/eximera.sqlite
+cp ~/eximera-yedek-v38-*/wxm.sqlite data/wxm.sqlite
+cp ~/eximera-yedek-v38-*/portal.sqlite data/portal.sqlite
 bash scripts/restart.sh
 ```
 
@@ -285,4 +297,4 @@ curl -s https://ALANADINIZ/api/health
 ---
 
 **Kaynak rehberler:** `docs/DEPLOY-GUZELHOSTIN.md` · `guncelleme.md` (BÖLÜM 0–6
-standart adımlar, BÖLÜM 8 admin kurulumu, BÖLÜM 23 v31 notları).
+standart adımlar, BÖLÜM 8 admin kurulumu, BÖLÜM 30 v38 notları).

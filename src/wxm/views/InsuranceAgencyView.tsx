@@ -14,7 +14,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Building2, Plus, RefreshCw, Users, Activity, Search,
-  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot,
+  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -39,6 +39,9 @@ interface TrackingRow { requestId: string; rfqNo: string; eximeraRef: string | n
 interface AlertRow { id: string; alertType: string; severity: string; message: string; status: string; rfqNo: string | null; policyNo: string | null; shipmentRef: string | null; createdAt: string; resolvedAt: string | null }
 interface PolicyDetail extends PolicyRow { endorsements?: { id: string; endorsementNo: string; type: string; status: string; requestedAt: string; extraPremium: number | null }[]; claims?: { id: string; claimNo: string; status: string; claimDate: string }[]; documents?: DocRow[]; policyholder?: string | null; insuredParty?: string | null; beneficiary?: string | null }
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
+interface NotifRow { id: string; event: string; entityType: string; entityId: string | null; title: string; body: string | null; emailStatus: string; readAt: string | null; createdAt: string }
+interface TaskRow { id: string; assignedTo: string; entityType: string | null; entityId: string | null; title: string; dueAt: string | null; status: string; createdBy: string | null; createdAt: string }
+interface AssistTrk { expiringPolicies: { policyNo: string; endDate: string; status: string; agencyName: string }[]; shipmentsWithoutPolicy: { shipmentRef: string; commodity: string | null; insuranceStatus: string; estLoadDate: string | null }[]; missingCertificates: { policyNo: string; status: string; agencyName: string }[]; pendingEndorsements: { endorsementNo: string; status: string; policyNo: string }[]; claimWaiting: { claimNo: string; status: string; daysOpen: number }[]; note: string }
 interface DashStats { agenciesTotal: number; agenciesActive: number; rfqsOpen: number; rfqsAwarded: number; quotesSubmitted: number; quotesSelected: number; policiesActive: number; policiesIssued: number; requestsTotal?: number; requestsNew?: number; quotesAwaiting?: number; revisionsPending?: number; policiesPreparation?: number; shipmentsInTransit?: number; policiesExpiring?: number; claimsOpen?: number; missingDocs?: number }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçim Yapıldı', closed: 'Kapandı', expired: 'Süresi Doldu', cancelled: 'İptal Edildi' };
@@ -101,7 +104,7 @@ const emptyEndorseForm = () => ({ type: 'route', reason: '', oldValue: '', newVa
 const emptyClaimForm = () => ({ claimDate: '', shipmentRef: '', description: '', estimatedAmount: '', currency: 'USD' });
 
 export function InsuranceAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4000); };
 
@@ -126,6 +129,11 @@ export function InsuranceAgencyView() {
   const [agencyDetail, setAgencyDetail] = useState<{ agency: AgencyRow; users: AgencyUserRow[] } | null>(null);
   const [policyDetail, setPolicyDetail] = useState<PolicyDetail | null>(null);
   const [assistOut, setAssistOut] = useState<{ title: string; items: { severity: string; message?: string; label?: string }[]; note?: string; completeness?: number } | null>(null);
+  const [notifs, setNotifs] = useState<NotifRow[]>([]);
+  const [notifUnread, setNotifUnread] = useState(0);
+  const [tasks, setTasks] = useState<TaskRow[]>([]);
+  const [taskForm, setTaskForm] = useState({ title: '', assignedTo: '', dueAt: '' });
+  const [assistTrk, setAssistTrk] = useState<AssistTrk | null>(null);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -146,6 +154,12 @@ export function InsuranceAgencyView() {
       setClaims(cl.claims || []);
       const tr = await apiRequest('/api/insurance/tracking?pageSize=100');
       setTracking(tr.rows || []);
+      const nn = await apiRequest('/api/insurance/notifications?pageSize=100');
+      setNotifs(nn.notifications || []); setNotifUnread(nn.unread || 0);
+      const tk = await apiRequest('/api/insurance/tasks');
+      setTasks(tk.tasks || []);
+      const atk = await apiRequest('/api/insurance/assist/tracking');
+      setAssistTrk(atk);
       const al = await apiRequest('/api/insurance/tracking/alerts');
       setAlerts(al.alerts || []);
       const au = await apiRequest('/api/insurance/audit?pageSize=40');
@@ -229,7 +243,7 @@ export function InsuranceAgencyView() {
       {flash && <div className={cn('rounded-lg border px-4 py-2 text-sm', flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800')}>{flash.text}</div>}
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar']] as const).map(([k, l]) => (
+        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler']] as const).map(([k, l]) => (
           <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -972,6 +986,66 @@ export function InsuranceAgencyView() {
           </div>
         </div>
       )}
+      {tab === 'bildirimler' && (
+        <div className="space-y-4">
+          <div className={cn(card, 'p-3')}>
+            <div className="mb-2 flex items-center justify-between">
+              <h3 className="flex items-center gap-1.5 text-sm font-bold text-slate-900"><Bell className="h-4 w-4 text-blue-700" /> Bildirimler ({notifUnread} okunmadı) — master §16 olay akışı</h3>
+              <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!notifUnread} onClick={() => act(async () => { await apiRequest('/api/insurance/notifications/read-all', { method: 'POST' }); await load(); }, 'Tüm bildirimler okundu')}>Tümünü okundu işaretle</button>
+            </div>
+            <div className="max-h-64 space-y-1 overflow-y-auto">
+              {notifs.map(n => (
+                <div key={n.id} className={cn('flex flex-wrap items-center gap-2 rounded-lg border px-2 py-1 text-xs', !n.readAt ? 'border-blue-200 bg-blue-50/60' : 'border-slate-200 opacity-70')}>
+                  {!n.readAt && <span className="inline-block h-2 w-2 rounded-full bg-blue-700" />}
+                  <b>{n.title}</b>
+                  {n.body && <span className="text-slate-500">{n.body}</span>}
+                  <span className="font-mono text-slate-400">{n.event}</span>
+                  <span className="text-slate-400">{dt(n.createdAt)}</span>
+                  <span className="rounded-full border border-slate-200 px-1.5 text-[10px] text-slate-500">e-posta: {n.emailStatus === 'sent' ? 'gönderildi' : n.emailStatus === 'pending' ? 'kuyrukta' : n.emailStatus === 'failed' ? 'hata' : 'SMTP kapalı'}</span>
+                  {!n.readAt && <button className="font-semibold underline" onClick={() => act(async () => { await apiRequest(`/api/insurance/notifications/${n.id}/read`, { method: 'POST' }); await load(); }, 'Okundu')}>Okundu</button>}
+                </div>
+              ))}
+              {!notifs.length && <p className="text-xs text-slate-400">Bildirim yok.</p>}
+            </div>
+          </div>
+          <div className={cn(card, 'p-3')}>
+            <h3 className="mb-2 text-sm font-bold text-slate-900">Görevler (master §16 — insan görev takibi; AI görev açamaz)</h3>
+            <div className="mb-2 flex flex-wrap items-end gap-2">
+              <input className="rounded border border-slate-300 px-2 py-1 text-xs" placeholder="Görev başlığı" value={taskForm.title} onChange={e => setTaskForm({ ...taskForm, title: e.target.value })} />
+              <input className="rounded border border-slate-300 px-2 py-1 text-xs" placeholder="Sorumlu kullanıcı adı" value={taskForm.assignedTo} onChange={e => setTaskForm({ ...taskForm, assignedTo: e.target.value })} />
+              <input type="date" className="rounded border border-slate-300 px-2 py-1 text-xs" value={taskForm.dueAt} onChange={e => setTaskForm({ ...taskForm, dueAt: e.target.value })} />
+              <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => act(async () => { await apiRequest('/api/insurance/tasks', { method: 'POST', body: JSON.stringify(taskForm) }); setTaskForm({ title: '', assignedTo: '', dueAt: '' }); await load(); }, 'Görev kaydedildi')}>Görev Aç</button>
+            </div>
+            <div className="max-h-52 space-y-1 overflow-y-auto">
+              {tasks.map(t => (
+                <div key={t.id} className={cn('flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 px-2 py-1 text-xs', t.status === 'done' && 'opacity-60')}>
+                  <b>{t.title}</b>
+                  <span className="text-slate-500">→ {t.assignedTo}</span>
+                  {t.dueAt && <span className="text-amber-700">termin: {t.dueAt}</span>}
+                  <span className={cn('rounded-full border px-1.5 font-semibold', t.status === 'open' ? 'border-amber-200 bg-amber-50 text-amber-700' : t.status === 'done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-slate-200 bg-slate-100 text-slate-500')}>{t.status === 'open' ? 'açık' : t.status === 'done' ? 'tamam' : 'iptal'}</span>
+                  {t.status !== 'done' && <button className="font-semibold underline" onClick={() => act(async () => { await apiRequest(`/api/insurance/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'done' }) }); await load(); }, 'Görev tamamlandı')}>Tamamlandı</button>}
+                  {t.status === 'open' && <button className="underline text-slate-400" onClick={() => act(async () => { await apiRequest(`/api/insurance/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'cancelled' }) }); await load(); }, 'Görev iptal edildi')}>İptal</button>}
+                </div>
+              ))}
+              {!tasks.length && <p className="text-xs text-slate-400">Görev yok.</p>}
+            </div>
+          </div>
+          <div className={cn(card, 'p-3')}>
+            <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-900"><Bot className="h-4 w-4 text-blue-700" /> Sigorta Takip Asistanı (master §19.4 — kural tabanlı, LLM yok)</h3>
+            {assistTrk && (
+              <div className="grid gap-2 text-xs md:grid-cols-2">
+                <div className="rounded-lg border border-slate-200 p-2"><b>Poliçe bitişi ≤30 gün:</b> {assistTrk.expiringPolicies.length ? assistTrk.expiringPolicies.map(x => `${x.policyNo} (${x.endDate})`).join(', ') : '—'}</div>
+                <div className="rounded-lg border border-slate-200 p-2"><b>Poliçesiz sevkiyat:</b> {assistTrk.shipmentsWithoutPolicy.length ? assistTrk.shipmentsWithoutPolicy.map(x => x.shipmentRef).join(', ') : '—'}</div>
+                <div className="rounded-lg border border-slate-200 p-2"><b>Sertifikası eksik poliçe:</b> {assistTrk.missingCertificates.length ? assistTrk.missingCertificates.map(x => `${x.policyNo} (${x.agencyName})`).join(', ') : '—'}</div>
+                <div className="rounded-lg border border-slate-200 p-2"><b>Bekleyen zeyilname:</b> {assistTrk.pendingEndorsements.length ? assistTrk.pendingEndorsements.map(x => `${x.endorsementNo} (${x.status})`).join(', ') : '—'}</div>
+                <div className="rounded-lg border border-slate-200 p-2 md:col-span-2"><b>Açık hasar bekleme:</b> {assistTrk.claimWaiting.length ? assistTrk.claimWaiting.map(x => `${x.claimNo} (${x.daysOpen} gün)`).join(', ') : '—'}</div>
+                <p className="text-[11px] text-slate-400 md:col-span-2">{assistTrk.note}</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {tab === 'ozet' && !dash && <div className={card}><p className="text-sm text-slate-400">Yükleniyor…</p></div>}
     </div>
   );

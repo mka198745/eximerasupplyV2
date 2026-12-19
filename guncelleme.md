@@ -2397,7 +2397,8 @@ S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANAL
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v50 (güncel)** | S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar: şema v2 (8 yeni tablo → 17), 76 uç, zengin RFQ (GTİP/navlun/değerleme/öncelik/teminat satırları), quote draft→submit→withdraw-onay akışı, 10-durum poliçe makinesi + talimat, sevkiyat takip (insurance_status ≠ shipment_status), 8 kapsam uyarı kuralı, zeyilname 6 durum (sigortacı onayı zorunlu), hasar 12 durum (closed yalnız iç birim), 4 kural tabanlı asistan (LLM yok), para alanları cent standardı, belge izolasyonu varlık-bazlı, admin+portal 8 sekme; smoke 77/77 idempotent | `0965b6efaa7f` |
+| **v51 (güncel)** | FAZ A — Bildirim + görev + takip asistanı: portal içi bildirim merkezi (17 olay tipi, ~25 uç kancası; e-posta kanalı SMTP config bağlı — yoksa disabled, uydurma yok), RFQ revizyon bildirimi (§7.3), acente→iç mesaj ucu (§15), görev takibi (insan görevi, AI açamaz), 4. asistan Sigorta Takip Asistanı (bitiş ≤30g/poliçesiz sevkiyat/eksik sertifika/bekleyen zeyilname/açık hasar — kural tabanlı, LLM yok); şema v3 (+notifications, +tasks → 19 tablo); portal 9. sekme + admin Bildirimler/Görevler/Asistan kartları; smoke 94/94 idempotent; revize master prompt analiz + amend kaydı (docs/MASTER-PROMPT-*) | `60aa3c1b971d` |
+| **v50** | S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar: şema v2 (8 yeni tablo → 17), 76 uç, zengin RFQ (GTİP/navlun/değerleme/öncelik/teminat satırları), quote draft→submit→withdraw-onay akışı, 10-durum poliçe makinesi + talimat, sevkiyat takip (insurance_status ≠ shipment_status), 8 kapsam uyarı kuralı, zeyilname 6 durum (sigortacı onayı zorunlu), hasar 12 durum (closed yalnız iç birim), 4 kural tabanlı asistan (LLM yok), para alanları cent standardı, belge izolasyonu varlık-bazlı, admin+portal 8 sekme; smoke 77/77 idempotent | `0965b6efaa7f` |
 | **v49** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
 | **v48** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
 | **v47** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
@@ -2525,3 +2526,51 @@ Standart adımlar docs/CANLIYA-ALMA.md (**v50 bölümü eklendi**). Ek: ek env y
 `storage/insurance/` yazma izni; WAL checkpoint zip'ten önce; güncelleme sonrası
 schema_migrations'da 2 kontrolü. Denetim: docs/SIGORTA-ACENTESI-DENETIM.md **v50 bölümü**;
 revize master prompt karar kaydı: docs/MASTER-PROMPT-REVIZE-V50.md.
+
+---
+
+## BÖLÜM 43 — v51: FAZ A — Bildirim + Görev + Takip Asistanı (master §6.3/§7.3/§15/§16/§19.4/§22.1)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `60aa3c1b971d2489d9d1cb53bf79adb1161a689dfd3b53cdf8687833844bfb82`
+> **Kapsam:** Revize master prompt analizinin (docs/MASTER-PROMPT-ANALIZ-FAZ-PLANI-V51.md)
+> ilk fazı. Kararlar: A→B→C→D→E sırası; amend kaydı REVIZE.md'de; yenileme ertelendi; tek emtia.
+
+### 43.0) Ne eklendi? (kullanıcı dili)
+
+- **Bildirim merkezi (§16):** 17 olay tipi için portal içi bildirim; acente olayları acentenin
+  tüm aktif kullanıcılarına, iç olaylar EXIMERA iç birimine. E-posta kanalı global SMTP
+  yapılandırmasına bağlı — yapılandırma yoksa kayıt `disabled` (uydurma yok), varsa
+  `pending→sent/failed` izlenebilir gönderim.
+- **RFQ revizyon bildirimi (§7.3):** iç birim talebin kritik alanlarını güncellediğinde
+  atanan acenteler bilgilendirilir (durum değişiklikleri ayrı olay).
+- **Acente mesajı (§15 tamamlama):** acente artık talep üzerinden iç birime serbest mesaj
+  yazabilir — mesaj iç birime bildirim olarak düşer.
+- **Görev takibi (§16):** iç birim görev açar (sorumlu kullanıcı + termin), sorumlu tamamlar;
+  AI görev açamaz.
+- **4. asistan — Sigorta Takip Asistanı (§19.4):** bitişi yaklaşan poliçeler, poliçesiz
+  sevkiyatlar, sertifikası eksik poliçeler, bekleyen zeyilnameler, açık hasar bekleme süreleri —
+  kural tabanlı, yalnız gerçek kayıttan; kararı yetkili kullanıcı verir.
+- **UI:** portalda 9. sekme (Bildirimler); admin panelde Bildirimler sekmesi (görevler +
+  asistan kartı); dashboard/özet okunmadı sayaçları.
+
+### 43.1) Teknik özet
+
+- **Şema v3:** `insurance_notifications` (username/agency/audience/event/entity/dedupe/
+  email_status/okundu) + `insurance_tasks` (sorumlu/termin/durum); SQLite + MySQL DDL senkron;
+  boot'ta otomatik göç. Toplam 19 sigorta tablosu.
+- **~25 uç noktasına bildirim kancası** (ayrıntılı eşleme: DENETİM v51 tablosu);
+  `notifyRecipients()` merkezi yardımcı + varlık-bazlı belge sahipliği çözümü (`docAgencyId`).
+- **Yeni uçlar:** GET /notifications, POST /notifications/:id/read, POST /notifications/read-all,
+  GET/POST/PATCH /tasks, POST /portal/rfqs/:id/messages, GET /assist/tracking.
+
+### 43.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ K (+18 check): **94/94, idempotent** (iki koşum). İzolasyon
+(başka acente bildirimini okuyamaz — 404), e-posta disabled ilkesi, asistan uydurma-yok
+kontrolleri dahil.
+
+### 43.3) Sonraki faz
+
+**FAZ B (v52):** sertifika defteri (insurance_certificates + portal sekmesi), EXIMERA-initiated
+zeyilname, teklif bedel kırılımı, named place/üretim ülkesi/'Other' mod, acente branş filtresi,
+quote önizleme, portal liste filtreleri — analiz doc FAZ B listesine göre.

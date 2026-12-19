@@ -610,6 +610,21 @@ export class MySQLStore {
         INDEX idx_ins_claim_ev (claim_id),
         CONSTRAINT fk_ins_claim_ev FOREIGN KEY (claim_id) REFERENCES insurance_claims(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_notifications(
+        id VARCHAR(64) PRIMARY KEY, username VARCHAR(100) NOT NULL, agency_id VARCHAR(64) NULL,
+        audience VARCHAR(10) NOT NULL, event_type VARCHAR(60) NOT NULL, entity_type VARCHAR(40) NOT NULL,
+        entity_id VARCHAR(64) NULL, dedupe VARCHAR(80) NULL, title VARCHAR(300) NOT NULL, body TEXT NULL,
+        email_status VARCHAR(10) NOT NULL DEFAULT 'disabled', email_error VARCHAR(300) NULL,
+        read_at VARCHAR(30) NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_notif_user (username, read_at, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_tasks(
+        id VARCHAR(64) PRIMARY KEY, assigned_to VARCHAR(100) NOT NULL, entity_type VARCHAR(40) NULL,
+        entity_id VARCHAR(64) NULL, title VARCHAR(300) NOT NULL, due_at VARCHAR(10) NULL,
+        status VARCHAR(10) NOT NULL DEFAULT 'open', created_by VARCHAR(100) NULL,
+        created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_tasks_user (assigned_to, status)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
     // v50 — revize uyum kolonları + poliçe durum göçü
     for (const [t, c, d] of [

@@ -577,6 +577,37 @@ export class SQLiteStore {
       // v50 — poliçe durum makinesi: draft → preparation (revize §10.4)
       this.db.prepare("UPDATE insurance_policies SET status='preparation' WHERE status='draft'").run();
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'))").run();
+      // v51 FAZ A — bildirim + görev tabloları (master §16/§20)
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_notifications(
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          agency_id TEXT,
+          audience TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT,
+          dedupe TEXT,
+          title TEXT NOT NULL,
+          body TEXT,
+          email_status TEXT NOT NULL DEFAULT 'disabled',
+          email_error TEXT,
+          read_at TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_notif_user ON insurance_notifications(username, read_at, created_at);
+        CREATE TABLE IF NOT EXISTS insurance_tasks(
+          id TEXT PRIMARY KEY,
+          assigned_to TEXT NOT NULL,
+          entity_type TEXT,
+          entity_id TEXT,
+          title TEXT NOT NULL,
+          due_at TEXT,
+          status TEXT NOT NULL DEFAULT 'open',
+          created_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_tasks_user ON insurance_tasks(assigned_to, status);
+      `);
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

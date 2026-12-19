@@ -15,7 +15,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Gauge, FileText, ScrollText, LogOut, Menu, X, Plus, Check,
-  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2,
+  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2, Bell,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -69,6 +69,7 @@ async function apiUpload(url: string, form: FormData): Promise<unknown> {
   return data;
 }
 
+interface NotifRow { id: string; event: string; entityType: string; entityId: string | null; title: string; body: string | null; emailStatus: string; readAt: string | null; createdAt: string }
 const emptyCov = (): CoverageRow => ({ name: '', description: '', coverageLimit: null, deductible: null, franchise: null, subLimit: null, clauseRef: '', specialTerms: '' });
 const emptyQuoteForm = () => ({
   insurerCompany: '', branch: 'marine_cargo', iccClause: '', insuredValue: '',
@@ -81,7 +82,7 @@ const emptyQuoteForm = () => ({
 export function InsuranceAgencyPortal() {
   const [me, setMe] = useState<InsMe | null>(null);
   const [booted, setBooted] = useState(false);
-  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler' | 'bildirimler'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4200); };
 
@@ -126,6 +127,8 @@ export function InsuranceAgencyPortal() {
   const [endorsements, setEndorsements] = useState<EndorsementRow[]>([]);
   const [claims, setClaims] = useState<ClaimRow[]>([]);
   const [docs, setDocs] = useState<DocRow[]>([]);
+  const [notifs, setNotifs] = useState<NotifRow[]>([]);
+  const [notifUnread, setNotifUnread] = useState(0);
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [policyDetail, setPolicyDetail] = useState<PolicyDetail | null>(null);
   const [msgDraft, setMsgDraft] = useState('');
@@ -144,6 +147,7 @@ export function InsuranceAgencyPortal() {
       const en = await apiRequest('/api/insurance/portal/endorsements'); setEndorsements((en as { endorsements: EndorsementRow[] }).endorsements || []);
       const cl = await apiRequest('/api/insurance/portal/claims'); setClaims((cl as { claims: ClaimRow[] }).claims || []);
       const dd = await apiRequest('/api/insurance/portal/documents'); setDocs((dd as { documents: DocRow[] }).documents || []);
+      const nn = await apiRequest('/api/insurance/notifications?pageSize=100'); setNotifs((nn as { notifications: NotifRow[] }).notifications || []); setNotifUnread((nn as { unread: number }).unread || 0);
     } catch (e) { notify('err', e instanceof Error ? e.message : 'Yükleme hatası'); }
   }, []);
   useEffect(() => { if (me && !me.internal) void load(); }, [me, load]);
@@ -271,7 +275,7 @@ export function InsuranceAgencyPortal() {
   const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
   const TABS: [typeof tab, string, typeof Gauge][] = [
     ['ozet', 'Özet', Gauge], ['talepler', 'Sigorta Taleplerim', FileText], ['teklifler', 'Tekliflerim', Landmark], ['policeler', 'Poliçelerim', ScrollText],
-    ['sevkiyatlar', 'Sevkiyatlarım', Ship], ['zeyilnameler', 'Zeyilnamelerim', Waves], ['hasarlar', 'Hasarlarım', PhoneCall], ['belgeler', 'Belgelerim', FolderOpen],
+    ['sevkiyatlar', 'Sevkiyatlarım', Ship], ['zeyilnameler', 'Zeyilnamelerim', Waves], ['hasarlar', 'Hasarlarım', PhoneCall], ['belgeler', 'Belgelerim', FolderOpen], ['bildirimler', 'Bildirimler', Bell],
   ];
 
   /* ── Teklif formu (taslak oluştur/düzenle + revize ortak) ── */
@@ -756,6 +760,34 @@ export function InsuranceAgencyPortal() {
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {tab === 'bildirimler' && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-xs text-slate-500">EXIMERA iç biriminden ve sistemden bildirimler (master §16). E-posta kanalı SMTP yapılandırılınca otomatik gönderilir; yapılandırma yoksa kuyrukta bekletilir (varsayım yok).</p>
+                <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!notifUnread} onClick={() => act(async () => { await apiRequest('/api/insurance/notifications/read-all', { method: 'POST' }); await load(); }, 'Tüm bildirimler okundu')}>Tümünü okundu işaretle</button>
+              </div>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-500"><th className="px-3 py-2"></th><th className="px-3 py-2">Bildirim</th><th className="px-3 py-2">Olay</th><th className="px-3 py-2">Zaman</th><th className="px-3 py-2">E-posta</th><th className="px-3 py-2"></th></tr></thead>
+                  <tbody>
+                    {notifs.map(n => (
+                      <tr key={n.id} className={cn('border-b border-slate-100', !n.readAt && 'bg-blue-50/40 font-semibold')}>
+                        <td className="px-3 py-2">{!n.readAt ? <span className="inline-block h-2 w-2 rounded-full bg-blue-700" /> : ''}</td>
+                        <td className="px-3 py-2">{n.title}{n.body ? <p className="text-xs font-normal text-slate-500">{n.body}</p> : ''}</td>
+                        <td className="px-3 py-2 font-mono text-xs text-slate-400">{n.event}</td>
+                        <td className="px-3 py-2 text-xs">{dt(n.createdAt)}</td>
+                        <td className="px-3 py-2 text-xs">{n.emailStatus === 'sent' ? 'gönderildi' : n.emailStatus === 'pending' ? 'kuyrukta' : n.emailStatus === 'failed' ? 'hata' : 'SMTP kapalı'}</td>
+                        <td className="px-3 py-2 text-right">{!n.readAt && <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => act(async () => { await apiRequest(`/api/insurance/notifications/${n.id}/read`, { method: 'POST' }); await load(); }, 'Okundu')}>Okundu</button>}</td>
+                      </tr>
+                    ))}
+                    {!notifs.length && <tr><td colSpan={6} className="px-3 py-6 text-center text-slate-400">Bildirim yok.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+              <p className="text-xs text-slate-400">Okunmadı: {notifUnread}</p>
             </div>
           )}
 

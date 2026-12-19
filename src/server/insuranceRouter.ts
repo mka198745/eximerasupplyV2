@@ -27,6 +27,7 @@ import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getInsuranceStore } from './database';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
+import { sendToEmails, smtpStatus } from './mailer';
 
 /* ── Roller (master §18) ─────────────────────────────────────────────────── */
 export const INS_ROLES = new Set([
@@ -141,6 +142,67 @@ function dateOnly(v: unknown): string | null {
 function audit(action: string, payload: Record<string, unknown>, opts: { agencyId?: string | null; agencyName?: string | null; actor?: string } = {}) {
   getInsuranceStore().db.prepare('INSERT INTO insurance_audit(id,action,agency_id,agency_name,actor,payload,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), action, opts.agencyId ?? null, opts.agencyName ?? null, opts.actor || '—', JSON.stringify(payload).slice(0, 4000), new Date().toISOString());
+}
+
+/* ── v51 FAZ A — Bildirim altyapısı (master §6.3/§16; kanal: portal içi + e-posta kuyruğu) ── */
+type NotifyInput = { audience: 'internal' | 'agency'; agencyId?: string | null; rfqId?: string | null; event: string; entityType: string; entityId: string | null; title: string; body?: string; dedupe?: string };
+async function notifyRecipients(input: NotifyInput): Promise<number> {
+  const insDb = getInsuranceStore().db;
+  const main = getMainStore();
+  const agencies: string[] = [];
+  if (input.audience === 'agency') {
+    if (input.agencyId) agencies.push(input.agencyId);
+    else if (input.rfqId) {
+      const rows = await insDb.prepare("SELECT DISTINCT agency_id FROM insurance_rfq_agencies WHERE rfq_id=? AND status<>'declined'").all(String(input.rfqId)) as { agency_id: string }[];
+      agencies.push(...rows.map(r => String(r.agency_id)));
+    }
+  } else if (input.agencyId) { agencies.push(input.agencyId); }
+  let recipients: { username: string; email: string | null }[] = [];
+  for (const aid of agencies) {
+    const rows = await main.db.prepare('SELECT username, email FROM users WHERE company_id=? AND active=1').all(aid) as { username: string; email: string | null }[];
+    recipients.push(...rows);
+  }
+  if (input.audience === 'internal') {
+    const rows = await main.db.prepare("SELECT username, email FROM users WHERE role='admin' AND active=1").all() as { username: string; email: string | null }[];
+    recipients.push(...rows);
+  }
+  recipients = recipients.filter(r => r.username);
+  if (!recipients.length) return 0;
+  const now = new Date().toISOString();
+  const smtp = smtpStatus();
+  let inserted = 0;
+  const notifIds: string[] = [];
+  for (const r of recipients) {
+    if (input.dedupe) {
+      const ex = await insDb.prepare("SELECT 1 AS ok FROM insurance_notifications WHERE username=? AND event_type=? AND entity_id IS ? AND COALESCE(dedupe,'')=?")
+        .get(r.username, input.event, input.entityId, input.dedupe || '');
+      if (ex) continue;
+    }
+    const nid = randomUUID();
+    insDb.prepare('INSERT INTO insurance_notifications(id,username,agency_id,audience,event_type,entity_type,entity_id,dedupe,title,body,email_status,email_error,read_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(nid, r.username, input.audience === 'agency' ? (input.agencyId || null) : null, input.audience, input.event, input.entityType, input.entityId, input.dedupe || null, input.title.slice(0, 300), input.body ? input.body.slice(0, 800) : null, smtp.enabled ? 'pending' : 'disabled', null, null, now);
+    notifIds.push(nid);
+    inserted++;
+  }
+  if (notifIds.length && smtp.enabled) {
+    const emails = recipients.map(r => r.email).filter(Boolean) as string[];
+    if (emails.length) {
+      void sendToEmails(emails, `[EXIMERA Sigorta] ${input.title}`, `${input.body || input.title}\n\n— EXIMERA Sigorta Acenteleri Portalı`).then(() => {
+        for (const nid of notifIds) insDb.prepare("UPDATE insurance_notifications SET email_status='sent' WHERE id=? AND email_status='pending'").run(nid);
+      }).catch(err => {
+        for (const nid of notifIds) insDb.prepare("UPDATE insurance_notifications SET email_status='failed', email_error=? WHERE id=? AND email_status='pending'").run(String(err).slice(0, 300), nid);
+      });
+    }
+  }
+  return inserted;
+}
+async function docAgencyId(doc: { policy_id?: string | null; quote_id?: string | null; endorsement_id?: string | null; claim_id?: string | null }): Promise<string | null> {
+  const db = getInsuranceStore().db;
+  if (doc.policy_id) { const r = await db.prepare('SELECT agency_id FROM insurance_policies WHERE id=?').get(String(doc.policy_id)) as { agency_id: string } | undefined; return r ? String(r.agency_id) : null; }
+  if (doc.quote_id) { const r = await db.prepare('SELECT agency_id FROM insurance_quotes WHERE id=?').get(String(doc.quote_id)) as { agency_id: string } | undefined; return r ? String(r.agency_id) : null; }
+  if (doc.endorsement_id) { const r = await db.prepare('SELECT p.agency_id AS agency_id FROM insurance_endorsements e JOIN insurance_policies p ON p.id=e.policy_id WHERE e.id=?').get(String(doc.endorsement_id)) as { agency_id: string } | undefined; return r ? String(r.agency_id) : null; }
+  if (doc.claim_id) { const r = await db.prepare('SELECT p.agency_id AS agency_id FROM insurance_claims c JOIN insurance_policies p ON p.id=c.policy_id WHERE c.id=?').get(String(doc.claim_id)) as { agency_id: string } | undefined; return r ? String(r.agency_id) : null; }
+  return null;
 }
 
 /* ── Oturum ──────────────────────────────────────────────────────────────── */
@@ -421,6 +483,7 @@ insuranceRouter.get('/dashboard', requireInternal, async (_req, res) => {
       policiesExpiring: await c("SELECT COUNT(*) c FROM insurance_policies WHERE status IN ('issued','active','endorsed') AND end_date<=? AND end_date>=?", in30, today),
       claimsOpen: await c("SELECT COUNT(*) c FROM insurance_claims WHERE status NOT IN ('closed','paid','rejected')"),
       missingDocs: await c("SELECT COUNT(*) c FROM insurance_documents WHERE status='pending'"),
+      unreadNotifications: await c("SELECT COUNT(*) c FROM insurance_notifications WHERE audience='internal' AND read_at IS NULL"),
     },
     premiumByCurrency: premiumRows.map(r => ({ currency: r.currency, total: dec(Number(r.t)) })),
   });
@@ -572,6 +635,8 @@ insuranceRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
   sets.push('updated_at=?'); params.push(new Date().toISOString(), rfq.id);
   await db.db.prepare(`UPDATE insurance_rfqs SET ${sets.join(',')} WHERE id=?`).run(...params);
   audit('insurance.rfq.updated', { rfqId: rfq.id, rfqNo: rfq.rfq_no, changes: Object.keys(b) }, { actor: s.username });
+  if (b.status !== undefined) await notifyRecipients({ audience: 'agency', rfqId: rfq.id, event: 'rfq_status_changed', entityType: 'rfq', entityId: rfq.id, title: `Talep durumu güncellendi: ${rfq.rfq_no}`, body: `Yeni durum: ${INS_RFQ_STATUS_LABELS[String(b.status)] || String(b.status)}` });
+  else await notifyRecipients({ audience: 'agency', rfqId: rfq.id, event: 'rfq_updated', entityType: 'rfq', entityId: rfq.id, title: `Talep güncellendi: ${rfq.rfq_no}`, body: 'Talebin kritik alanları EXIMERA tarafından güncellendi (master §7.3 revizyon bildirimi).' });
   res.json({ ok: true });
 });
 
@@ -596,6 +661,7 @@ insuranceRouter.post('/rfqs/:id/send', requireInternal, async (req, res) => {
     if (sent) await db.db.prepare("UPDATE insurance_rfqs SET status='sent', updated_at=? WHERE id=? AND status='draft'").run(now, String(rfq.id));
   });
   audit('insurance.rfq.sent', { rfqId: rfq.id, rfqNo: rfq.rfq_no, agencies: sent }, { actor: s.username });
+  if (sent) await notifyRecipients({ audience: 'agency', rfqId: rfq.id, event: 'rfq_sent', entityType: 'rfq', entityId: rfq.id, title: `Yeni sigorta talebi: ${rfq.rfq_no}`, body: rfq.title || 'EXIMERA iç birimi size yeni bir emtia sigorta talebi gönderdi.', dedupe: 'sent' });
   res.json({ ok: true, sent });
 });
 
@@ -658,6 +724,7 @@ insuranceRouter.post('/quotes/:id/select', requireInternal, async (req, res) => 
   });
   const ag = await db.db.prepare('SELECT name FROM insurance_agencies WHERE id=?').get(String(q.agency_id)) as { name: string } | undefined;
   audit('insurance.quote.selected', { quoteId: q.id, quoteNo: q.quote_no, rfqNo: rfq.rfq_no, agencyName: ag?.name, grossPremium: dec(q.gross_premium as number), currency: q.currency, rateSource: q.rate_source }, { agencyId: String(q.agency_id), agencyName: ag?.name || null, actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(q.agency_id), event: 'quote_selected', entityType: 'quote', entityId: String(q.id), title: `Teklifiniz seçildi: ${q.quote_no}`, body: `EXIMERA teklifinizi kabul etti (${rfq.rfq_no}) — poliçe talimatı süreci başlayacak.` });
   res.json({ ok: true });
 });
 
@@ -670,6 +737,7 @@ insuranceRouter.post('/quotes/:id/reject', requireInternal, async (req, res) => 
   await db.db.prepare("UPDATE insurance_quotes SET status='not_selected', updated_at=? WHERE id=?").run(new Date().toISOString(), q.id as string);
   const s = res.locals.insUser as InsSession;
   audit('insurance.quote.rejected', { quoteId: q.id, quoteNo: q.quote_no }, { agencyId: String(q.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(q.agency_id), event: 'quote_rejected', entityType: 'quote', entityId: String(q.id), title: `Teklifiniz değerlendirme dışı kaldı: ${q.quote_no}`, body: 'EXIMERA bu teklifi seçmedi. Kayıt arşivde kalır.' });
   res.json({ ok: true });
 });
 
@@ -689,6 +757,7 @@ insuranceRouter.post('/quotes/:id/revise-request', requireInternal, async (req, 
     .run(randomUUID(), String(q.rfq_id), String(q.agency_id), 'internal', s.username, `[Revizyon talebi — ${q.quote_no}] ${note}`, now);
   await db.db.prepare("UPDATE insurance_rfqs SET status='under_evaluation', updated_at=? WHERE id=? AND status IN ('sent','viewed','in_preparation','quoted')").run(now, String(q.rfq_id));
   audit('insurance.quote.revision_requested', { quoteId: q.id, quoteNo: q.quote_no, note }, { agencyId: String(q.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(q.agency_id), event: 'quote_revision_requested', entityType: 'quote', entityId: String(q.id), title: `Teklifiniz için revizyon istendi: ${q.quote_no}`, body: note.slice(0, 400) });
   res.json({ ok: true });
 });
 
@@ -747,6 +816,7 @@ insuranceRouter.post('/policies', requireInternal, async (req, res) => {
       .run(randomUUID(), id, String(c.name), (c.description as string | null) ?? null, (c.coverage_limit as number) ?? null, (c.deductible as number) ?? null, (c.franchise as number | null) ?? null, (c.sub_limit as number | null) ?? null, (c.clause_ref as string | null) ?? null, (c.special_terms as string | null) ?? null, Number(c.seq) || 0);
   }
   audit('insurance.policy.created', { policyId: id, policyNo, quoteNo: quote.quote_no, startDate: start, endDate: end }, { agencyId: String(quote.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(quote.agency_id), event: 'policy_instruction', entityType: 'policy', entityId: id, title: `Poliçe talimatı: ${policyNo}`, body: `Teklif ${quote.quote_no} seçildi — poliçe bilgilerini ve belgelerini portaldan girin.` });
   res.json({ ok: true, id, policyNo });
 });
 
@@ -850,6 +920,7 @@ insuranceRouter.get('/portal/overview', async (req, res) => {
     policiesExpiring: await c("SELECT COUNT(*) c FROM insurance_policies WHERE agency_id=? AND status IN ('issued','active','endorsed') AND end_date<=? AND end_date>=?", s.agencyId, in30, today),
     upcomingShipments: await c(`SELECT COUNT(*) c FROM insurance_shipments sh JOIN insurance_rfq_agencies ra ON ra.rfq_id=sh.request_id AND ra.agency_id=?
       WHERE sh.shipment_status IN ('planned','loading')`, s.agencyId),
+    unreadNotifications: await c('SELECT COUNT(*) c FROM insurance_notifications WHERE username=? AND read_at IS NULL', s.username),
     claimsOpen: await c(`SELECT COUNT(*) c FROM insurance_claims cl JOIN insurance_policies p ON p.id=cl.policy_id
       WHERE p.agency_id=? AND cl.status NOT IN ('closed','paid','rejected')`, s.agencyId),
   };
@@ -937,6 +1008,8 @@ insuranceRouter.post('/portal/rfqs/:id/accept', async (req, res) => {
   const now = new Date().toISOString();
   await db.db.prepare("UPDATE insurance_rfq_agencies SET status='accepted', responded_at=? WHERE id=?").run(now, String(ra.id));
   audit('insurance.assignment.accepted', { rfqId: ra.rfq_id }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  { const _r = await db.db.prepare('SELECT rfq_no FROM insurance_rfqs WHERE id=?').get(String(ra.rfq_id)) as { rfq_no: string } | undefined;
+    await notifyRecipients({ audience: 'internal', event: 'rfq_accepted', entityType: 'rfq', entityId: String(ra.rfq_id), title: `Talep kabul edildi: ${_r?.rfq_no || ra.rfq_id}`, body: `${s.agencyName || s.username} talebi teklif için kabul etti.` }); }
   res.json({ ok: true });
 });
 
@@ -954,6 +1027,8 @@ insuranceRouter.post('/portal/rfqs/:id/decline', async (req, res) => {
   if (reason) await db.db.prepare('INSERT INTO insurance_rfq_messages(id,rfq_id,agency_id,author_side,author_name,body,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), String(ra.rfq_id), s.agencyId, 'agency', s.agencyName || s.username, `[Teklif verilmedi] ${reason}`, now);
   audit('insurance.assignment.declined', { rfqId: ra.rfq_id, reason: reason || null }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  { const _r = await db.db.prepare('SELECT rfq_no FROM insurance_rfqs WHERE id=?').get(String(ra.rfq_id)) as { rfq_no: string } | undefined;
+    await notifyRecipients({ audience: 'internal', event: 'rfq_declined', entityType: 'rfq', entityId: String(ra.rfq_id), title: `Teklif verilmedi: ${_r?.rfq_no || ra.rfq_id}`, body: `${s.agencyName || s.username}${reason ? ` — ${reason}` : ''}` }); }
   res.json({ ok: true });
 });
 
@@ -973,6 +1048,8 @@ insuranceRouter.post('/portal/rfqs/:id/info-request', async (req, res) => {
     .run(randomUUID(), String(ra.rfq_id), s.agencyId, 'agency', s.agencyName || s.username, body, now);
   await db.db.prepare("UPDATE insurance_rfq_agencies SET status='info_requested', responded_at=? WHERE id=?").run(now, String(ra.id));
   audit('insurance.assignment.info_requested', { rfqId: ra.rfq_id }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  { const _r = await db.db.prepare('SELECT rfq_no FROM insurance_rfqs WHERE id=?').get(String(ra.rfq_id)) as { rfq_no: string } | undefined;
+    await notifyRecipients({ audience: 'internal', event: 'rfq_info_requested', entityType: 'rfq', entityId: String(ra.rfq_id), title: `Ek bilgi istendi: ${_r?.rfq_no || ra.rfq_id}`, body: `${s.agencyName || s.username}: ${body.slice(0, 300)}` }); }
   res.json({ ok: true });
 });
 
@@ -1375,6 +1452,7 @@ insuranceRouter.post('/portal/policies/:id/documents', insDocUploadMw, async (re
   const r = await insStoreDoc(req as InsUploadReq, s.username, { category, requestId: String(pol.rfq_id), policyId: pol.id, side: 'agency', share: 0 });
   if (r.error) { res.status(400).json({ error: r.error }); return; }
   audit('insurance.document.uploaded', { docId: r.id, policyNo: pol.policy_no, category, side: 'agency' }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await notifyRecipients({ audience: 'internal', event: 'policy_document_uploaded', entityType: 'document', entityId: String(r.id), title: `Poliçe belgesi yüklendi: ${pol.policy_no}`, body: `Acente ${s.agencyName || s.username} belge yükledi — onayınızı bekliyor.` });
   res.json({ ok: true, id: r.id });
 });
 
@@ -1433,6 +1511,9 @@ insuranceRouter.patch('/documents/:id', requireInternal, async (req, res) => {
   await db.db.prepare(`UPDATE insurance_documents SET ${sets.join(',')} WHERE id=?`).run(...params);
   const s = res.locals.insUser as InsSession;
   audit('insurance.document.updated', { docId: doc.id, title: doc.title, changes: Object.keys(b) }, { actor: s.username });
+  const _ag = await docAgencyId(doc);
+  if (_ag && String(b.status) === 'approved') await notifyRecipients({ audience: 'agency', agencyId: _ag, event: 'document_approved', entityType: 'document', entityId: String(doc.id), title: `Belgeniz onaylandı: ${doc.title}`, body: 'Yüklediğiniz belge EXIMERA tarafından onaylandı.' });
+  if (_ag && String(b.status) === 'rejected') await notifyRecipients({ audience: 'agency', agencyId: _ag, event: 'document_rejected', entityType: 'document', entityId: String(doc.id), title: `Belgeniz reddedildi: ${doc.title}`, body: typeof b.reviewNote === 'string' && b.reviewNote ? b.reviewNote.slice(0, 300) : 'Belge onaylanmadı — güncel sürümü yükleyin (master §16: eksik belge bildirimi).' });
   res.json({ ok: true });
 });
 
@@ -1577,6 +1658,7 @@ insuranceRouter.post('/portal/quotes/:id/submit', async (req, res) => {
     }
   });
   audit('insurance.quote.submitted', { quoteId: q.id, quoteNo: q.quote_no, rfqId: q.rfq_id, insuredValue: dec(q.insured_value as number), currency: q.currency, premiumRateBp: q.premium_rate_bp, rateSource: q.rate_source, net: dec(net), tax: dec(tax), gross: dec(gross) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await notifyRecipients({ audience: 'internal', event: 'quote_submitted', entityType: 'quote', entityId: String(q.id), title: `Teklif gönderildi: ${q.quote_no}`, body: `Brüt prim ${dec(gross)} ${q.currency} — karşılaştırmaya alındı.` });
   res.json({ ok: true, premium: { net: dec(net), tax: dec(tax), charges: dec(q.charges_amount as number), gross: dec(gross) } });
 });
 
@@ -1605,6 +1687,7 @@ insuranceRouter.post('/quotes/:id/withdraw-decision', requireInternal, async (re
     .run(approve ? 'withdrawn' : 'submitted', new Date().toISOString(), String(q.id));
   const s = res.locals.insUser as InsSession;
   audit('insurance.quote.withdraw_decision', { quoteId: q.id, quoteNo: q.quote_no, approved: approve }, { agencyId: String(q.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(q.agency_id), event: 'quote_withdraw_decision', entityType: 'quote', entityId: String(q.id), title: approve ? `Geri çekme talebiniz ONAYLANDI: ${q.quote_no}` : `Geri çekme talebiniz reddedildi: ${q.quote_no}`, body: approve ? 'Teklif withdrawn olarak kayda geçti — kayıt silinmez.' : 'Teklif submitted durumunda geçerliliğini korur.' });
   res.json({ ok: true, status: approve ? 'withdrawn' : 'submitted' });
 });
 
@@ -1689,6 +1772,7 @@ insuranceRouter.patch('/policies/:id/status', requireInternal, async (req, res) 
   if (to === 'issued') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='policy_issued', updated_at=? WHERE request_id=? AND insurance_status IN ('requested','quotation_pending','quotation_received','quotation_approved','policy_preparation')").run(now, String(p.rfq_id));
   if (to === 'active') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='insurance_active', updated_at=? WHERE request_id=? AND insurance_status IN ('policy_issued','policy_preparation','requested')").run(now, String(p.rfq_id));
   audit('insurance.policy.status_changed', { policyId: p.id, policyNo: p.policy_no, from, to }, { agencyId: String(p.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'policy_status_changed', entityType: 'policy', entityId: String(p.id), title: `Poliçe durumu güncellendi: ${p.policy_no}`, body: `${INS_POLICY_STATUS_LABELS[from] || from} → ${INS_POLICY_STATUS_LABELS[to] || to}` });
   res.json({ ok: true, status: to });
 });
 
@@ -1766,6 +1850,7 @@ insuranceRouter.patch('/shipments/:id', async (req, res) => {
   await db.db.prepare('INSERT INTO insurance_shipment_events(id,shipment_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), String(sh.id), s.internal ? 'internal_update' : 'update', `Değişen alanlar: ${changed.join(', ')}`, s.username, s.internal ? 'internal' : 'agency', now);
   audit('insurance.shipment.updated', { shipmentId: sh.id, shipmentRef: sh.shipment_ref, changed, bySide: s.internal ? 'internal' : 'agency' }, { agencyId: s.internal ? null : s.agencyId, actor: s.username });
+  if (!s.internal) await notifyRecipients({ audience: 'internal', event: 'shipment_updated', entityType: 'shipment', entityId: String(sh.id), title: `Sevkiyat güncellendi: ${sh.shipment_ref}`, body: `Değişen alanlar: ${changed.join(', ')}` });
   res.json({ ok: true });
 });
 
@@ -1957,6 +2042,7 @@ insuranceRouter.post('/policies/:id/endorsements', requireInternal, async (req, 
     VALUES(?,?,?,?,?,?,?,?,?,?,'requested',?,?)`)
     .run(id, endorsementNo, String(p.id), type, reason, str(req.body?.oldValue, 500), str(req.body?.newValue, 500), extraPremium, refundAmount, String(p.currency), s.username, new Date().toISOString());
   audit('insurance.endorsement.requested', { endorsementId: id, endorsementNo, policyNo: p.policy_no, type, reason }, { agencyId: String(p.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'endorsement_requested', entityType: 'endorsement', entityId: id, title: `Zeyilname talebi: ${endorsementNo}`, body: `${p.policy_no} — ${reason.slice(0, 200)}` });
   res.json({ ok: true, id, endorsementNo });
 });
 
@@ -1980,6 +2066,7 @@ insuranceRouter.patch('/portal/endorsements/:id', async (req, res) => {
   params.push(e.id);
   await db.db.prepare(`UPDATE insurance_endorsements SET ${sets.join(',')} WHERE id=?`).run(...params);
   audit('insurance.endorsement.agency_updated', { endorsementId: e.id, endorsementNo: e.endorsement_no, from, to, extraPremium: dec(extraPremium), refundAmount: dec(refundAmount) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await notifyRecipients({ audience: 'internal', event: 'endorsement_updated', entityType: 'endorsement', entityId: String(e.id), title: `Zeyilname güncellendi: ${e.endorsement_no}`, body: `${from} → ${to}` });
   res.json({ ok: true });
 });
 
@@ -2000,6 +2087,7 @@ insuranceRouter.patch('/endorsements/:id/decide', requireInternal, async (req, r
     await db.db.prepare("UPDATE insurance_policies SET status='endorsed', updated_at=? WHERE id=?").run(now, String(e.policy_id));
   }
   audit('insurance.endorsement.decided', { endorsementId: e.id, endorsementNo: e.endorsement_no, decision, policyNo: e.policy_no }, { agencyId: String(e.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(e.agency_id), event: 'endorsement_decided', entityType: 'endorsement', entityId: String(e.id), title: decision === 'approved' ? `Zeyilnameniz onaylandı: ${e.endorsement_no}` : `Zeyilname kararı: ${e.endorsement_no}`, body: `EXIMERA kararı: ${decision}` });
   res.json({ ok: true, decision });
 });
 
@@ -2027,6 +2115,7 @@ insuranceRouter.post('/policies/:id/claims', requireInternal, async (req, res) =
   await db.db.prepare('INSERT INTO insurance_claim_events(id,claim_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), id, 'reported', `Hasar bildirimi oluşturuldu (${claimNo})`, s.username, 'internal', now);
   audit('insurance.claim.reported', { claimId: id, claimNo, policyNo: p.policy_no, claimDate, estimatedAmount: dec(estimatedAmount) }, { agencyId: String(p.agency_id), actor: s.username });
+  await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'claim_reported', entityType: 'claim', entityId: id, title: `Hasar bildirimi: ${claimNo}`, body: description.slice(0, 300) });
   res.json({ ok: true, id, claimNo });
 });
 
@@ -2095,6 +2184,7 @@ insuranceRouter.patch('/portal/claims/:id', async (req, res) => {
   sets.push('updated_at=?'); params.push(now, cl.id);
   await db.db.prepare(`UPDATE insurance_claims SET ${sets.join(',')} WHERE id=?`).run(...params);
   audit('insurance.claim.agency_updated', { claimId: cl.id, claimNo: cl.claim_no, changes: Object.keys(b) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await notifyRecipients({ audience: 'internal', event: 'claim_status_changed', entityType: 'claim', entityId: String(cl.id), title: `Hasar dosyası güncellendi (acente): ${cl.claim_no}`, body: `Değişen alanlar: ${Object.keys(b).join(', ')}` });
   res.json({ ok: true });
 });
 
@@ -2113,6 +2203,8 @@ insuranceRouter.patch('/claims/:id/status', requireInternal, async (req, res) =>
     .run(randomUUID(), String(cl.id), 'status_changed', `Durum: ${INS_CLAIM_STATUS_LABELS[from] || from} → ${INS_CLAIM_STATUS_LABELS[to] || to}${req.body?.note ? ` — ${str(req.body.note, 500)}` : ''}`, s.username, 'internal', now);
   if (to === 'closed' && cl.request_id) await db.db.prepare("UPDATE insurance_shipments SET insurance_status='closed', updated_at=? WHERE request_id=? AND insurance_status='claim_reported'").run(now, String(cl.request_id));
   audit('insurance.claim.status_changed', { claimId: cl.id, claimNo: cl.claim_no, from, to }, { actor: s.username });
+  { const _p = await db.db.prepare('SELECT agency_id FROM insurance_policies WHERE id=?').get(String(cl.policy_id)) as { agency_id: string } | undefined;
+    if (_p) await notifyRecipients({ audience: 'agency', agencyId: String(_p.agency_id), event: 'claim_status_changed', entityType: 'claim', entityId: String(cl.id), title: `Hasar durumu güncellendi: ${cl.claim_no}`, body: `${INS_CLAIM_STATUS_LABELS[from] || from} → ${INS_CLAIM_STATUS_LABELS[to] || to}` }); }
   res.json({ ok: true });
 });
 
@@ -2281,6 +2373,117 @@ insuranceRouter.get('/portal/documents', async (req, res) => {
       id: d.id, category: d.category, title: d.title, docType: d.doc_type, fileName: d.file_name, mimeType: d.mime_type,
       fileSize: d.file_size, versionNo: d.version_no, docDate: d.doc_date, status: d.status, uploadedSide: d.uploaded_side, createdAt: d.created_at,
     })),
+  });
+});
+
+/* ══ v51 FAZ A — Bildirim merkezi + görevler + takip asistanı (master §16/§19.4/§22.1) ══ */
+insuranceRouter.get('/notifications', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const { page, pageSize, offset } = pageParams(req);
+  const unreadOnly = req.query.unread === '1';
+  const where = `FROM insurance_notifications WHERE username=?${unreadOnly ? ' AND read_at IS NULL' : ''}`;
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c ${where}`).get(s.username) as { c: number }).c) || 0;
+  const unread = Number((await db.db.prepare('SELECT COUNT(*) c FROM insurance_notifications WHERE username=? AND read_at IS NULL').get(s.username) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT * ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`).all(s.username, pageSize, offset) as RfqRec[];
+  res.json({ total, unread, page, pageSize, notifications: rows.map(r => ({ id: r.id, event: r.event_type, entityType: r.entity_type, entityId: r.entity_id, title: r.title, body: r.body, emailStatus: r.email_status, readAt: r.read_at, createdAt: r.created_at })) });
+});
+
+insuranceRouter.post('/notifications/:id/read', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const r = await db.db.prepare('SELECT id FROM insurance_notifications WHERE id=? AND username=?').get(String(req.params.id), s.username) as { id: string } | undefined;
+  if (!r) { res.status(404).json({ error: 'Bildirim bulunamadı.' }); return; }
+  await db.db.prepare("UPDATE insurance_notifications SET read_at=? WHERE id=? AND read_at IS NULL").run(new Date().toISOString(), String(r.id));
+  res.json({ ok: true });
+});
+
+insuranceRouter.post('/notifications/read-all', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const r = await db.db.prepare('UPDATE insurance_notifications SET read_at=? WHERE username=? AND read_at IS NULL').run(new Date().toISOString(), s.username);
+  res.json({ ok: true, updated: r.changes || 0 });
+});
+
+/* Görevler (master §16 — insan görev takibi; AI görev açamaz) */
+insuranceRouter.get('/tasks', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const status = str(req.query.status, 20);
+  const rows = (s.internal
+    ? (status ? await db.db.prepare('SELECT * FROM insurance_tasks WHERE status=? ORDER BY created_at DESC LIMIT 200').all(status) : await db.db.prepare('SELECT * FROM insurance_tasks ORDER BY created_at DESC LIMIT 200').all())
+    : (status ? await db.db.prepare('SELECT * FROM insurance_tasks WHERE assigned_to=? AND status=? ORDER BY created_at DESC LIMIT 200').all(s.username, status) : await db.db.prepare('SELECT * FROM insurance_tasks WHERE assigned_to=? ORDER BY created_at DESC LIMIT 200').all(s.username))) as RfqRec[];
+  res.json({ total: rows.length, tasks: rows.map(r => ({ id: r.id, assignedTo: r.assigned_to, entityType: r.entity_type, entityId: r.entity_id, title: r.title, dueAt: r.due_at, status: r.status, createdBy: r.created_by, createdAt: r.created_at })) });
+});
+
+insuranceRouter.post('/tasks', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const title = str(req.body?.title, 300);
+  const assignedTo = str(req.body?.assignedTo, 100);
+  if (!title) { res.status(400).json({ error: 'Görev başlığı zorunludur.' }); return; }
+  if (!assignedTo) { res.status(400).json({ error: 'Sorumlu kullanıcı zorunludur.' }); return; }
+  const u = await getMainStore().db.prepare('SELECT username FROM users WHERE username=? AND active=1').get(assignedTo) as { username: string } | undefined;
+  if (!u) { res.status(400).json({ error: 'Sorumlu kullanıcı bulunamadı.' }); return; }
+  const id = randomUUID();
+  await db.db.prepare('INSERT INTO insurance_tasks(id,assigned_to,entity_type,entity_id,title,due_at,status,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(id, assignedTo, str(req.body?.entityType, 40) || null, str(req.body?.entityId, 64) || null, title, dateOnly(req.body?.dueAt), 'open', s.username, new Date().toISOString(), null);
+  audit('insurance.task.created', { taskId: id, assignedTo, title }, { actor: s.username });
+  res.json({ ok: true, id });
+});
+
+insuranceRouter.patch('/tasks/:id', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const t = await db.db.prepare('SELECT * FROM insurance_tasks WHERE id=?').get(String(req.params.id)) as RfqRec | undefined;
+  if (!t) { res.status(404).json({ error: 'Görev bulunamadı.' }); return; }
+  if (!s.internal && String(t.assigned_to) !== s.username) { res.status(404).json({ error: 'Görev bulunamadı.' }); return; }
+  const to = String(req.body?.status || '');
+  if (!['open', 'done', 'cancelled'].includes(to)) { res.status(400).json({ error: 'Geçersiz görev durumu.' }); return; }
+  await db.db.prepare('UPDATE insurance_tasks SET status=?, updated_at=? WHERE id=?').run(to, new Date().toISOString(), String(t.id));
+  audit('insurance.task.status_changed', { taskId: t.id, to }, { actor: s.username });
+  res.json({ ok: true, status: to });
+});
+
+/* Acente → iç birim mesajı (master §15 — talep üzerinden iletişim) */
+insuranceRouter.post('/portal/rfqs/:id/messages', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const db = getInsuranceStore();
+  const ra = await db.db.prepare('SELECT id, rfq_id FROM insurance_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(String(req.params.id), s.agencyId) as RfqRec | undefined;
+  if (!ra) { res.status(404).json({ error: 'Talep bulunamadı (size atanmamış olabilir).' }); return; }
+  const body = str(req.body?.body, 4000);
+  if (!body) { res.status(400).json({ error: 'Mesaj metni zorunludur.' }); return; }
+  const _r = await db.db.prepare('SELECT rfq_no FROM insurance_rfqs WHERE id=?').get(String(ra.rfq_id)) as { rfq_no: string } | undefined;
+  await db.db.prepare('INSERT INTO insurance_rfq_messages(id,rfq_id,agency_id,author_side,author_name,body,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(randomUUID(), String(ra.rfq_id), s.agencyId, 'agency', s.agencyName || s.username, body, new Date().toISOString());
+  await notifyRecipients({ audience: 'internal', event: 'rfq_message', entityType: 'rfq', entityId: String(ra.rfq_id), title: `Yeni mesaj: ${_r?.rfq_no || ra.rfq_id}`, body: `${s.agencyName || s.username}: ${body.slice(0, 200)}` });
+  audit('insurance.rfq.message', { rfqId: ra.rfq_id, side: 'agency' }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  res.json({ ok: true });
+});
+
+/* Sigorta Takip Asistanı (master §19.4 — kural tabanlı, LLM yok, uydurma yok) */
+insuranceRouter.get('/assist/tracking', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const today = new Date().toISOString().slice(0, 10);
+  const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const expiring = await db.db.prepare(`SELECT p.id, p.policy_no, p.end_date, p.status, a.name AS agency_name FROM insurance_policies p JOIN insurance_agencies a ON a.id=p.agency_id
+    WHERE p.status IN ('issued','active','endorsed') AND p.end_date>=? AND p.end_date<=? ORDER BY p.end_date`).all(today, in30) as RfqRec[];
+  const noPolicyShipments = await db.db.prepare(`SELECT s.id, s.shipment_ref, s.commodity, s.insurance_status, s.est_load_date FROM insurance_shipments s
+    WHERE s.policy_id IS NULL OR NOT EXISTS (SELECT 1 FROM insurance_policies p WHERE p.id=s.policy_id) ORDER BY s.created_at DESC LIMIT 50`).all() as RfqRec[];
+  const missingCertificates = await db.db.prepare(`SELECT p.id, p.policy_no, p.status, a.name AS agency_name FROM insurance_policies p JOIN insurance_agencies a ON a.id=p.agency_id
+    WHERE p.status IN ('issued','active','endorsed') AND NOT EXISTS (SELECT 1 FROM insurance_documents d WHERE d.policy_id=p.id AND d.category='certificate') ORDER BY p.created_at DESC LIMIT 50`).all() as RfqRec[];
+  const pendingEndorsements = await db.db.prepare(`SELECT e.id, e.endorsement_no, e.status, p.policy_no FROM insurance_endorsements e JOIN insurance_policies p ON p.id=e.policy_id
+    WHERE e.status IN ('requested','insurer_approval','document_uploaded') ORDER BY e.requested_at DESC LIMIT 50`).all() as RfqRec[];
+  const claimWaiting = await db.db.prepare(`SELECT c.id, c.claim_no, c.status, c.created_at, CAST(julianday('now') - julianday(substr(c.created_at,1,10)) AS INTEGER) AS days_open FROM insurance_claims c
+    WHERE c.status NOT IN ('closed','paid','rejected') ORDER BY c.created_at LIMIT 50`).all() as RfqRec[];
+  res.json({
+    expiringPolicies: expiring.map(r => ({ policyId: r.id, policyNo: r.policy_no, endDate: r.end_date, status: r.status, agencyName: r.agency_name })),
+    shipmentsWithoutPolicy: noPolicyShipments.map(r => ({ shipmentId: r.id, shipmentRef: r.shipment_ref, commodity: r.commodity, insuranceStatus: r.insurance_status, estLoadDate: r.est_load_date })),
+    missingCertificates: missingCertificates.map(r => ({ policyId: r.id, policyNo: r.policy_no, status: r.status, agencyName: r.agency_name })),
+    pendingEndorsements: pendingEndorsements.map(r => ({ endorsementId: r.id, endorsementNo: r.endorsement_no, status: r.status, policyNo: r.policy_no })),
+    claimWaiting: claimWaiting.map(r => ({ claimId: r.id, claimNo: r.claim_no, status: r.status, daysOpen: r.days_open })),
+    note: 'Kural tabanlı kontrol — kesin karar yetkili kullanıcıdadır (master §19.5).',
   });
 });
 

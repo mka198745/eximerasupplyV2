@@ -149,3 +149,70 @@ ek prim; vergi 975; masraf 5000).
 - KYB/acente onboarding akışı, şirket/ürün şablon kütüphanesi detayları → sonraki turlar.
 - Finans/komisyon (S7 raporlar), scorecard, yenileme uyarıları → planlı.
 - Asistan sayısı 4 hedefinin 4.'sü (poliçe/teklif/talep dışı) → planlı.
+
+---
+
+# v51 DENETİM — FAZ A: Bildirim + Görev + Takip Asistanı (master §6.3/§7.3/§15/§16/§19.4/§22.1)
+
+> Denetim tarihi: 2026-12-19 · Şema v3 (19 sigorta tablosu: +insurance_notifications, +insurance_tasks)
+> Smoke: `python3 scripts/v50_ins_smoke.py` → **94 check başarılı, 0 başarısız** (idempotent — iki koşum 94/94)
+
+## 1) Bildirim altyapısı
+
+- `insurance_notifications`: username/agency_id/audience(event kaynağı)/event_type/entity/dedupe/
+  title/body/email_status(email_error)/read_at. `insurance_tasks`: assigned_to/entity/title/due_at/status.
+- **Kanal:** portal içi ✓ + e-posta: global SMTP config kullanılır; yapılandırma yoksa
+  `email_status='disabled'` kayıt (uydurma gönderim yok — §6.3 ilkesi); yapılandırma varsa
+  `pending` → fire-and-forget → `sent`/`failed(error)`.
+- **Fan-out:** acente olayları → acentenin TÜM aktif kullanıcıları (users.company_id);
+  iç olaylar → role='admin' aktif kullanıcılar. dedupe anahtarı: (username, event, entity_id, dedupe).
+
+## 2) Olay → bildirim eşlemesi (§16'nın 17 olayı)
+
+| Olay | Kaynak uç | Hedef |
+|---|---|---|
+| Yeni sigorta talebi | POST /rfqs/:id/send | acente(user) — dedupe 'sent' |
+| Talep görüntülendi | portal detay (assigned→viewed) | (kayıt audit; bildirim üretmez — gürültü engeli) |
+| Talep kabul edildi | portal accept | iç |
+| Teklif verilmedi | portal decline | iç (gerekçe ile) |
+| Ek bilgi istendi | portal info-request | iç |
+| Teklif gönderildi | portal quotes submit + legacy /portal/rfqs/:id/quote | iç |
+| Revizyon istendi | /quotes/:id/revise-request | acente |
+| Teklif kabul (seçim) | /quotes/:id/select | acente |
+| Teklif reddi | /quotes/:id/reject | acente |
+| Geri çekme kararı | /quotes/:id/withdraw-decision | acente (onay/reddet) |
+| Poliçe hazırlığı | POST /policies | acente (talimat) |
+| Poliçe belgesi yüklendi | portal policies documents | iç |
+| Belge onaylandı/REDDEDİLDİ | PATCH /documents/:id | acente (varlık-bazlı sahiplik; red notu ile — §16 eksik belge) |
+| Poliçe durumu | PATCH /policies/:id/status | acente (eski→yeni etiket) |
+| Zeyilname talebi | POST /policies/:id/endorsements | acente |
+| Zeyilname güncellendi | portal endorsements PATCH | iç |
+| Zeyilname kararı | /endorsements/:id/decide | acente |
+| Hasar bildirimi | POST /policies/:id/claims | acente |
+| Hasar durumu (iç) | /claims/:id/status | acente |
+| Hasar güncelleme (acente) | portal claims PATCH | iç |
+| Sevkiyat değişikliği (acente) | PATCH /shipments/:id | iç |
+| **RFQ kritik alan revizyonu (§7.3)** | PATCH /rfqs/:id | atanan acenteler (status PATCH ise rfq_status_changed) |
+| Acente mesajı (§15 yeni uç) | POST /portal/rfqs/:id/messages | iç |
+
+## 3) Takip Asistanı (§19.4 — 4. asistan)
+
+`GET /api/insurance/assist/tracking` (yalnız iç birim): expiringPolicies (bitiş ≤30 gün),
+shipmentsWithoutPolicy, missingCertificates (düzenlenmiş poliçede kategori='certificate'
+belgesi yok), pendingEndorsements (3 açık durum), claimWaiting (açık dosya + gün sayısı).
+Yalnız gerçek SQL kayıttan türetir; note: "kesin karar yetkili kullanıcıdadır".
+
+## 4) UI
+
+- Portal: **Bildirimler** sekmesi (9. sekme) — okunmadı vurgusu, tek-tek/tümü okundu,
+  e-posta kanal durumu kolonu.
+- Admin: **Bildirimler** sekmesi — bildirim akışı + **Görevler** kartı (aç/tamamla/iptal,
+  sorumlu kullanıcı + termin) + **Takip Asistanı** kartı (5 liste).
+
+## 5) Smoke kanıtı (FAZ K — 18 yeni check)
+
+acente akışı (rfq_sent/quote_selected/policy_instruction/claim_reported) · email disabled ·
+iç akışı (quote_submitted/rfq_accepted/endorsement_updated/policy_document_uploaded/
+shipment_updated) · izolasyon 404 · okundu azalma · read-all → 0 · §7.3 rfq_updated ·
+§15 rfq_message · görev open→done · asistan: sertifika eksik BULUR (pid), 2027-01-31 bitiş
+≤30 gün DEĞİL (uydurma yok), bekleyen zeyilname/hasar 0 · dashboard/portal okunmadı sayaçları.

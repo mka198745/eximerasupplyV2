@@ -307,6 +307,58 @@ for need in ('insurance.quote.submitted', 'insurance.policy.status_changed', 'in
 ov2 = api('GET', '/api/insurance/portal/overview', headers=H1).json()
 chk(ov2.get('stats', {}).get('claimsOpen') == 0 and ov2['stats']['policiesActive'] >= 1, 'acente özet sayaçları (kapalı hasar 0, aktif poliçe ≥1)', json.dumps(ov2.get('stats')))
 
+s('FAZ K — Bildirim + görev + takip asistanı (v51 FAZ A: master §6.3/§16/§19.4)')
+# acente1 bildirimleri: rfq_sent + quote_selected + policy_instruction + ... beklentisi
+n1 = api('GET', '/api/insurance/notifications?pageSize=100', headers=H1).json()
+ev1 = [n['event'] for n in n1['notifications']]
+chk(n1['unread'] >= 5 and 'rfq_sent' in ev1 and 'quote_selected' in ev1 and 'policy_instruction' in ev1 and 'claim_reported' in ev1, 'acente bildirim akışı (rfq_sent/quote_selected/policy_instruction/claim_reported)', json.dumps({'unread': n1['unread'], 'events': sorted(set(ev1))[:12]}))
+chk(all(n['emailStatus'] == 'disabled' for n in n1['notifications']), 'e-posta kanalı: SMTP yapılandırmasız → disabled (varsayım yok)', json.dumps(sorted({n['emailStatus'] for n in n1['notifications']})))
+# iç bildirimler: quote_submitted + endorsement_requested + shipment_updated + rfq_accepted + message
+nA = api('GET', '/api/insurance/notifications?pageSize=100', headers=A).json()
+evA = [n['event'] for n in nA['notifications']]
+chk(nA['unread'] >= 5 and 'quote_submitted' in evA and 'rfq_accepted' in evA and 'endorsement_updated' in evA and 'policy_document_uploaded' in evA and 'shipment_updated' in evA, 'iç bildirim akışı (quote_submitted/rfq_accepted/endorsement_updated/policy_document_uploaded/shipment_updated)', json.dumps({'unread': nA['unread'], 'events': sorted(set(evA))[:12]}))
+# izolasyon: acente2, acente1'in bildirimini okuyamaz
+nid1 = next(n['id'] for n in n1['notifications'] if not n['readAt'])
+iso = api('POST', f'/api/insurance/notifications/{nid1}/read', expect=None, json_body=1, data='{}', headers=H2)
+chk(iso.status_code == 404, 'bildirim izolasyonu: başka acente okuyamaz (404)', str(iso.status_code))
+# okundu işaretleme: sayı azalır
+b0 = n1['unread']
+api('POST', f'/api/insurance/notifications/{nid1}/read', json_body=1, data='{}', headers=H1)
+n1b = api('GET', '/api/insurance/notifications?pageSize=100', headers=H1).json()
+chk(n1b['unread'] == b0 - 1, 'okundu işaretleme: okunmadı sayısı azalır', f'{b0} → {n1b["unread"]}')
+api('POST', '/api/insurance/notifications/read-all', json_body=1, data='{}', headers=H1)
+n1c = api('GET', '/api/insurance/notifications?unread=1', headers=H1).json()
+chk(n1c['unread'] == 0, 'read-all: acente okunmadı 0', str(n1c['unread']))
+# §7.3 RFQ revizyon bildirimi: yeni RFQ + dağıtım + PATCH → acente rfq_updated
+rfq3 = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({'title': 'Mısır bulk test', 'commodity': 'Mısır', 'transportMode': 'sea', 'incoterms': 'FOB', 'cargoValue': 90000, 'currency': 'USD', 'coverageRequested': 'ICC (C)'}), headers=A).json()
+api('POST', f'/api/insurance/rfqs/{rfq3["id"]}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=A)
+api('PATCH', f'/api/insurance/rfqs/{rfq3["id"]}', json_body=1, data=json.dumps({'specialNotes': 'Yükleme penceresi değişti'}), headers=A)
+n1d = api('GET', '/api/insurance/notifications?unread=1', headers=H1).json()
+chk('rfq_updated' in [n['event'] for n in n1d['notifications']], 'RFQ kritik alan revizyonu → acente bildirimi (§7.3)', json.dumps([n['event'] for n in n1d['notifications']]))
+# §15 acente mesajı → iç bildirim
+api('POST', f'/api/insurance/portal/rfqs/{rid}/messages', json_body=1, data=json.dumps({'body': 'Navlun belgesi yarın eklenecek.'}), headers=H1)
+nAb = api('GET', '/api/insurance/notifications?unread=1', headers=A).json()
+chk('rfq_message' in [n['event'] for n in nAb['notifications']], 'acente mesajı → iç bildirim (§15)', json.dumps([n['event'] for n in nAb['notifications']][:8]))
+# görev akışı: iç birim açar, sorumlu tamamlar
+tk = api('POST', '/api/insurance/tasks', json_body=1, data=json.dumps({'title': 'Sertifika defteri kontrolü', 'assignedTo': 'ins_v50a', 'dueAt': '2027-01-15'}), headers=A).json()
+chk(bool(tk.get('id')), 'görev açıldı (iç birim)', str(tk))
+tkList = api('GET', '/api/insurance/tasks', headers=H1).json()
+chk(any(x['id'] == tk['id'] and x['status'] == 'open' for x in tkList['tasks']), 'sorumlu görevi görür (open)', str(len(tkList['tasks'])))
+api('PATCH', f'/api/insurance/tasks/{tk["id"]}', json_body=1, data=json.dumps({'status': 'done'}), headers=H1)
+tkList2 = api('GET', '/api/insurance/tasks', headers=A).json()
+chk(any(x['id'] == tk['id'] and x['status'] == 'done' for x in tkList2['tasks']), 'görev tamamlandı (done)', str(tkList2['total']))
+# takip asistanı (§19.4): gerçek kayıttan türetme + uydurma yok
+atr = api('GET', '/api/insurance/assist/tracking', headers=A).json()
+chk(any(x['policyId'] == pid for x in atr['missingCertificates']), 'asistan: sertifikası eksik poliçeyi BULUR (gerçek kayıt)', json.dumps([x['policyNo'] for x in atr['missingCertificates']][:5]))
+chk(not any(x['policyId'] == pid for x in atr['expiringPolicies']), 'asistan: 2027-01-31 bitiş 30 gün içinde DEĞİL (uydurma yok)', json.dumps([x['policyNo'] for x in atr['expiringPolicies']][:5]))
+chk(len(atr['pendingEndorsements']) == 0 and len(atr['claimWaiting']) == 0, 'asistan: bekleyen zeyilname/açık hasar yok (kapandı)', json.dumps({'pe': len(atr['pendingEndorsements']), 'cw': len(atr['claimWaiting'])}))
+chk('note' in atr and 'yetkili kullanıcı' in atr['note'], 'asistan notu: karar yetkili kullanıcıda (§19.5)', str(atr.get('note')))
+# dashboard + portal özet: okunmadı sayaçları
+dash2 = api('GET', '/api/insurance/dashboard', headers=A).json()
+chk(dash2['stats'].get('unreadNotifications', 0) >= 1, 'dashboard: iç okunmadı bildirim sayacı', str(dash2['stats'].get('unreadNotifications')))
+ov3 = api('GET', '/api/insurance/portal/overview', headers=H1).json()
+chk(ov3['stats'].get('unreadNotifications', -1) == 2, 'portal özet: acente okunmadı = FAZ K yeni olayları (rfq3 sent + rfq_updated)', str(ov3['stats'].get('unreadNotifications')))
+
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')
 for f in FAIL: print('  FAIL:', f)

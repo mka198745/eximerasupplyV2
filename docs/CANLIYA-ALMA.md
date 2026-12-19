@@ -506,3 +506,16 @@ python3 scripts/v50_ins_smoke.py
 | 10MB üstü dosya reddi | Tasarım gereği — belge kasası limiti (mime+magic whitelist) |
 | Sayaçlar 0 | Portal kullanıcısı hangi acenteye bağlıysa o acentenin verisi; iç birim dashboard'u tümünü görür |
 | Migration v2 çalışmadı | Log: `logs/eximera.log` göç satırları; schema_migrations'da 2 yoksa restart |
+
+---
+
+# v51 güncellemesi — FAZ A (Bildirim + Görev + Takip Asistanı)
+
+- Ek env değişkeni YOK. Şema v3 boot'ta otomatik (schema_migrations'da **3** satırı OLMALI;
+  19 `insurance_*` tablosu).
+- **E-posta bildirimleri:** global SMTP yapılandırması kullanılır. SMTP kapalıysa bildirimler
+  portal içi çalışır, e-posta alanı `disabled` kaydeder; SMTP açıldığında yeni bildirimler
+  otomatik mail gider (eski kayıtlar yeniden gönderilmez).
+- Doğrulama: admin Sigorta Acentesi → **Bildirimler** sekmesi (görevler + takip asistanı);
+  portal kullanıcısı → **Bildirimler** sekmesi.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **94/94** (idempotent).

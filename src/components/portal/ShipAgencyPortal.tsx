@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Gauge, FileText, ReceiptText, Ship as ShipIcon, Building2, LogOut, Menu, X,
-  ChevronRight, Plus, Check, RefreshCw, Send,
+  ChevronRight, Plus, Check, RefreshCw, Send, FileStack, Download, Paperclip,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -27,19 +27,43 @@ interface RfqDetail {
   services: { serviceKey: string; description: string | null; quantity: number | null; unit: string | null; required: boolean }[];
   attachmentsNote: string | null; createdAt: string;
   myQuote?: QuoteRow | null;
+  documents?: DocRow[];
 }
 interface QuoteRow { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
 interface QuoteItem { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }
+interface DocRow { id: string; docNo: string; category: string; categoryLabel: string; title: string; scope: string; versionNo: number; fileName: string | null; mimeType: string | null; fileSize: number | null; sha256: string | null; status: string; ownerSide: string; validUntil: string | null; description: string | null; uploadedBy: string | null; createdAt: string; reviewNote?: string | null; reviewedBy?: string | null }
+async function uploadShipDoc(url: string, fields: Record<string, string>, file: File) {
+  const fd = new FormData();
+  Object.entries(fields).forEach(([k, v]) => fd.set(k, v));
+  fd.set('file', file);
+  const res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1' }, body: fd });
+  const body = await res.json().catch(() => ({} as Record<string, string>));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body as Record<string, string>;
+}
+const fmtSize = (n: number | null | undefined) => !n ? '—' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 interface OpRow { id: string; opNo: string; status: string; opType: string | null; direction: string | null; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; eta: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; awardedTotal: number | null; awardedCurrency: string | null; responsibleOfficer: string | null; agencyNotes: string | null; createdAt: string; updatedAt?: string; agencyName?: string }
 interface PcEvent { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: PcEvent[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
-interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[] }
+interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[]; documents?: DocRow[]; docRequirements?: { category: string; categoryLabel: string; missing: boolean }[] }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
 const QUOTE_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Gönderildi', under_evaluation: 'Değerlendiriliyor', awarded: 'Kazandı', rejected: 'Kazanamadı', expired: 'Süresi Doldu' };
 const OP_STATUS_LABELS: Record<string, string> = { created: 'Operasyon Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival Planlama', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamamlandı', arrival: 'Gemi Varışı', pilot_boarding: 'Rıhtım/Kılavuz', berthing: 'Yanaşma', cargo_started: 'Yük Operasyonu Başladı', cargo_completed: 'Yük Operasyonu Bitti', documentation_completed: 'Dokümantasyon Tamamlandı', unberthing: 'Sözme', departure: 'Gemi Ayrılışı', final_accounts: 'Final Hesaplar Bekleniyor', settlement: 'Finansal Mutabakat', closed: 'Operasyon Kapandı', cancelled: 'İptal Edildi' };
 const AGENCY_OP_STATUSES = Object.keys(OP_STATUS_LABELS).filter(s => s !== 'closed' && s !== 'cancelled');
+const CAN_DOCS = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_docs']);
+const SHIP_DOC_CATEGORIES: [string, string][] = [
+  ['rfq_documents', 'RFQ Belgeleri'], ['vessel_documents', 'Gemi Belgeleri'],
+  ['port_documents', 'Liman Belgeleri'], ['cargo_documents', 'Yük Belgeleri'],
+  ['shipping_documents', 'Sevkiyat Belgeleri'], ['customs_documents', 'Gümrük Belgeleri'],
+  ['agency_documents', 'Acente Belgeleri'], ['insurance_documents', 'Sigorta Belgeleri'],
+  ['financial_documents', 'Finansal Belgeler'], ['pda', 'PDA'],
+  ['fda', 'FDA'], ['invoices', 'Faturalar'],
+  ['payment_receipts', 'Ödeme Makbuzları'], ['inspection_reports', 'Denetim Raporları'],
+  ['damage_reports', 'Hasar Raporları'],
+];
+const DOC_STATUS_LABELS: Record<string, string> = { uploaded: 'Onay Bekliyor', approved: 'Onaylı', rejected: 'Reddedildi' };
 const PORT_CALL_EVENTS: [string, string][] = [
   ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
   ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
@@ -147,11 +171,13 @@ export function ShipAgencyPortal() {
 
   const canQuote = CAN_QUOTE.has(me.user.role);
   const canOps = CAN_OPS.has(me.user.role);
+  const canDocs = CAN_DOCS.has(me.user.role);
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Gauge },
     { id: 'rfqs', label: 'RFQ Talepleri', icon: FileText },
     { id: 'quotes', label: 'Tekliflerim', icon: ReceiptText },
     { id: 'operations', label: 'Operasyonlarım', icon: ShipIcon },
+    { id: 'documents', label: 'Belgelerim', icon: FileStack },
     { id: 'profile', label: 'Şirket Profili', icon: Building2 },
   ];
 
@@ -206,7 +232,8 @@ export function ShipAgencyPortal() {
           {activeNav === 'dashboard' && <AgencyDashboard canQuote={canQuote} onGo={setActiveNav} />}
           {activeNav === 'rfqs' && <MyRfqs canQuote={canQuote} flash={flash} onChanged={() => {}} />}
           {activeNav === 'quotes' && <MyQuotes flash={flash} />}
-          {activeNav === 'operations' && <MyOperations canOps={canOps} flash={flash} />}
+          {activeNav === 'operations' && <MyOperations canOps={canOps} canDocs={canDocs} flash={flash} />}
+          {activeNav === 'documents' && <MyDocuments canDocs={canDocs} flash={flash} />}
           {activeNav === 'profile' && <ProfileScreen />}
         </main>
       </div>
@@ -265,6 +292,7 @@ function AgencyDashboard({ canQuote, onGo }: { canQuote: boolean; onGo: (nav: st
     ['Kazanılan Teklif', s.quotesAwarded ?? 0, 'text-emerald-600'],
     ['Aktif Operasyon', s.opsActive ?? 0, 'text-sky-600'],
     ['Geciken Operasyon', s.opsLate ?? 0, 'text-red-600'],
+    ['Bekleyen Belgeler', s.docsMissing ?? 0, s.docsMissing ? 'text-red-600' : 'text-slate-400'],
   ];
   return (
     <div className="space-y-6">
@@ -439,6 +467,23 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
           </dl>
           {detail.description && <p className="text-sm text-slate-600 whitespace-pre-wrap"><span className="font-bold">EXIMERA açıklaması:</span> {detail.description}</p>}
           {detail.attachmentsNote && <p className="text-xs text-slate-500"><span className="font-bold">Ekler:</span> {detail.attachmentsNote}</p>}
+          {(detail.documents || []).length > 0 && (
+            <div className="rounded-xl border border-teal-200 bg-teal-50/40 overflow-hidden">
+              <div className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-teal-700">RFQ Belgeleri ({(detail.documents || []).length})</div>
+              <div className="divide-y divide-slate-100 bg-white">
+                {(detail.documents || []).map(d => (
+                  <div key={d.id} className="flex items-center gap-3 px-4 py-2">
+                    <Paperclip size={14} className="text-slate-400 flex-shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold text-slate-900 truncate">{d.title}</div>
+                      <div className="text-[10px] text-slate-400">{d.categoryLabel} · v{d.versionNo} · {fmtSize(d.fileSize)} · {DOC_STATUS_LABELS[d.status] || d.status}</div>
+                    </div>
+                    <a href={`/api/shipagency/documents/${d.id}/file`} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"><Download size={11} /> İndir</a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <table className="w-full text-sm">
               <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-2">Hizmet</th><th className="px-4 py-2">Açıklama</th><th className="px-4 py-2">Miktar</th><th className="px-4 py-2">Zorunlu</th></tr></thead>
@@ -608,7 +653,7 @@ function MyQuotes({ flash }: { flash: (m: string, err?: boolean) => void }) {
 }
 
 /* ── Operasyonlarım ── */
-function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, err?: boolean) => void }) {
+function MyOperations({ canOps, canDocs, flash }: { canOps: boolean; canDocs: boolean; flash: (m: string, err?: boolean) => void }) {
   const [rows, setRows] = useState<OpRow[] | null>(null);
   const [listQ, setListQ] = useState('');
   const [detail, setDetail] = useState<OpDetail | null>(null);
@@ -820,6 +865,36 @@ function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, e
           )}
         </div>
 
+        {/* S3: Operasyon belgeleri + gereksinimler */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Operasyon Belgeleri ({(detail.documents || []).length})</h2>
+          {(detail.docRequirements || []).length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {(detail.docRequirements || []).map(r => (
+                <span key={r.category} className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', r.missing ? 'bg-red-50 text-red-700 border-red-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200')}>
+                  {r.categoryLabel} {r.missing ? '· EKSİK' : '· tamam'}
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="divide-y divide-slate-100">
+            {(detail.documents || []).map(d => (
+              <div key={d.id} className="flex items-center gap-3 py-2">
+                <Paperclip size={14} className="text-slate-400 flex-shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold text-slate-900 truncate">{d.title}</div>
+                  <div className="text-[10px] text-slate-400">{d.docNo} · {d.categoryLabel} · v{d.versionNo} · {fmtSize(d.fileSize)} · {DOC_STATUS_LABELS[d.status] || d.status}</div>
+                </div>
+                <a href={`/api/shipagency/documents/${d.id}/file`} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"><Download size={11} /> İndir</a>
+              </div>
+            ))}
+            {(detail.documents || []).length === 0 && <p className="text-sm text-slate-400">Operasyon belgesi yok.</p>}
+          </div>
+          {canDocs && (
+            <OpDocUpload opId={detail.id} missing={((detail.docRequirements || []).find(r => r.missing) || {}).category || ''} onDone={() => openDetail(detail.id)} flash={flash} />
+          )}
+        </div>
+
         {canOps && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">Acente Notları</h2>
@@ -868,6 +943,129 @@ function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, e
 }
 
 /* ── Şirket Profili ── */
+/* ── S3: Operasyon belgesi yükleme (acente, eksik kategori öndoldurulur) ── */
+function OpDocUpload({ opId, missing, onDone, flash }: { opId: string; missing: string; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [cat, setCat] = useState(missing);
+  const [title, setTitle] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const cats = missing ? [missing] : [];
+  return (
+    <div className="rounded-xl border border-dashed border-slate-300 p-3 space-y-2">
+      <div className="text-xs font-bold text-slate-600">Operasyon Belgesi Yükle{missing ? ` — eksik: ${missing}` : ''}</div>
+      <div className="flex flex-wrap gap-2">
+        {!missing && <select value={cat} onChange={e => setCat(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs">
+          <option value="">Kategori seçin…</option>
+          {SHIP_DOC_CATEGORIES.filter(([k]) => !cats.length || cats.includes(k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>}
+        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="belge başlığı *" className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
+        <input type="file" onChange={e => setFile(e.target.files?.[0] || null)} className="text-xs" accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.csv,.doc,.docx,.xls,.xlsx" />
+        <button disabled={busy || !file || !title.trim() || (!missing && !cat)} onClick={async () => {
+          if (!file) return;
+          setBusy(true);
+          try {
+            const r = await uploadShipDoc('/api/shipagency/documents', { scope: 'operation', operationId: opId, category: cat, title }, file);
+            flash(`Belge yüklendi: ${r.docNo} — EXIMERA onayı için hazır.`);
+            setTitle(''); setFile(null); onDone();
+          } catch (e) { flash(e instanceof Error ? e.message : 'Yüklenemedi.', true); }
+          finally { setBusy(false); }
+        }} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Yükleniyor…' : 'Yükle'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── S3: Belgelerim (acente) ── */
+function MyDocuments({ canDocs, flash }: { canDocs: boolean; flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<DocRow[] | null>(null);
+  const [cat, setCat] = useState('');
+  const [title, setTitle] = useState('');
+  const [validUntil, setValidUntil] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/documents?scope=agency&page=1&pageSize=50'); setRows(r.documents || []); }
+    catch { setRows([]); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const upload = async () => {
+    if (!file || !title.trim()) { flash('Başlık ve dosya seçin.', true); return; }
+    setBusy(true);
+    try {
+      const r = await uploadShipDoc('/api/shipagency/documents', { scope: 'agency', category: cat || 'agency_documents', title, validUntil }, file);
+      flash(`Belge yüklendi: ${r.docNo}.`);
+      setTitle(''); setFile(null); setValidUntil(''); await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Yüklenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const uploadVersion = async (docId: string, f: File) => {
+    setBusy(true);
+    try { await uploadShipDoc(`/api/shipagency/documents/${docId}/versions`, {}, f); flash('Yeni versiyon yüklendi — EXIMERA onayı için hazır.'); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Versiyon yüklenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const expired = (v: string | null) => v && v < new Date().toISOString().slice(0, 10);
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Belgelerim</h1>
+        <p className="mt-1 text-sm text-slate-500">Şirket sertifikaları, lisanslar ve sözleşmeleriniz — yalnız siz ve EXIMERA görür.</p>
+      </div>
+      {canDocs && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Yeni Belge Yükle</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <select value={cat} onChange={e => setCat(e.target.value)} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs">
+              <option value="agency_documents">Kategori: Acente Belgesi</option>
+              {SHIP_DOC_CATEGORIES.filter(([k]) => k !== 'agency_documents').map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="belge başlığı *" className="sm:col-span-2 px-2.5 py-2 rounded-lg border border-slate-300 text-xs" />
+            <input type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs" title="geçerlilik (opsiyonel)" />
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="file" onChange={e => setFile(e.target.files?.[0] || null)} accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.csv,.doc,.docx,.xls,.xlsx" className="text-xs" />
+            <button disabled={busy || !file || !title.trim()} onClick={upload} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Yükleniyor…' : 'Yükle'}</button>
+            <span className="text-[11px] text-slate-400">pdf/jpg/png/webp/zip/txt/csv/doc/xls — maks 10 MB</span>
+          </div>
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Belge yok — yukarıdaki formdan yükleyin.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-3">Belge</th><th className="px-5 py-3">Kategori</th><th className="px-5 py-3">Versiyon</th><th className="px-5 py-3">Geçerlilik</th><th className="px-5 py-3">Durum</th><th className="px-5 py-3 text-right">İşlem</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(d => (
+                  <tr key={d.id} className="hover:bg-slate-50">
+                    <td className="px-5 py-3"><div className="font-bold text-slate-900">{d.title}</div><div className="text-xs text-slate-400 font-mono">{d.docNo} · {fmtSize(d.fileSize)}</div></td>
+                    <td className="px-5 py-3 text-slate-600">{d.categoryLabel}</td>
+                    <td className="px-5 py-3 font-mono text-slate-600">v{d.versionNo}</td>
+                    <td className={cn('px-5 py-3 text-sm', expired(d.validUntil) ? 'text-red-600 font-bold' : 'text-slate-600')}>{d.validUntil ? fmtDay(d.validUntil) : '—'}{expired(d.validUntil) ? ' (süresi geçti)' : ''}</td>
+                    <td className="px-5 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', d.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : d.status === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>{DOC_STATUS_LABELS[d.status] || d.status}</span></td>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <a href={`/api/shipagency/documents/${d.id}/file`} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"><Download size={11} /> İndir</a>
+                        {canDocs && (
+                          <label className="cursor-pointer text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-blue-600 hover:bg-blue-50">
+                            + Versiyon
+                            <input type="file" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void uploadVersion(d.id, f); }} accept=".pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.csv,.doc,.docx,.xls,.xlsx" />
+                          </label>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ProfileScreen() {
   const [data, setData] = useState<{ agency: Record<string, string | null> } | null>(null);
   const [error, setError] = useState('');

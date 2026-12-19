@@ -201,8 +201,37 @@ export class SQLiteStore {
           due_date TEXT, status TEXT NOT NULL DEFAULT 'open', done_at TEXT, done_by TEXT,
           created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_op_tasks ON ship_operation_tasks(operation_id, status);
+        -- S3 (v45): Doküman yönetimi — 15 kategori, versiyon/onay, indirme logu, gereksinim listesi
+        CREATE TABLE IF NOT EXISTS ship_documents(
+          id TEXT PRIMARY KEY, doc_no TEXT UNIQUE NOT NULL,
+          category TEXT NOT NULL, title TEXT NOT NULL,
+          scope TEXT NOT NULL DEFAULT 'agency',
+          rfq_id TEXT REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+          operation_id TEXT REFERENCES ship_operations(id) ON DELETE CASCADE,
+          agency_id TEXT, owner_side TEXT NOT NULL DEFAULT 'agency',
+          version_no INTEGER NOT NULL DEFAULT 1,
+          file_path TEXT NOT NULL, file_name TEXT, mime_type TEXT, file_size INTEGER, sha256 TEXT,
+          status TEXT NOT NULL DEFAULT 'uploaded', reviewed_by TEXT, reviewed_at TEXT, review_note TEXT,
+          valid_until TEXT, description TEXT,
+          uploaded_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_docs_scope ON ship_documents(scope, rfq_id, operation_id, agency_id);
+        CREATE INDEX IF NOT EXISTS idx_ship_docs_status ON ship_documents(status, created_at);
+        CREATE TABLE IF NOT EXISTS ship_document_versions(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES ship_documents(id) ON DELETE CASCADE,
+          version_no INTEGER NOT NULL, file_path TEXT, file_name TEXT, mime_type TEXT, file_size INTEGER,
+          sha256 TEXT, note TEXT, uploaded_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(document_id, version_no));
+        CREATE TABLE IF NOT EXISTS ship_document_downloads(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES ship_documents(id) ON DELETE CASCADE,
+          viewer TEXT, viewer_role TEXT, viewer_side TEXT NOT NULL,
+          ip TEXT, user_agent TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS ship_document_requirements(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          category TEXT NOT NULL, note TEXT, created_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(operation_id, category));
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
+        INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
       `);
       // S2: mevcut v1 ship DB'lerine customer kolonları
       this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');

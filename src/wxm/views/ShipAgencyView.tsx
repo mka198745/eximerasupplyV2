@@ -11,9 +11,9 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
-  Clock, CopyPlus,
+  Clock, CopyPlus, Files, Download, Paperclip,
 } from 'lucide-react';
-import { apiRequest } from '../../utils/databaseState';
+import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
@@ -24,7 +24,7 @@ interface RfqDetail { id: string; rfqNo: string; title: string; status: string; 
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
 interface OpRow { id: string; opNo: string; status: string; vesselName: string | null; portName: string | null; eta: string | null; awardedTotal: number | null; awardedCurrency: string | null; agencyName?: string; internalNotes?: string | null; agencyNotes: string | null; createdAt: string }
-interface OpDetail extends OpRow { opType: string | null; direction: string | null; imo: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; responsibleOfficer: string | null; customer?: string | null; timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[] }
+interface OpDetail extends OpRow { opType: string | null; direction: string | null; imo: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; responsibleOfficer: string | null; customer?: string | null; timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[]; documents?: DocRow[]; docRequirements?: { id: string; category: string; categoryLabel: string; missing: boolean }[] }
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', published: 'Yayınlandı', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
@@ -44,8 +44,31 @@ const PORT_CALL_EVENTS: [string, string][] = [
 const PORT_CALL_EVENT_KEYS = new Set(PORT_CALL_EVENTS.map(([k]) => k));
 const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
 const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
+const SHIP_DOC_CATEGORIES: [string, string][] = [
+  ['rfq_documents', 'RFQ Belgeleri'], ['vessel_documents', 'Gemi Belgeleri'],
+  ['port_documents', 'Liman Belgeleri'], ['cargo_documents', 'Yük Belgeleri'],
+  ['shipping_documents', 'Sevkiyat Belgeleri'], ['customs_documents', 'Gümrük Belgeleri'],
+  ['agency_documents', 'Acente Belgeleri'], ['insurance_documents', 'Sigorta Belgeleri'],
+  ['financial_documents', 'Finansal Belgeler'], ['pda', 'PDA'],
+  ['fda', 'FDA'], ['invoices', 'Faturalar'],
+  ['payment_receipts', 'Ödeme Makbuzları'], ['inspection_reports', 'Denetim Raporları'],
+  ['damage_reports', 'Hasar Raporları'],
+];
+const DOC_STATUS_LABELS: Record<string, string> = { uploaded: 'Onay Bekliyor', approved: 'Onaylı', rejected: 'Reddedildi' };
+interface DocRow { id: string; docNo: string; category: string; categoryLabel: string; title: string; scope: string; versionNo: number; fileName: string | null; mimeType: string | null; fileSize: number | null; sha256: string | null; status: string; ownerSide: string; validUntil: string | null; description: string | null; uploadedBy: string | null; createdAt: string; reviewNote?: string | null; reviewedBy?: string | null }
+async function uploadShipDoc(url: string, fields: Record<string, string>, file: File) {
+  const fd = new FormData();
+  Object.entries(fields).forEach(([k, v]) => fd.set(k, v));
+  fd.set('file', file);
+  const token = getStoredAuthToken();
+  const res = await fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'X-WXM-Request': '1', ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) }, body: fd });
+  const body = await res.json().catch(() => ({} as Record<string, string>));
+  if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+  return body as Record<string, string>;
+}
+const fmtSize = (n: number | null | undefined) => !n ? '—' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
-const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi' };
+const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi', 'ship.document.created': 'Belge yüklendi', 'ship.document.versioned': 'Belgeye yeni versiyon yüklendi', 'ship.document.approved': 'Belge onay kararı', 'ship.document.updated': 'Belge güncellendi', 'ship.document.deleted': 'Belge silindi', 'ship.document.downloaded': 'Belge indirildi', 'ship.docreq.created': 'Belge gereksinimi eklendi', 'ship.docreq.deleted': 'Belge gereksinimi kaldırıldı' };
 
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
 const fmtDateTime = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } };
@@ -72,7 +95,7 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 }
 
 export function ShipAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'faaliyetler'>('ozet');
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
   const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
@@ -87,7 +110,8 @@ export function ShipAgencyView() {
 
   const TABS: [typeof tab, string, typeof Building2][] = [
     ['ozet', 'Özet', Activity], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
-    ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['faaliyetler', 'Faaliyetler', ClipboardList],
+    ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['belgeler', 'Belgeler', Files],
+    ['faaliyetler', 'Faaliyetler', ClipboardList],
   ];
 
   return (
@@ -124,6 +148,7 @@ export function ShipAgencyView() {
             <StatCard label="Geciken Operasyon" value={dash.stats.opsLate ?? '…'} accent="text-red-500" />
             <StatCard label="Termin Yakın RFQ (48s)" value={dash.stats.rfqsDueSoon ?? '…'} accent="text-orange-500" />
             <StatCard label="Süresi Dolan RFQ" value={dash.stats.rfqsExpired ?? '…'} accent="text-rose-500" />
+            <StatCard label="Belge Onay Kuyruğu" value={dash.stats.docsAwaitingApproval ?? '…'} accent="text-violet-500" />
             <StatCard label="Kapanan Operasyon" value={dash.stats.opsClosed ?? '…'} accent="text-emerald-500" />
             <StatCard label="Seçilen Teklif Tutarı" value={fmtMoney(dash.stats.awardedValue, 'USD')} accent="text-emerald-600" />
           </div>
@@ -135,6 +160,7 @@ export function ShipAgencyView() {
       {tab === 'rfq' && <RfqTab flash={flash} onGoCompare={() => setTab('teklifler')} />}
       {tab === 'teklifler' && <CompareTab flash={flash} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
+      {tab === 'belgeler' && <DocsTab flash={flash} />}
       {tab === 'faaliyetler' && <AuditTab />}
     </div>
   );
@@ -772,6 +798,158 @@ function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
 }
 
 /* ── Operasyonlar ── */
+/* ══════════ S3: Belgeler ══════════ */
+const DOC_FILE_INPUT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.zip,.txt,.csv,.doc,.docx,.xls,.xlsx';
+const fmtDayS = (v: string | null | undefined) => v ? v.slice(0, 10) : '—';
+
+function DocsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<DocRow[] | null>(null);
+  const [fScope, setFScope] = useState(''); const [fCat, setFCat] = useState(''); const [fStatus, setFStatus] = useState(''); const [fRfq, setFRfq] = useState(''); const [q, setQ] = useState('');
+  const [page, setPage] = useState(1); const [total, setTotal] = useState(0); const [pageSize] = useState(20);
+  const [rfqs, setRfqs] = useState<{ id: string; rfqNo: string; title: string }[]>([]);
+  const [showUpload, setShowUpload] = useState(false);
+  const [logDoc, setLogDoc] = useState<DocRow | null>(null);
+  const load = useCallback(async () => {
+    const ps = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (fScope) ps.set('scope', fScope); if (fCat) ps.set('category', fCat); if (fStatus) ps.set('status', fStatus);
+    if (fRfq) ps.set('rfqId', fRfq); if (q) ps.set('q', q);
+    try { const r = await apiRequest(`/api/shipagency/documents?${ps}`); setRows(r.documents || []); setTotal(r.total || 0); }
+    catch { setRows([]); }
+  }, [page, pageSize, fScope, fCat, fStatus, fRfq, q]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { apiRequest('/api/shipagency/rfqs?pageSize=100').then(r => setRfqs((r.rfqs || []).map((x: Record<string, string>) => ({ id: x.id, rfqNo: x.rfqNo, title: x.title })))).catch(() => {}); }, []);
+  const resetPage = () => { if (page !== 1) setPage(1); };
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  return (
+    <div className="space-y-4 select-none">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-lg font-extrabold text-slate-900">Doküman Yönetimi</h2>
+        <button onClick={() => setShowUpload(true)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"><Plus size={14} /> Belge Yükle</button>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <select value={fScope} onChange={e => { setFScope(e.target.value); resetPage(); }} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs">
+          <option value="">Tüm kapsamlar</option><option value="rfq">RFQ</option><option value="operation">Operasyon</option><option value="agency">Acente</option>
+        </select>
+        <select value={fCat} onChange={e => { setFCat(e.target.value); resetPage(); }} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs">
+          <option value="">Tüm kategoriler</option>{SHIP_DOC_CATEGORIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <select value={fStatus} onChange={e => { setFStatus(e.target.value); resetPage(); }} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs">
+          <option value="">Tüm durumlar</option><option value="uploaded">Onay Bekliyor</option><option value="approved">Onaylı</option><option value="rejected">Reddedildi</option>
+        </select>
+        <select value={fRfq} onChange={e => { setFRfq(e.target.value); resetPage(); }} className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs">
+          <option value="">Tüm RFQ'lar</option>{rfqs.map(x => <option key={x.id} value={x.id}>{x.rfqNo} · {x.title.slice(0, 30)}</option>)}
+        </select>
+        <input value={q} onChange={e => { setQ(e.target.value); resetPage(); }} placeholder="ara…" className="px-2.5 py-2 rounded-lg border border-slate-300 text-xs w-40" />
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-10 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? (
+          <p className="px-5 py-10 text-center text-sm text-slate-400">Belge bulunamadı.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Belge</th><th className="px-4 py-3">Kapsam</th><th className="px-4 py-3">Kategori</th><th className="px-4 py-3">Versiyon</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Geçerlilik</th><th className="px-4 py-3 text-right">İşlem</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(d => (
+                  <tr key={d.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3"><div className="font-bold text-slate-900">{d.title}</div><div className="text-xs text-slate-400 font-mono">{d.docNo} · {fmtSize(d.fileSize)}{d.ownerSide === 'agency' ? ' · acente yükledi' : ''}</div></td>
+                    <td className="px-4 py-3 text-slate-600">{d.scope === 'rfq' ? 'RFQ' : d.scope === 'operation' ? 'Operasyon' : 'Acente'}</td>
+                    <td className="px-4 py-3 text-slate-600">{d.categoryLabel}</td>
+                    <td className="px-4 py-3 font-mono text-slate-600">v{d.versionNo}</td>
+                    <td className="px-4 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', d.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : d.status === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>{DOC_STATUS_LABELS[d.status] || d.status}</span></td>
+                    <td className="px-4 py-3 text-slate-600">{fmtDayS(d.validUntil)}</td>
+                    <td className="px-4 py-3"><div className="flex items-center justify-end gap-1.5">
+                      <a href={`/api/shipagency/documents/${d.id}/file`} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"><Download size={11} /> İndir</a>
+                      <button onClick={() => setLogDoc(d)} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50"><ClipboardList size={11} /> Log</button>
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+      {pages > 1 && (
+        <div className="flex items-center justify-end gap-2 text-xs">
+          <button disabled={page <= 1} onClick={() => setPage(p => p - 1)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">← Önceki</button>
+          <span className="text-slate-500 font-semibold">Sayfa {page}/{pages}</span>
+          <button disabled={page >= pages} onClick={() => setPage(p => p + 1)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 font-bold disabled:opacity-40">Sonraki →</button>
+        </div>
+      )}
+      {showUpload && <DocsUploadModal onClose={() => setShowUpload(false)} onDone={() => { setShowUpload(false); load(); }} flash={flash} rfqs={rfqs} />}
+      {logDoc && <DownloadLogModal doc={logDoc} onClose={() => setLogDoc(null)} />}
+    </div>
+  );
+}
+
+function DocsUploadModal({ onClose, onDone, flash, rfqs }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void; rfqs: { id: string; rfqNo: string; title: string }[] }) {
+  const [scope, setScope] = useState('rfq');
+  const [category, setCategory] = useState('rfq_documents');
+  const [title, setTitle] = useState(''); const [description, setDescription] = useState(''); const [validUntil, setValidUntil] = useState('');
+  const [rfqId, setRfqId] = useState(''); const [operationId, setOperationId] = useState('');
+  const [ops, setOps] = useState<{ id: string; opNo: string; vesselName: string | null }[]>([]);
+  const [file, setFile] = useState<File | null>(null); const [busy, setBusy] = useState(false);
+  useEffect(() => { apiRequest('/api/shipagency/operations?pageSize=100').then(r => setOps((r.operations || []).map((x: Record<string, string>) => ({ id: x.id, opNo: x.opNo, vesselName: x.vesselName })))).catch(() => {}); }, []);
+  const submit = async () => {
+    if (!file || !title.trim()) { flash('Başlık ve dosya zorunlu.', true); return; }
+    if (scope === 'rfq' && !rfqId) { flash('RFQ seçin.', true); return; }
+    if (scope === 'operation' && !operationId) { flash('Operasyon seçin.', true); return; }
+    setBusy(true);
+    try {
+      const fields: Record<string, string> = { scope, category, title, description, validUntil, rfqId, operationId };
+      const r = await uploadShipDoc('/api/shipagency/documents', fields, file);
+      flash(`Belge yüklendi: ${r.docNo}`);
+      onDone();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Yüklenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const label = 'block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1';
+  const input = 'w-full px-2.5 py-2 rounded-lg border border-slate-300 text-xs';
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 space-y-3">
+        <div className="flex items-center justify-between"><h3 className="text-base font-extrabold text-slate-900">Belge Yükle</h3><button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button></div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><label className={label}>Kapsam *</label><select value={scope} onChange={e => setScope(e.target.value)} className={input}><option value="rfq">RFQ</option><option value="operation">Operasyon</option><option value="agency">Acente</option></select></div>
+          <div><label className={label}>Kategori *</label><select value={category} onChange={e => setCategory(e.target.value)} className={input}>{SHIP_DOC_CATEGORIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+        </div>
+        {scope === 'rfq' && <div><label className={label}>RFQ *</label><select value={rfqId} onChange={e => setRfqId(e.target.value)} className={input}><option value="">Seçin…</option>{rfqs.map(x => <option key={x.id} value={x.id}>{x.rfqNo} · {x.title.slice(0, 40)}</option>)}</select></div>}
+        {scope === 'operation' && <div><label className={label}>Operasyon *</label><select value={operationId} onChange={e => setOperationId(e.target.value)} className={input}><option value="">Seçin…</option>{ops.map(x => <option key={x.id} value={x.id}>{x.opNo}{x.vesselName ? ` · ${x.vesselName}` : ''}</option>)}</select></div>}
+        <div><label className={label}>Başlık *</label><input value={title} onChange={e => setTitle(e.target.value)} className={input} placeholder="belge başlığı" /></div>
+        <div className="grid grid-cols-2 gap-2">
+          <div><label className={label}>Geçerlilik</label><input type="date" value={validUntil} onChange={e => setValidUntil(e.target.value)} className={input} /></div>
+          <div><label className={label}>Dosya *</label><input type="file" onChange={e => setFile(e.target.files?.[0] || null)} accept={DOC_FILE_INPUT_ACCEPT} className="text-xs w-full" /></div>
+        </div>
+        <div><label className={label}>Açıklama</label><textarea value={description} onChange={e => setDescription(e.target.value)} rows={2} className={input} placeholder="açıklama (opsiyonel)" /></div>
+        <div className="flex justify-end gap-2 pt-1">
+          <button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">İptal</button>
+          <button disabled={busy} onClick={submit} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Yükleniyor…' : 'Yükle'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DownloadLogModal({ doc, onClose }: { doc: DocRow; onClose: () => void }) {
+  const [rows, setRows] = useState<{ viewer: string; role: string; side: string; ip: string | null; createdAt: string }[] | null>(null);
+  useEffect(() => { apiRequest(`/api/shipagency/documents/${doc.id}/downloads?limit=100`).then(r => setRows(r.downloads || [])).catch(() => setRows([])); }, [doc.id]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[85vh] overflow-y-auto p-6 space-y-3">
+        <div className="flex items-center justify-between"><h3 className="text-base font-extrabold text-slate-900">İndirme Logu — {doc.docNo}</h3><button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button></div>
+        {rows === null ? <p className="text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? <p className="text-sm text-slate-400">Bu belge henüz indirilmemiş.</p> : (
+          <table className="w-full text-xs">
+            <thead><tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><th className="px-3 py-2">Kullanıcı</th><th className="px-3 py-2">Rol</th><th className="px-3 py-2">Taraf</th><th className="px-3 py-2">IP</th><th className="px-3 py-2">Tarih</th></tr></thead>
+            <tbody className="divide-y divide-slate-100">
+              {rows.map((l, i) => <tr key={i}><td className="px-3 py-1.5 font-semibold">{l.viewer}</td><td className="px-3 py-1.5">{l.role}</td><td className="px-3 py-1.5">{l.side}</td><td className="px-3 py-1.5 font-mono text-slate-500">{l.ip || '—'}</td><td className="px-3 py-1.5 text-slate-500">{l.createdAt.slice(0, 16).replace('T', ' ')}</td></tr>)}
+            </tbody>
+          </table>
+        )}
+        <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Kapat</button></div>
+      </div>
+    </div>
+  );
+}
+
 function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
   const [rows, setRows] = useState<OpRow[]>([]);
   const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
@@ -786,15 +964,20 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
   const [showNewPc, setShowNewPc] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', assignedRole: 'agency', dueDate: '' });
   const [showNewTask, setShowNewTask] = useState(false);
-  const load = useCallback(async (p = page, q = query) => {
+  const [directionF, setDirectionF] = useState('');
+  const [logDoc, setLogDoc] = useState<DocRow | null>(null);
+  const [rejecting, setRejecting] = useState<{ id: string; note: string } | null>(null);
+  const [newReqCat, setNewReqCat] = useState('');
+  const load = useCallback(async (p = page, q = query, dir = directionF) => {
     try {
       const sp = new URLSearchParams({ page: String(p), pageSize: '10' });
       if (q.trim()) sp.set('q', q.trim());
+      if (dir) sp.set('direction', dir);
       const r = await apiRequest('/api/shipagency/operations?' + sp.toString());
       setRows(r.operations || []); setTotalPages(r.totalPages || 1); setPage(r.page || p);
     } catch (e) { flash(e instanceof Error ? e.message : 'Operasyonlar alınamadı.', true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, query, flash]);
+  }, [page, query, directionF, flash]);
   useEffect(() => { load(); }, [load]);
   const openDetail = async (id: string) => {
     try {
@@ -970,6 +1153,86 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
             </div>
           )}
         </div>
+        {/* ── S3: Operasyon belgeleri + gereksinimler ── */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><Files size={14} /> Belgeler ({(detail.documents || []).length})</h4>
+            <div className="ml-auto flex items-center gap-1.5">
+              <select value={newReqCat} onChange={e => setNewReqCat(e.target.value)} className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]">
+                <option value="">Gereksinim ekle…</option>
+                {SHIP_DOC_CATEGORIES.filter(([k]) => !(detail.docRequirements || []).some(r => r.category === k)).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+              <button disabled={!newReqCat || busy} onClick={async () => {
+                setBusy(true);
+                try { await apiRequest(`/api/shipagency/operations/${detail.id}/requirements`, { method: 'POST', body: JSON.stringify({ category: newReqCat }) }); flash('Belge gereksinimi eklendi — acente eksik belge uyarısı görür.'); setNewReqCat(''); await openDetail(detail.id); }
+                catch (e) { flash(e instanceof Error ? e.message : 'Eklenemedi.', true); }
+                finally { setBusy(false); }
+              }} className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300 disabled:opacity-40"><Plus size={11} /> Ekle</button>
+            </div>
+          </div>
+          {(detail.docRequirements || []).length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {(detail.docRequirements || []).map(r => (
+                <span key={r.id} className={cn('inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full border', r.missing ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20')}>
+                  {r.categoryLabel} {r.missing ? '· EKSİK' : '· karşılandı'}
+                  <button title="Gereksinimi kaldır" onClick={async () => {
+                    try { await apiRequest(`/api/shipagency/operations/${detail.id}/requirements/${r.id}`, { method: 'DELETE' }); await openDetail(detail.id); }
+                    catch (e) { flash(e instanceof Error ? e.message : 'Kaldırılamadı.', true); }
+                  }} className="hover:text-red-600"><X size={10} /></button>
+                </span>
+              ))}
+            </div>
+          )}
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {(detail.documents || []).length === 0 && <p className="text-sm text-slate-400">Belge yok — RFQ/operasyon kapsamında yükleme yapın.</p>}
+            {(detail.documents || []).map(d => (
+              <div key={d.id} className="py-2 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Paperclip size={13} className="text-slate-400 flex-shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-semibold text-slate-800 dark:text-slate-200 truncate">{d.title}{d.ownerSide === 'agency' && <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">acente</span>}</div>
+                    <div className="text-[10px] text-slate-400 font-mono">{d.docNo} · {d.categoryLabel} · v{d.versionNo} · {fmtSize(d.fileSize)} · {fmtDayS(d.createdAt)}</div>
+                  </div>
+                  <span className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border flex-shrink-0', d.status === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20' : d.status === 'rejected' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20')}>{DOC_STATUS_LABELS[d.status] || d.status}</span>
+                  <div className="flex items-center gap-1 flex-shrink-0">
+                    <a href={`/api/shipagency/documents/${d.id}/file`} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><Download size={11} /> İndir</a>
+                    <button onClick={() => setLogDoc(d)} className="text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900">Log</button>
+                    {d.status === 'uploaded' && (
+                      <>
+                        <button onClick={async () => {
+                          try { await apiRequest(`/api/shipagency/documents/${d.id}/approve`, { method: 'POST', body: JSON.stringify({ decision: 'approved' }) }); flash(`${d.docNo} onaylandı.`); await openDetail(detail.id); }
+                          catch (e) { flash(e instanceof Error ? e.message : 'Onaylanamadı.', true); }
+                        }} className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white"><Check size={11} /> Onayla</button>
+                        <button onClick={() => setRejecting({ id: d.id, note: '' })} className="text-[11px] font-bold px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-white">Reddet</button>
+                      </>
+                    )}
+                    <label className="cursor-pointer text-[11px] font-bold px-2 py-1 rounded-md border border-blue-300 dark:border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/10">
+                      + Versiyon
+                      <input type="file" className="hidden" accept={DOC_FILE_INPUT_ACCEPT} onChange={async e => {
+                        const f = e.target.files?.[0]; if (!f) return;
+                        try { const r = await uploadShipDoc(`/api/shipagency/documents/${d.id}/versions`, {}, f); flash(`Yeni versiyon yüklendi: ${r.docNo || d.docNo} — onay bekliyor.`); await openDetail(detail.id); }
+                        catch (err) { flash(err instanceof Error ? err.message : 'Versiyon yüklenemedi.', true); }
+                      }} />
+                    </label>
+                  </div>
+                </div>
+                {rejecting?.id === d.id && (
+                  <div className="flex items-center gap-2 pl-6">
+                    <input value={rejecting.note} onChange={e => setRejecting({ ...rejecting, note: e.target.value })} placeholder="red gerekçesi (acenteye görünür)" className="flex-1 px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+                    <button onClick={async () => {
+                      setBusy(true);
+                      try { await apiRequest(`/api/shipagency/documents/${d.id}/approve`, { method: 'POST', body: JSON.stringify({ decision: 'rejected', note: rejecting.note }) }); flash(`${d.docNo} reddedildi.`); setRejecting(null); await openDetail(detail.id); }
+                      catch (e) { flash(e instanceof Error ? e.message : 'Reddedilemedi.', true); }
+                      finally { setBusy(false); }
+                    }} className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold">Reddi Gönder</button>
+                    <button onClick={() => setRejecting(null)} className="px-2 py-1.5 text-xs font-bold text-slate-500">İptal</button>
+                  </div>
+                )}
+                {d.status === 'rejected' && <p className="text-[11px] text-red-600 pl-6">Reddedildi{d.reviewNote ? `: ${d.reviewNote}` : ''}{d.reviewedBy ? ` — ${d.reviewedBy}` : ''}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
@@ -998,6 +1261,12 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(1, query); }} placeholder="Operasyon no / gemi / liman ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
         </div>
+        <select value={directionF} onChange={e => { setDirectionF(e.target.value); load(1, query, e.target.value); }} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
+          <option value="">Tüm yönler</option>
+          <option value="import">İthalat</option>
+          <option value="export">İhracat</option>
+          <option value="transit">Transit</option>
+        </select>
         <button onClick={() => load(1, query)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
       </div>
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -1021,6 +1290,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
         </table>
       </div>
       <Pager page={page} totalPages={totalPages} onPage={p => load(p, query)} />
+      {logDoc && <DownloadLogModal doc={logDoc} onClose={() => setLogDoc(null)} />}
     </div>
   );
 }

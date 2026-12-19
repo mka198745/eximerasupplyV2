@@ -239,8 +239,51 @@ export class MySQLStore {
         INDEX idx_op_tasks (operation_id, status),
         CONSTRAINT fk_op_tasks_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      -- S3 (v45): Doküman yönetimi
+      CREATE TABLE IF NOT EXISTS ship_documents(
+        id VARCHAR(64) PRIMARY KEY,
+        doc_no VARCHAR(40) NOT NULL UNIQUE,
+        category VARCHAR(40) NOT NULL, title VARCHAR(200) NOT NULL,
+        scope VARCHAR(10) NOT NULL DEFAULT 'agency',
+        rfq_id VARCHAR(64) NULL, operation_id VARCHAR(64) NULL, agency_id VARCHAR(64) NULL,
+        owner_side VARCHAR(10) NOT NULL DEFAULT 'agency',
+        version_no INT NOT NULL DEFAULT 1,
+        file_path VARCHAR(200) NOT NULL, file_name VARCHAR(200) NULL, mime_type VARCHAR(100) NULL, file_size INT NULL, sha256 CHAR(64) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'uploaded', reviewed_by VARCHAR(64) NULL, reviewed_at VARCHAR(30) NULL, review_note VARCHAR(500) NULL,
+        valid_until VARCHAR(10) NULL, description VARCHAR(1000) NULL,
+        uploaded_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_docs_scope (scope, rfq_id, operation_id, agency_id),
+        INDEX idx_ship_docs_status (status, created_at),
+        CONSTRAINT fk_ship_docs_rfq FOREIGN KEY (rfq_id) REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+        CONSTRAINT fk_ship_docs_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_document_versions(
+        id VARCHAR(64) PRIMARY KEY,
+        document_id VARCHAR(64) NOT NULL,
+        version_no INT NOT NULL, file_path VARCHAR(200) NULL, file_name VARCHAR(200) NULL,
+        mime_type VARCHAR(100) NULL, file_size INT NULL, sha256 CHAR(64) NULL,
+        note VARCHAR(500) NULL, uploaded_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_doc_version (document_id, version_no),
+        CONSTRAINT fk_doc_versions_doc FOREIGN KEY (document_id) REFERENCES ship_documents(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_document_downloads(
+        id VARCHAR(64) PRIMARY KEY,
+        document_id VARCHAR(64) NOT NULL,
+        viewer VARCHAR(64) NULL, viewer_role VARCHAR(30) NULL, viewer_side VARCHAR(10) NOT NULL,
+        ip VARCHAR(60) NULL, user_agent VARCHAR(200) NULL, created_at VARCHAR(30) NOT NULL,
+        CONSTRAINT fk_doc_downloads_doc FOREIGN KEY (document_id) REFERENCES ship_documents(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_document_requirements(
+        id VARCHAR(64) PRIMARY KEY,
+        operation_id VARCHAR(64) NOT NULL,
+        category VARCHAR(40) NOT NULL, note VARCHAR(500) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_doc_req (operation_id, category),
+        CONSTRAINT fk_doc_req_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(2, UTC_TIMESTAMP());
+      INSERT IGNORE INTO schema_migrations VALUES(3, UTC_TIMESTAMP());
     `);
   }
 

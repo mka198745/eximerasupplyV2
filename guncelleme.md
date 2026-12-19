@@ -1726,7 +1726,7 @@ YOK (v12 yerinde) — yalnız uygulama dosyaları yenilenir.
 
 ## BÖLÜM 35 — v43: Gemi Acentesi Portalı (S1 Paket 1 — çekirdek zincir)
 
-> **Zip:** `eximerasupply-prebuilt.zip` — sha `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d`
 > **Kapsam:** Ship Agency Portal çekirdek zincir uçtan uca: RFQ → Teklif →
 > Karşılaştırma → Onay/Award → Operasyon + acente yönetimi + audit. AI kural
 > tabanlıdır (harici LLM bağımlılığı yok — sonraki paket).
@@ -1830,7 +1830,7 @@ açılır). Yükseltme v42→v43 şema göçü gerektirmez (yeni DB).
 
 ## BÖLÜM 36 — v44: S2 — Operasyon Derinleştirme + Port Call
 
-> **Zip:** `eximerasupply-prebuilt.zip` — sha `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d`
 > **Kapsam:** Master prompt §6 (timeline/aşamalar) + §8 (Port Call, 11 event) +
 > §24.B (ek operasyon — yetkili kararı) + 6 quick-win. **ship.sqlite şema v1→v2
 > otomatik göç** (3 yeni tablo + customer kolonları; canlıda ilk restart'ta uygulanır).
@@ -1907,13 +1907,107 @@ yoktur (yalnız tablo ekleme).
 
 ---
 
+## BÖLÜM 37 — v45: S3 — Doküman Yönetimi
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d`
+> **Kapsam:** Master prompt §9 (doküman yönetimi: 15 kategori, versiyon, onay akışı,
+> indirme logu) + operasyon belge gereksinimleri + acente şirket belgeleri. **ship.sqlite
+> şema v2→v3 otomatik göç** (4 yeni tablo; canlıda ilk restart'ta uygulanır).
+
+### 37.0) Ne ekledi? (kullanıcı dili)
+
+- **15 belge kategorisi:** RFQ/Gemi/Liman/Yük/Sevkiyat/Gümrük/Acente/Sigorta/Finansal
+  belgeler, PDA, FDA, Faturalar, Ödeme Makbuzları, Denetim Raporları, Hasar Raporları.
+- **Üç kapsamda yükleme:** RFQ belgesi (EXIMERA iç birim + atanmış acente),
+  operasyon belgesi (operasyonun acentesi + iç birim), acente şirket belgesi
+  (sertifika/lisans/sözleşme — yalnız kendi). Sınır 10 MB; dosya tipi beyaz liste
+  (pdf/jpg/png/webp/zip/txt/csv/doc/docx/xls/xlsx) + **magic-bytes doğrulaması** +
+  **sha256** parmak izi kaydı.
+- **Versiyonlama:** Yeni versiyon yüklenince eski sürüm arşive alınır; belge
+  **"Onay Bekliyor"** durumuna döner ve yeniden onay akışına girer.
+- **Onay/red akışı:** İç birim belgeyi **Onayla**r veya gerekçe yazarak **Reddet**;
+  red gerekçesi acentede satırda görünür. Acente kendi belgesini onaylayamaz (403).
+- **İndirme logu:** Her indirmede kim/rol/taraf (EXIMERA/acente)/IP/tarih kaydı;
+  admin belge satırından **Log** penceresiyle görür.
+- **Operasyon belge gereksinimleri:** Admin operasyona kategori isteme (ör. Gümrük
+  Belgeleri, Liman Belgeleri) — karşılanmayanlar **"EKSİK"** kırmızı çipi; acente
+  yüzünde de eksik kategori uyarısı + o kategoriye hızlı yükleme; dashboard'da
+  acente için "Bekleyen Belgeler" sayacı.
+- **Acente "Belgelerim" sekmesi:** kendi belgeleri listesi (geçerlilik süresi geçen
+  kırmızı), **+ Versiyon** yalnız kendi belgesine.
+- **RFQ detayında belgeler:** Acente, EXIMERA'nın RFQ'ya yüklediği belgeleri görür
+  ve indirir; **başka acentenin belgeleri görünmez** (backend 404).
+- **Admin "Belgeler" sekmesi:** 5 filtre (kapsam/kategori/durum/RFQ/arama) + sayfalama,
+  yükleme modalı, indirme logu penceresi. Operasyon listesine **yön filtresi**
+  (İthalat/İhracat/Transit) eklendi.
+
+### 37.1) Teknik özet
+
+- **Yeni tablolar (şema v3):** `ship_documents` (doc_no UNIQUE `EXM-DOC-YYYY-…`,
+  category 15, scope rfq|operation|agency, owner_side internal|agency, version_no,
+  file alanları + sha256, status uploaded|approved|rejected, reviewed_by/at/note,
+  valid_until, deleted_at soft), `ship_document_versions` (UNIQUE document×version_no —
+  eski sürüm arşivi), `ship_document_downloads` (viewer/role/side/ip), 
+  `ship_document_requirements` (UNIQUE operation×category).
+- **Yeni uçlar (11):** `POST|GET /documents`, `GET /documents/:id/file` (log + audit +
+  res.download), `GET /documents/:id/downloads` (internal), `POST /documents/:id/versions`,
+  `POST /documents/:id/approve` (internal; decision approved|rejected + note),
+  `PATCH|DELETE /documents/:id`, `GET|POST|DELETE /operations/:id/requirements`.
+  Ek: `/operations?direction=` filtresi, operasyon detayında `documents`+`docRequirements`,
+  RFQ detayında `documents`, dashboard'da `docsAwaitingApproval` (internal) +
+  `docsMissing` (acente) sayaçları.
+- **İzolasyon (docAccessWhere):** Acente; atandığı RFQ'ların **internal** belgeleri +
+  kendi yükledikleri + kendi operasyonlarının belgeleri + kendi agency belgelerini
+  görür. Yabancı belge **404**. Versiyon yükleme yalnız acentenin kendi agency-side
+  belgesine; acente approve/patch/delete uçlarında **403/404**.
+- **Audit eylemleri:** ship.document.created/versioned/approved/updated/deleted/
+  downloaded, ship.docreq.created/deleted.
+- **Düzeltmeler (smoke/UI'da yakalanan):** ① acente yükleme rol kümesi önce iç rol
+  adlarıyla yazılmıştı (admin/ops/docs) → `ship_agency_*` rolleriyle düzeltildi
+  (run 1'de tüm acente yüklemeleri sessiz 403 — smoke yakaladı), ② UI belge uçları
+  yanlış `/api/admin/ship/*` yoluna yazılmıştı → gerçek mount `/api/shipagency/*`,
+  ③ TS2769: randomUUID/kolon cast'leri, ④ indirme logu yanıt alanları (downloads/role/side).
+
+### 37.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | ship şema v3 (4 tablo + idx'ler + migration 3) |
+| `src/server/mysqlStore.ts` | S3 tabloları MySQL DDL (FK CASCADE, utf8mb4) + migration 3 |
+| `src/server/shipRouter.ts` | S3 uç bloğu + CAN_DOCS + docAccessWhere + entegrasyonlar |
+| `src/wxm/views/ShipAgencyView.tsx` | Belgeler sekmesi (filtreler, yükleme modalı, log modalı), OpsTab belge/gereksinim kartı + yön filtresi, dashboard onay kuyruğu kartı |
+| `src/components/portal/ShipAgencyPortal.tsx` | Belgelerim sekmesi, RFQ/operasyon belge bölümleri, eksik kategori uyarısı + hızlı yükleme, dashboard sayaç kartı |
+
+### 37.3) Test (sandbox smoke — tamamı geçti)
+
+Admin RFQ belgesi `EXM-DOC-2026-000001` → acente RFQ detayında göründü + indirildi →
+operasyon belgesi `000002` + v2 (sha değişti, arşiv oluştu) → **saigon izolasyonu:**
+yalnız internal RFQ belgesini görür, mersin belgesini indirme **404**, internal belge
+indirme **200** + indirme logu (viewer/rol/taraf) ✓ → admin approve **200**; acente
+approve **403** ✓ → mersin agency belgesi `000003` (saigon listesi **0**) ✓ → op
+belgesi `000004` + gereksinimler: customs karşılandı / port **EKSİK**; dashboard
+`docsMissing:1` ✓ → `direction=import` filtresi 2 operasyon döndü (transit elendi) ✓ →
+duplicate gereksinim **400** ✓ → audit zinciri ✓. `npx tsc --noEmit` temiz +
+production build ✓. UI kablolama endpoint testi: admin filtre/indirme-log/rfq-dropdown
++ acente Belgelerim/RFQ belgeleri uçları ✓.
+
+### 37.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v45). Canlıda ship.sqlite v2'den **v3'e
+otomatik göç** — restart sonrası A-6 kontrolünde **"ship şema: 3"** görülmeli (16
+tablo). Veri göçü yoktur (yalnız tablo ekleme); yüklenen dosyalar `data/uploads/ship/`
+altında birikir — yedekleme listesine ekleyin.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v44 (güncel)** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |
+| **v45 (güncel)** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |
+| **v44** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |
 | **v43** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `a69c23244916` |
-| **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a` |
+| **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d` |
 | **v41** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `a69c23244916` |
 | **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `a69c23244916` |
 | **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `a69c23244916` |

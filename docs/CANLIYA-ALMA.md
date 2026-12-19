@@ -1,13 +1,15 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v44: S2 Operasyon + Port Call** — operasyona
-> EXM-PC liman uğrağı (11 olay: NOR→Sailing; ATA/ATB/ATD otomatik), görev takibi (iç
-> birim/acente ayrımı), EK operasyon (yetkili kararı, 24.B), tip bazlı aşama setleri,
-> RFQ süre yönetimi (expire + dashboard sayaçları), acente seçim filtreleri + **v43
-> çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi
-> acente yüzü; admin Gemi Acentesi sekmesi; ship.sqlite şema **v2, 12 tablo** — canlıda
-> ilk restart'ta v1'den otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v45: S3 Doküman Yönetimi** — 15 kategori
+> belge yüklemesi (RFQ/operasyon/acente kapsamlı; 10 MB, tip+magic-bytes+sha256),
+> versiyon arşivleme + onay/red akışı, indirme logu, operasyon belge gereksinimleri
+> (eksik belge uyarısı), acente **Belgelerim**, admin **Belgeler** sekmesi + **v44 S2
+> Operasyon + Port Call** (EXM-PC 11 olay, ATA/ATB/ATD otomatik, görev takibi, EK
+> operasyon 24.B) + **v43 çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award →
+> Operasyon; /gemiacentesi acente yüzü; admin Gemi Acentesi sekmesi; ship.sqlite şema
+> **v3, 16 tablo** — canlıda ilk restart'ta v1→v2→v3 otomatik göç eder) + v42 + v41 +
+> üretici portalı P1.1–P1.9 dahil.
+> **sha256:** `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -68,7 +70,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a
+a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -130,11 +132,11 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # Portal verisi korunmuş mu:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 
-# v43/v44 — ship.sqlite canlıda otomatik oluşur / v1→v2 otomatik göçer (12 tablo):
+# v43–v45 — ship.sqlite canlıda otomatik oluşur / v1→v2→v3 otomatik göçer (16 tablo):
 ls data/ship.sqlite
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
-# → ship şema: 2   (v43 kurulumunda v1'den restart ile yükselir — veri kaybı YOK)
-# → ship tablolar: ship_agencies,ship_audit,ship_operation_events,ship_operations,ship_operation_tasks,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
+# → ship şema: 3   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
+# → ship tablolar: ship_agencies,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_operation_events,ship_operation_tasks,ship_operations,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -178,6 +180,22 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
      awarded satırlarda **"Ek Operasyon"** (yetkili kararı — audit'e gerekçe yazar),
    - Acente yüzü Operasyonlarım: aynı Port Call + görev + 16 aşama ilerleme çipleri,
    - Acentelere Gönder penceresinde **ülke/liman/hizmet filtreleri** + aktif tümünü seç.
+8. **v45 YENİ — S3 Doküman Yönetimi:**
+   - Admin → Gemi Acentesi → **"Belgeler"** sekmesi: kapsam/kategori/durum/RFQ/arama
+     filtreleri, **"Belge Yükle"** modalı (kapsam RFQ/Operasyon/Acente + kategori +
+     başlık + geçerlilik + açıklama + dosya), **Log** butonu indirme geçmişini (kim/
+     rol/taraf/IP/tarih) gösterir,
+   - Operasyon detayında **"Belgeler" kartı**: kategori gereksinim çipleri (EKSİK/
+     karşılandı), "Gereksinim ekle…", belge satırında **İndir / Log / Onayla / Reddet
+     (gerekçe girilir) / + Versiyon**; Onay Bekliyor durumundaki acente belgesi
+     onaylanmadan "Onaylı" olmaz,
+   - Operasyon listesinde **"Tüm yönler"** filtresi (İthalat/İhracat/Transit),
+   - Acente hesabıyla `/gemiacentesi` → **"Belgelerim"**: şirket belgesi yükleme
+     (kategori + geçerlilik — süresi geçen kırmızı), yalnız **kendi belgesine**
+     "+ Versiyon"; RFQ detayında EXIMERA'nın yüklediği RFQ belgeleri **İndir**
+     linkiyle görünür (başka acentenin belgesi görünmez — 404),
+   - Acente yüzünde operasyon detayında eksik kategori uyarısı çipleri + o kategoriye
+     hızlı yükleme; Dashboard'da **"Bekleyen Belgeler"** sayacı.
 8. **v43 — Gemi Acentesi Portalı (S1 Paket 1):**
    - Admin panelinde (İç Birim) sidebar'da **"Gemi Acentesi"** satırı (S1 rozeti)
      → **Özet** stat kartları; **Acenteler** sekmesinden "+ Yeni Acente" ile gerçek
@@ -225,7 +243,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a (v43) olmalı (yeni indirme GEREKMEZ)
+# → yine a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d (v45) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

@@ -16,7 +16,10 @@
  *  - Tüm yazma işlemleri ship_audit'e kaydedilir.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import multer from 'multer';
 import { getMainStore, getShipStore } from './database';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 
@@ -92,6 +95,58 @@ export function opStagesFor(opType: string | null | undefined): string[] {
   return [...DEFAULT_OP_STAGES];
 }
 
+/* ── S3 (v45): Doküman yönetimi — 15 kategori (§9) ── */
+export const SHIP_DOC_CATEGORIES: [string, string][] = [
+  ['rfq_documents', 'RFQ Belgeleri'], ['vessel_documents', 'Gemi Belgeleri'],
+  ['port_documents', 'Liman Belgeleri'], ['cargo_documents', 'Yük Belgeleri'],
+  ['shipping_documents', 'Sevkiyat Belgeleri'], ['customs_documents', 'Gümrük Belgeleri'],
+  ['agency_documents', 'Acente Belgeleri'], ['insurance_documents', 'Sigorta Belgeleri'],
+  ['financial_documents', 'Finansal Belgeler'], ['pda', 'PDA'],
+  ['fda', 'FDA'], ['invoices', 'Faturalar'],
+  ['payment_receipts', 'Ödeme Makbuzları'], ['inspection_reports', 'Denetim Raporları'],
+  ['damage_reports', 'Hasar Raporları'],
+];
+export const SHIP_DOC_CATEGORY_KEYS = new Set(SHIP_DOC_CATEGORIES.map(([k]) => k));
+export const SHIP_DOC_CATEGORY_LABELS: Record<string, string> = Object.fromEntries(SHIP_DOC_CATEGORIES);
+const SHIP_UPLOAD_DIR = path.join(process.cwd(), 'data', 'uploads', 'ship');
+fs.mkdirSync(SHIP_UPLOAD_DIR, { recursive: true });
+const SHIP_DOC_EXTENSIONS: Record<string, string> = {
+  'application/pdf': 'pdf', 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp',
+  'application/zip': 'zip', 'application/x-zip-compressed': 'zip', 'text/plain': 'txt', 'text/csv': 'csv',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+};
+const SHIP_DOC_MAX_BYTES = 10 * 1024 * 1024;
+const shipDocUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, SHIP_UPLOAD_DIR),
+    filename: (_req, file, cb) => {
+      const ext = SHIP_DOC_EXTENSIONS[file.mimetype] || 'bin';
+      cb(null, `${Date.now()}-${randomUUID().slice(0, 8)}.${ext}`);
+    },
+  }),
+  limits: { fileSize: SHIP_DOC_MAX_BYTES, files: 1 },
+  fileFilter: (_req, file, cb) => cb(null, !!SHIP_DOC_EXTENSIONS[file.mimetype]),
+}).single('file');
+const shipDocUploadMw = (req: Request, res: Response, next: NextFunction) => shipDocUpload(req, res, (err: unknown) => {
+  if (err) { res.status(400).json({ error: err instanceof Error ? err.message : 'Dosya yüklenemedi (maks 10MB; pdf/jpg/png/webp/zip/txt/csv/doc/xls).' }); return; }
+  next();
+});
+function docMagicBytesOk(mime: string, head: Buffer): boolean {
+  if (mime === 'application/pdf') return head.subarray(0, 5).toString('latin1') === '%PDF-';
+  if (mime === 'image/png') return head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG';
+  if (mime === 'image/jpeg') return head[0] === 0xff && head[1] === 0xd8;
+  if (mime.startsWith('image/webp')) return head.subarray(0, 4).toString('latin1') === 'RIFF';
+  if (mime === 'application/zip' || mime === 'application/x-zip-compressed') return head[0] === 0x50 && head[1] === 0x4b;
+  return true;
+}
+function safeUnlinkShip(p0: string | null | undefined) { if (p0) { try { fs.unlinkSync(path.join(SHIP_UPLOAD_DIR, path.basename(p0))); } catch { /* yoksa sorun değil */ } } }
+function sha256File(abs: string): string {
+  const buf = fs.readFileSync(abs);
+  return createHash('sha256').update(buf).digest('hex');
+}
+type UploadReq = Request & { file?: { path: string; filename: string; originalname: string; mimetype: string; size: number } };
+
 /* ── Yardımcılar (portalRouter desenleri) ─────────────────────────────────── */
 function cookie(req: Request, name: string): string {
   const h = req.headers.cookie; if (!h) return '';
@@ -163,6 +218,7 @@ function requireInternal(req: Request, res: Response, next: NextFunction) {
 /** Acente-yüzü aksiyon rolleri (Master §4.2): teklif yazma + operasyon güncelleme ayrı küme. */
 const CAN_QUOTE = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing']);
 const CAN_OPS = new Set(['ship_agency_admin', 'ship_agency_ops']);
+const CAN_DOCS = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_docs']);
 function requireAgencyPerm(req: Request, res: Response, perms: Set<string>) {
   const s = res.locals.shipUser as ShipSession;
   if (s.internal || perms.has(s.role)) return true;
@@ -504,11 +560,16 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     await db.db.prepare("UPDATE ship_rfqs SET status='viewed', updated_at=? WHERE id=? AND status='sent' AND (SELECT COUNT(*) FROM ship_quotations WHERE rfq_id=?)=0").run(now, String(rfq.id), String(rfq.id));
     const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
     payload.myQuote = myQuote ? mapQuote(myQuote) : null;
+    // S3: RFQ belgeleri — iç birimin ekledikleri + kendi yükledikleri (diğer acentenin belgesi GÖRÜNMEZ)
+    const rfqDocs = await db.db.prepare("SELECT * FROM ship_documents WHERE scope='rfq' AND rfq_id=? AND deleted_at IS NULL AND (owner_side='internal' OR agency_id=?) ORDER BY created_at DESC").all(String(rfq.id), String(s.agencyId)) as Record<string, unknown>[];
+    payload.documents = rfqDocs.map(mapDoc);
   } else {
     const agencies = await db.db.prepare('SELECT m.agency_id,m.status,m.viewed_at,m.quoted_at,a.name FROM ship_rfq_agencies m JOIN ship_agencies a ON a.id=m.agency_id WHERE m.rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
     payload.agencies = agencies.map(a => ({ agencyId: a.agency_id, name: a.name, status: a.status, viewedAt: a.viewed_at, quotedAt: a.quoted_at }));
     const quotes = await db.db.prepare(`SELECT qt.*, a.name AS agency_name FROM ship_quotations qt JOIN ship_agencies a ON a.id=qt.agency_id WHERE qt.rfq_id=? ORDER BY qt.total`).all(String(rfq.id)) as Record<string, unknown>[];
     payload.quotations = quotes.map(q => ({ ...mapQuote(q), agencyName: q.agency_name, agencyId: q.agency_id }));
+    const rfqDocs = await db.db.prepare("SELECT * FROM ship_documents WHERE scope='rfq' AND rfq_id=? AND deleted_at IS NULL ORDER BY created_at DESC").all(String(rfq.id)) as Record<string, unknown>[];
+    payload.documents = rfqDocs.map(mapDoc);
   }
   res.json(payload);
 });
@@ -941,16 +1002,18 @@ shipRouter.get('/operations', async (req, res) => {
   const { page, pageSize, offset, q: likeQ, status } = pageParams(req);
   const qWhere = likeQ ? " AND (o.op_no LIKE ? ESCAPE '\\' OR o.vessel_name LIKE ? ESCAPE '\\' OR o.port_name LIKE ? ESCAPE '\\')" : '';
   const statusWhere = status ? ' AND o.status=?' : '';
+  const dirF = ['import', 'export', 'transit'].includes(String(req.query.direction)) ? String(req.query.direction) : '';
+  const dirWhere = dirF ? ' AND o.direction=?' : '';
   if (s.internal) {
-    const where = 'WHERE o.deleted_at IS NULL' + statusWhere + qWhere;
-    const params: any[] = [...(status ? [status] : []), ...(likeQ ? [likeQ, likeQ, likeQ] : [])];
+    const where = 'WHERE o.deleted_at IS NULL' + statusWhere + dirWhere + qWhere;
+    const params: any[] = [...(status ? [status] : []), ...(dirF ? [dirF] : []), ...(likeQ ? [likeQ, likeQ, likeQ] : [])];
     const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_operations o ${where}`).get(...params) as { c: number }).c) || 0;
     const rows = await db.db.prepare(`SELECT o.*, a.name AS agency_name FROM ship_operations o JOIN ship_agencies a ON a.id=o.agency_id ${where} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
     res.json({ operations: rows.map(r => mapOpRow(r, true)), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
     return;
   }
-  const where = 'WHERE o.agency_id=? AND o.deleted_at IS NULL' + statusWhere + qWhere;
-  const params: any[] = [s.agencyId, ...(status ? [status] : []), ...(likeQ ? [likeQ, likeQ, likeQ] : [])];
+  const where = 'WHERE o.agency_id=? AND o.deleted_at IS NULL' + statusWhere + dirWhere + qWhere;
+  const params: any[] = [s.agencyId, ...(status ? [status] : []), ...(dirF ? [dirF] : []), ...(likeQ ? [likeQ, likeQ, likeQ] : [])];
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_operations o ${where}`).get(...params) as { c: number }).c) || 0;
   const rows = await db.db.prepare(`SELECT o.* FROM ship_operations o ${where} ORDER BY o.created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
   res.json({ operations: rows.map(r => mapOpRow(r, false)), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
@@ -983,6 +1046,15 @@ shipRouter.get('/operations/:id', async (req, res) => {
   }
   const taskWhere = s.internal ? '' : " AND assigned_role='agency'";
   const tasks = await db.db.prepare(`SELECT id,title,assigned_role,due_date,status,done_at,done_by,created_by,created_at FROM ship_operation_tasks WHERE operation_id=? AND deleted_at IS NULL${taskWhere} ORDER BY created_at`).all(String(row.id)) as Record<string, unknown>[];
+  // S3: operasyon belgeleri (izin filtreli) + gereksinim/eksik listesi
+  const access = docAccessWhere(s);
+  const docRows = await db.db.prepare(`SELECT * FROM ship_documents WHERE operation_id=? AND ${access.clause} ORDER BY created_at DESC`).all(String(row.id), ...access.params) as Record<string, unknown>[];
+  const reqRows = await db.db.prepare('SELECT id,category FROM ship_document_requirements WHERE operation_id=?').all(String(row.id)) as { id: string; category: string }[];
+  const docRequirements: Record<string, unknown>[] = [];
+  for (const r0 of reqRows) {
+    const has = await db.db.prepare("SELECT COUNT(*) c FROM ship_documents WHERE scope='operation' AND operation_id=? AND category=? AND deleted_at IS NULL").get(String(row.id), String(r0.category)) as { c: number };
+    docRequirements.push({ id: r0.id, category: r0.category, categoryLabel: SHIP_DOC_CATEGORY_LABELS[String(r0.category)] || r0.category, missing: !Number(has.c) });
+  }
   res.json({
     ...mapOpRow(row, s.internal),
     ...(s.internal ? { agencyName: (await db.db.prepare('SELECT name FROM ship_agencies WHERE id=?').get(String(row.agency_id)) as { name: string } | undefined)?.name } : {}),
@@ -990,6 +1062,8 @@ shipRouter.get('/operations/:id', async (req, res) => {
     portCalls,
     tasks: tasks.map(t => ({ id: t.id, title: t.title, assignedRole: t.assigned_role, dueDate: t.due_date, status: t.status, doneAt: t.done_at, doneBy: t.done_by, createdBy: t.created_by, createdAt: t.created_at })),
     stages: opStagesFor(row.op_type as string | null),
+    documents: docRows.map(mapDoc),
+    docRequirements,
   });
 });
 
@@ -1054,6 +1128,271 @@ shipRouter.patch('/operations/:id/notes', async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ── Dokümanlar (S3 — §9): 15 kategori, versiyon/onay, indirme logu ───────── */
+function mapDoc(d: Record<string, unknown>) {
+  return {
+    id: d.id, docNo: d.doc_no, category: d.category, categoryLabel: SHIP_DOC_CATEGORY_LABELS[String(d.category)] || d.category,
+    title: d.title, scope: d.scope, rfqId: d.rfq_id, operationId: d.operation_id,
+    agencyId: d.agency_id, ownerSide: d.owner_side, versionNo: d.version_no,
+    fileName: d.file_name, mimeType: d.mime_type, fileSize: d.file_size, sha256: d.sha256,
+    status: d.status, reviewedBy: d.reviewed_by, reviewedAt: d.reviewed_at, reviewNote: d.review_note,
+    validUntil: d.valid_until, description: d.description, uploadedBy: d.uploaded_by,
+    createdAt: d.created_at, updatedAt: d.updated_at,
+  };
+}
+
+/** Acente erişim cümlesi: atandığı RFQ'nun iç-birim belgeleri + kendi yükledikleri +
+ *  kendi operasyonları + kendi acente belgeleri. Yan acentenin belgesi asla görünmez. */
+function docAccessWhere(s: ShipSession): { clause: string; params: any[] } {
+  if (s.internal) return { clause: 'deleted_at IS NULL', params: [] };
+  const aid = s.agencyId!;
+  return { clause: `deleted_at IS NULL AND (
+      (scope='rfq' AND rfq_id IN (SELECT rfq_id FROM ship_rfq_agencies WHERE agency_id=?) AND (owner_side='internal' OR agency_id=?))
+      OR (scope='operation' AND operation_id IN (SELECT id FROM ship_operations WHERE agency_id=?))
+      OR (scope='agency' AND agency_id=?))`, params: [aid, aid, aid, aid] };
+}
+
+async function docAccessible(s: ShipSession, doc: Record<string, unknown>): Promise<boolean> {
+  if (s.internal) return true;
+  const db = getShipStore();
+  const aid = s.agencyId!;
+  if (String(doc.scope) === 'rfq' && doc.rfq_id) {
+    const assigned = await db.db.prepare('SELECT id FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(String(doc.rfq_id), aid) as { id: string } | undefined;
+    return !!assigned && (String(doc.owner_side) === 'internal' || String(doc.agency_id) === aid);
+  }
+  if (String(doc.scope) === 'operation' && doc.operation_id) {
+    const op = await db.db.prepare('SELECT agency_id FROM ship_operations WHERE id=?').get(String(doc.operation_id)) as { agency_id: string } | undefined;
+    return !!op && String(op.agency_id) === aid;
+  }
+  return String(doc.scope) === 'agency' && String(doc.agency_id) === aid;
+}
+
+function docMagicCheck(file: UploadReq['file']): { abs: string; sha: string } | undefined {
+  if (!file) return undefined;
+  const fd = fs.openSync(file.path, 'r');
+  const head = Buffer.alloc(8); fs.readSync(fd, head, 0, 8, 0); fs.closeSync(fd);
+  if (!docMagicBytesOk(file.mimetype, head)) { safeUnlinkShip(file.path); return undefined; }
+  return { abs: file.path, sha: sha256File(file.path) };
+}
+
+shipRouter.post('/documents', shipDocUploadMw, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const b = req.body || {};
+  const file = (req as UploadReq).file;
+  if (!file) { res.status(400).json({ error: 'Dosya zorunlu (pdf/jpg/png/webp/zip/txt/csv/doc/xls, maks 10MB).' }); return; }
+  const magic = docMagicCheck(file);
+  if (!magic) { res.status(400).json({ error: 'Dosya içeriği türüyle uyuşmuyor.' }); return; }
+  const category = String(b.category || '');
+  if (!SHIP_DOC_CATEGORY_KEYS.has(category)) { safeUnlinkShip(file.path); res.status(400).json({ error: 'Geçersiz belge kategorisi.' }); return; }
+  const title = str(b.title, 200);
+  if (!title) { safeUnlinkShip(file.path); res.status(400).json({ error: 'Belge başlığı zorunludur.' }); return; }
+  const scope = ['rfq', 'operation', 'agency'].includes(String(b.scope)) ? String(b.scope) : 'agency';
+  const isInternal = s.internal;
+  let rfqId: string | null = null; let operationId: string | null = null; let agencyId: string | null = null; let ownerSide = 'agency';
+  if (scope === 'rfq') {
+    rfqId = String(b.rfqId || '');
+    const rfq = await db.db.prepare('SELECT id,rfq_no FROM ship_rfqs WHERE id=? AND deleted_at IS NULL').get(rfqId) as { id: string; rfq_no: string } | undefined;
+    if (!rfq) { safeUnlinkShip(file.path); res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+    if (!isInternal) {
+      if (!requireAgencyPerm(req, res, CAN_DOCS)) { safeUnlinkShip(file.path); return; }
+      const assigned = await db.db.prepare('SELECT id FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(rfqId, s.agencyId) as { id: string } | undefined;
+      if (!assigned) { safeUnlinkShip(file.path); res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+      agencyId = s.agencyId;
+    } else { ownerSide = 'internal'; agencyId = str(b.agencyId, 64) || null; }
+  } else if (scope === 'operation') {
+    operationId = String(b.operationId || '');
+    const op = await db.db.prepare('SELECT id,op_no,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(operationId) as { id: string; op_no: string; agency_id: string } | undefined;
+    if (!op) { safeUnlinkShip(file.path); res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+    if (!isInternal) {
+      if (!requireAgencyPerm(req, res, CAN_DOCS)) { safeUnlinkShip(file.path); return; }
+      if (op.agency_id !== s.agencyId) { safeUnlinkShip(file.path); res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+      agencyId = s.agencyId;
+    } else { ownerSide = 'internal'; agencyId = str(b.agencyId, 64) || op.agency_id; }
+  } else {
+    if (!isInternal) {
+      if (!requireAgencyPerm(req, res, CAN_DOCS)) { safeUnlinkShip(file.path); return; }
+      agencyId = s.agencyId;
+    } else { ownerSide = 'internal'; agencyId = str(b.agencyId, 64) || null; }
+  }
+  const validUntil = str(b.validUntil, 10);
+  if (validUntil && !/^\d{4}-\d{2}-\d{2}$/.test(validUntil)) { safeUnlinkShip(file.path); res.status(400).json({ error: 'Geçerlilik tarihi YYYY-MM-DD olmalı.' }); return; }
+  const id = randomUUID();
+  let docNo = '';
+  await db.transaction(async () => {
+    const n = Number((await db.db.prepare("SELECT COALESCE(MAX(CAST(SUBSTR(doc_no,-6) AS INTEGER)),0) c FROM ship_documents WHERE doc_no LIKE 'EXM-DOC-%'").get() as { c: number }).c) + 1;
+    docNo = padNo('EXM-DOC', n);
+    await db.db.prepare(`INSERT INTO ship_documents(id,doc_no,category,title,scope,rfq_id,operation_id,agency_id,owner_side,version_no,file_path,file_name,mime_type,file_size,sha256,status,valid_until,description,uploaded_by,created_at)
+        VALUES(?,?,?,?,?,?,?,?,?,1,?,?,?,?,?,'uploaded',?,?,?,?)`)
+      .run(id, docNo, category, title, scope, rfqId, operationId, agencyId, ownerSide,
+        file.filename, file.originalname.slice(0, 200), file.mimetype, file.size, magic.sha,
+        validUntil, str(b.description, 1000), s.username, new Date().toISOString());
+  });
+  audit('ship.document.created', { docNo, title, category, scope, fileName: file.originalname.slice(0, 80) }, { agencyId, actor: s.username });
+  res.status(201).json({ id, docNo });
+});
+
+shipRouter.get('/documents', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const { page, pageSize, offset, q } = pageParams(req);
+  const access = docAccessWhere(s);
+  const scopeF = ['rfq', 'operation', 'agency'].includes(String(req.query.scope)) ? String(req.query.scope) : '';
+  const catF = String(req.query.category || '').trim();
+  const statusF = ['uploaded', 'approved', 'rejected'].includes(String(req.query.status)) ? String(req.query.status) : '';
+  const rfqF = String(req.query.rfqId || '').trim();
+  const opF = String(req.query.operationId || '').trim();
+  const likeQ = q ? like(q) : null;
+  let where = `WHERE ${access.clause}`;
+  const params: any[] = [...access.params];
+  if (scopeF) { where += ' AND scope=?'; params.push(scopeF); }
+  if (catF && SHIP_DOC_CATEGORY_KEYS.has(catF)) { where += ' AND category=?'; params.push(catF); }
+  if (statusF) { where += ' AND status=?'; params.push(statusF); }
+  if (rfqF) { where += ' AND rfq_id=?'; params.push(rfqF); }
+  if (opF) { where += ' AND operation_id=?'; params.push(opF); }
+  if (likeQ) { where += " AND (title LIKE ? ESCAPE '\\' OR file_name LIKE ? ESCAPE '\\' OR doc_no LIKE ? ESCAPE '\\')"; params.push(likeQ, likeQ, likeQ); }
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_documents ${where}`).get(...params) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT * FROM ship_documents ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
+  res.json({ documents: rows.map(mapDoc), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
+});
+
+shipRouter.get('/documents/:id/file', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const doc = await db.db.prepare('SELECT * FROM ship_documents WHERE id=?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!doc || String(doc.deleted_at ?? '') || !(await docAccessible(s, doc))) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  const abs = path.join(SHIP_UPLOAD_DIR, path.basename(String(doc.file_path)));
+  if (!fs.existsSync(abs)) { res.status(404).json({ error: 'Dosya diskte bulunamadı.' }); return; }
+  // İndirme logu (§9) — kim, ne zaman, hangi rol/yan
+  await db.db.prepare('INSERT INTO ship_document_downloads(id,document_id,viewer,viewer_role,viewer_side,ip,user_agent,created_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(randomUUID(), String(doc.id), s.username, s.role, s.internal ? 'internal' : 'agency',
+      String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').slice(0, 60),
+      String(req.headers['user-agent'] || '').slice(0, 200), new Date().toISOString());
+  audit('ship.document.downloaded', { docNo: doc.doc_no, title: doc.title, by: s.username }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  res.download(abs, String(doc.file_name || path.basename(abs)));
+});
+
+shipRouter.get('/documents/:id/downloads', requireInternal, async (req, res) => {
+  const rows = await getShipStore().db.prepare('SELECT viewer,viewer_role,viewer_side,ip,created_at FROM ship_document_downloads WHERE document_id=? ORDER BY created_at DESC LIMIT 100').all(String(req.params.id)) as Record<string, unknown>[];
+  res.json({ downloads: rows.map(r => ({ viewer: r.viewer, role: r.viewer_role, side: r.viewer_side, ip: r.ip, createdAt: r.created_at })) });
+});
+
+shipRouter.post('/documents/:id/versions', shipDocUploadMw, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const file = (req as UploadReq).file;
+  if (!file) { res.status(400).json({ error: 'Dosya zorunlu.' }); return; }
+  const magic = docMagicCheck(file);
+  if (!magic) { res.status(400).json({ error: 'Dosya içeriği türüyle uyuşmuyor.' }); return; }
+  const doc = await db.db.prepare('SELECT * FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!doc || !(await docAccessible(s, doc))) { safeUnlinkShip(file.path); res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  if (!s.internal && !requireAgencyPerm(req, res, CAN_DOCS)) { safeUnlinkShip(file.path); return; }
+  if (!s.internal && (String(doc.owner_side) !== 'agency' || String(doc.agency_id) !== s.agencyId)) {
+    safeUnlinkShip(file.path); res.status(403).json({ error: 'EXIMERA belgesine versiyon ekleyemezsiniz.' }); return;
+  }
+  const nextVersion = Number(doc.version_no) + 1;
+  const now = new Date().toISOString();
+  await db.transaction(async () => {
+    await db.db.prepare('INSERT INTO ship_document_versions(id,document_id,version_no,file_path,file_name,mime_type,file_size,sha256,note,uploaded_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+      .run(String(randomUUID()), String(doc.id), Number(doc.version_no), String(doc.file_path), (doc.file_name as string | null) ?? null, (doc.mime_type as string | null) ?? null, (doc.file_size as number | null) ?? null, (doc.sha256 as string | null) ?? null, str((req.body || {}).note, 500), String(doc.uploaded_by ?? ''), now);
+    await db.db.prepare("UPDATE ship_documents SET version_no=?,file_path=?,file_name=?,mime_type=?,file_size=?,sha256=?,status='uploaded',uploaded_by=?,updated_at=? WHERE id=?")
+      .run(nextVersion, file.filename, file.originalname.slice(0, 200), file.mimetype, file.size, magic.sha, s.username, now, String(doc.id));
+  });
+  audit('ship.document.versioned', { docNo: doc.doc_no, from: doc.version_no, to: nextVersion }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  res.json({ ok: true, version: nextVersion });
+});
+
+shipRouter.post('/documents/:id/approve', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const doc = await db.db.prepare('SELECT id,doc_no,title,status,agency_id FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  const s = res.locals.shipUser as ShipSession;
+  const decision = String((req.body || {}).decision || '');
+  if (!['approved', 'rejected'].includes(decision)) { res.status(400).json({ error: 'Karar approved veya rejected olmalı.' }); return; }
+  await db.db.prepare('UPDATE ship_documents SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
+    .run(decision, s.username, new Date().toISOString(), str((req.body || {}).note, 500), new Date().toISOString(), String(doc.id));
+  audit('ship.document.approved', { docNo: doc.doc_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  res.json({ ok: true, status: decision });
+});
+
+shipRouter.patch('/documents/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const doc = await db.db.prepare('SELECT * FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!doc || !(await docAccessible(s, doc))) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  if (!s.internal && (String(doc.owner_side) !== 'agency' || String(doc.agency_id) !== s.agencyId)) {
+    res.status(403).json({ error: 'EXIMERA belgesini düzenleyemezsiniz.' }); return;
+  }
+  const b = req.body || {};
+  const sets: string[] = []; const vals: any[] = [];
+  if (b.title !== undefined) { const t = str(b.title, 200); if (!t) { res.status(400).json({ error: 'Başlık boş olamaz.' }); return; } sets.push('title=?'); vals.push(t); }
+  if (b.category !== undefined) {
+    const c = String(b.category);
+    if (!SHIP_DOC_CATEGORY_KEYS.has(c)) { res.status(400).json({ error: 'Geçersiz kategori.' }); return; }
+    sets.push('category=?'); vals.push(c);
+  }
+  if (b.validUntil !== undefined) { const v = str(b.validUntil, 10); if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) { res.status(400).json({ error: 'Geçerlilik tarihi YYYY-MM-DD olmalı.' }); return; } sets.push('valid_until=?'); vals.push(v); }
+  if (b.description !== undefined) { sets.push('description=?'); vals.push(str(b.description, 1000)); }
+  if (!sets.length) { res.json({ ok: true }); return; }
+  sets.push('updated_at=?'); vals.push(new Date().toISOString(), String(doc.id));
+  await db.db.prepare(`UPDATE ship_documents SET ${sets.join(',')} WHERE id=?`).run(...vals);
+  audit('ship.document.updated', { docNo: doc.doc_no, fields: sets.slice(0, -1) }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  res.json({ ok: true });
+});
+
+shipRouter.delete('/documents/:id', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const doc = await db.db.prepare('SELECT id,doc_no,title,agency_id FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!doc) { res.status(404).json({ error: 'Belge bulunamadı.' }); return; }
+  const s = res.locals.shipUser as ShipSession;
+  await db.db.prepare('UPDATE ship_documents SET deleted_at=?, updated_at=? WHERE id=?').run(new Date().toISOString(), new Date().toISOString(), String(doc.id));
+  audit('ship.document.deleted', { docNo: doc.doc_no, title: doc.title }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  res.json({ ok: true });
+});
+
+/* ── Belge gereksinimleri (S3 — §7: kontrol listesi sabit DEĞİL, operasyon bazlı tanımlanır) ── */
+shipRouter.get('/operations/:id/requirements', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const op = await db.db.prepare('SELECT id,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!op || (!s.internal && op.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const reqs = await db.db.prepare('SELECT id,category,note,created_by,created_at FROM ship_document_requirements WHERE operation_id=?').all(String(op.id)) as Record<string, unknown>[];
+  const missing = [] as string[];
+  const items = [] as Record<string, unknown>[];
+  for (const r0 of reqs) {
+    const has = await db.db.prepare("SELECT COUNT(*) c FROM ship_documents WHERE scope='operation' AND operation_id=? AND category=? AND deleted_at IS NULL").get(String(op.id), String(r0.category)) as { c: number };
+    const isMissing = !Number(has.c);
+    if (isMissing) missing.push(String(r0.category));
+    items.push({ id: r0.id, category: r0.category, categoryLabel: SHIP_DOC_CATEGORY_LABELS[String(r0.category)] || r0.category, note: r0.note, missing: isMissing, createdAt: r0.created_at });
+  }
+  res.json({ requirements: items, missingCategories: missing });
+});
+
+shipRouter.post('/operations/:id/requirements', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const op = await db.db.prepare('SELECT id,op_no FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!op) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const category = String((req.body || {}).category || '');
+  if (!SHIP_DOC_CATEGORY_KEYS.has(category)) { res.status(400).json({ error: 'Geçersiz belge kategorisi.' }); return; }
+  try {
+    await db.db.prepare('INSERT INTO ship_document_requirements(id,operation_id,category,note,created_by,created_at) VALUES(?,?,?,?,?,?)')
+      .run(randomUUID(), String(op.id), category, str((req.body || {}).note, 500), s.username, new Date().toISOString());
+  } catch { res.status(400).json({ error: 'Bu kategori bu operasyon için zaten istenmiş.' }); return; }
+  audit('ship.docreq.created', { opNo: op.op_no, category }, { actor: s.username });
+  res.status(201).json({ ok: true });
+});
+
+shipRouter.delete('/operations/:id/requirements/:reqId', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const r0 = await db.db.prepare('SELECT id,category,operation_id FROM ship_document_requirements WHERE id=? AND operation_id=?').get(String(req.params.reqId), String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!r0) { res.status(404).json({ error: 'Gereksinim bulunamadı.' }); return; }
+  const s = res.locals.shipUser as ShipSession;
+  await db.db.prepare('DELETE FROM ship_document_requirements WHERE id=?').run(String(r0.id));
+  audit('ship.docreq.deleted', { operationId: r0.operation_id, category: r0.category }, { actor: s.username });
+  res.json({ ok: true });
+});
+
 /* ── Dashboard + profil + audit ──────────────────────────────────────────── */
 shipRouter.get('/dashboard', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
@@ -1073,6 +1412,7 @@ shipRouter.get('/dashboard', async (req, res) => {
       awardedValue: money2((await db.db.prepare("SELECT COALESCE(SUM(total),0) t FROM ship_quotations WHERE status='awarded'").get() as { t: number }).t),
       rfqsExpired: await g("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status='expired'"),
       rfqsDueSoon: Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status IN ('sent','viewed','in_preparation','quoted','partially_quoted') AND deadline IS NOT NULL AND deadline >= ? AND deadline <= ?").get(today, new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)) as { c: number }).c) || 0,
+      docsAwaitingApproval: await g("SELECT COUNT(*) c FROM ship_documents WHERE deleted_at IS NULL AND status='uploaded'"),
     };
     const recentRfqs = await db.db.prepare('SELECT id,rfq_no,title,status,deadline,port_name,vessel_name,created_at FROM ship_rfqs WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 6').all() as Record<string, unknown>[];
     const recentOps = await db.db.prepare('SELECT o.id,o.op_no,o.status,o.vessel_name,o.port_name,o.eta,a.name AS agency_name FROM ship_operations o JOIN ship_agencies a ON a.id=o.agency_id WHERE o.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 6').all() as Record<string, unknown>[];
@@ -1089,6 +1429,7 @@ shipRouter.get('/dashboard', async (req, res) => {
     opsActive: await g("SELECT COUNT(*) c FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled')", aid),
     opsClosed: await g("SELECT COUNT(*) c FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status='closed'", aid),
     opsLate: await g(`SELECT COUNT(*) c FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled') AND eta IS NOT NULL AND eta < '${today}'`, aid),
+    docsMissing: Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_document_requirements r WHERE r.operation_id IN (SELECT id FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled')) AND (SELECT COUNT(*) FROM ship_documents d WHERE d.scope='operation' AND d.operation_id=r.operation_id AND d.category=r.category AND d.deleted_at IS NULL)=0`).get(aid) as { c: number }).c) || 0,
   };
   const upcoming = await db.db.prepare("SELECT op_no,vessel_name,port_name,eta,status FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled') ORDER BY CASE WHEN eta IS NULL THEN 1 ELSE 0 END, eta LIMIT 5").all(aid) as Record<string, unknown>[];
   const recentRfqs = await db.db.prepare("SELECT r.id,r.rfq_no,r.title,r.status,r.deadline,m.status AS my_status FROM ship_rfqs r JOIN ship_rfq_agencies m ON m.rfq_id=r.id WHERE m.agency_id=? AND r.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 6").all(aid) as Record<string, unknown>[];

@@ -112,11 +112,36 @@ müşteri alanı sızmıyor.
 eylemleri: ship.portcall.created/event/updated, ship.task.created/updated,
 ship.operation.extra_created, ship.rfq.expired.
 
+## 8. S3 PAKET DENETİMİ (v45 — Doküman Yönetimi)
+
+| Master kararı | Durum | Kanıt (smoke 2026-12-19) |
+|---|---|---|
+| §9 Doküman yönetimi: 15 kategori + kapsamlı yükleme | ✅ TAM | rfq/operation/agency scope'ları; 10MB + mime whitelist + magic-bytes + sha256; EXM-DOC-2026-000001…000004 üretildi |
+| Versiyon akışı: yeni sürüm → eski arşive, onay sıfırlanır | ✅ TAM | v2 yükleme: ship_document_versions arşivi + status 'uploaded'a döndü; sha değişti |
+| Onay akışı: acente onaylayamaz; red gerekçeli | ✅ TAM | admin approve 200; acente approve **403**; red gerekçesi mapDoc reviewNote ile acenteye görünür |
+| İndirme logu (kim/rol/taraf/ip) | ✅ TAM | saigon indirmesi log'a düştü; /downloads internal-only |
+| İzolasyon: acente yalnız kendi + atanmış RFQ'nun internal belgeleri | ✅ TAM | saigon→mersin belgesi **404**; saigon listesinde agency belgesi **0**; agency scope mersin belgesi saigona sızmadı |
+| Operasyon belge gereksinimleri + eksik uyarı | ✅ TAM | customs karşılandı/port EKSİK hesabı; duplicate gereksinim **400**; dashboard docsMissing:1 |
+| RFQ dosya ekleri (scope=rfq) acenteye görünür | ✅ TAM | RFQ detail documents; acente internal RFQ belgesini **indirme 200** |
+| Audit gerçek olaylar | ✅ TAM | ship.document.created/versioned/approved/updated/deleted/downloaded + ship.docreq.created/deleted |
+| Mock/uydurma YASAK | ✅ TAM | boş listeler "Belge yok"; sayaçlar gerçek COUNT |
+
+**S3'te yakalanan/düzeltilen bulgular:** ① acente yükleme rol kümesi iç rol adlarıyla
+yazılmıştı (admin/ops/docs) → tüm acente yüklemeleri sessiz 403 — smoke run 1 yakaladı,
+`ship_agency_*` ile düzeltildi (rol kümeleri SHIP_ROLES değerleriyle doğrulanmalı);
+② UI belge çağrıları yanlış `/api/admin/ship/*` yoluna yazılmıştı — gerçek mount
+`/api/shipagency/*`; ③ TS2769 (randomUUID + Record kolon cast'leri); ④ indirme logu
+yanıt alan adları (downloads/role/side). İzolasyon regregesyonu yok: yabancı belge 404,
+acente approve 403, yabancı operasyon 404 devam ediyor.
+
+**S3 sonrası uç sayısı: 45** (34 + 11 belge/gereksinim ucu) · **ship.sqlite tablo: 16
+(şema v3)** · dosya deposu: `data/uploads/ship/` (canlıda yedeklemeye dahil edilmeli).
+
 ## 6. SÜRÜM
 
 | Alan | Değer |
 |---|---|
-| Paket | v44 (S1 Paket 2 — S2) |
-| ship.sqlite şema | v2 — 12 tablo |
-| Uç sayısı | 34 (S1: 24 + S2: ek operasyon, portcall ×4, görev ×3, expire, dashboard/profile/audit/meta/me) |
-| Denetim tarihi | 2026-12-19 (S2 revizyonu) |
+| Paket | v45 (S3 — Doküman Yönetimi) |
+| ship.sqlite şema | v3 — 16 tablo (4 yeni belge tablosu) |
+| Uç sayısı | 45 (S2: 34 + S3: belge ×8, gereksinim ×3) |
+| Denetim tarihi | 2026-12-19 (S3 revizyonu) |

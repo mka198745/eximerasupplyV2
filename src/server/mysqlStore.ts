@@ -64,7 +64,7 @@ export class MySQLStore {
   /** SQLite DatabaseSync uyumlu async wrapper — router'lar db.db.prepare() kullanabilir */
   db: MySQLDbWrapper;
 
-  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' }) {
+  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' | 'insurance' }) {
     this.pool = createPool({
       host: config.host,
       port: config.port,
@@ -97,6 +97,7 @@ export class MySQLStore {
     if (this.config.role === 'portal') await this.ensurePortalSchema();
     if (this.config.role === 'uretici' || this.config.role === 'hizmet') await this.ensureWorkSchema();
     if (this.config.role === 'ship') await this.ensureShipSchema();
+    if (this.config.role === 'insurance') await this.ensureInsuranceSchema();
     await this.pool.query('SET FOREIGN_KEY_CHECKS=1');
   }
 
@@ -426,6 +427,124 @@ export class MySQLStore {
   }
 
   /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */
+  /** Sigorta Acenteleri Portalı şeması (v49 — S1): RFQ→Teklif→Karşılaştırma→Seçim→Poliçe. */
+  private async ensureInsuranceSchema() {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS insurance_agencies(
+        id VARCHAR(64) PRIMARY KEY,
+        code VARCHAR(40) NULL, name VARCHAR(200) NOT NULL, legal_name VARCHAR(200) NULL,
+        country VARCHAR(80) NULL, city VARCHAR(80) NULL, tax_id VARCHAR(60) NULL,
+        email VARCHAR(160) NULL, phone VARCHAR(60) NULL, contact_person VARCHAR(120) NULL,
+        website VARCHAR(200) NULL, address VARCHAR(400) NULL, notes TEXT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'approved', active INT NOT NULL DEFAULT 1,
+        created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ins_agencies_status (status, active)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_rfqs(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_no VARCHAR(40) NOT NULL UNIQUE,
+        title VARCHAR(200) NOT NULL,
+        commodity VARCHAR(160) NULL, product_desc TEXT NULL, hs_code VARCHAR(30) NULL,
+        transport_mode VARCHAR(20) NULL, incoterms VARCHAR(10) NULL,
+        origin_country VARCHAR(80) NULL, origin_port VARCHAR(120) NULL,
+        dest_country VARCHAR(80) NULL, dest_port VARCHAR(120) NULL, transit_route VARCHAR(400) NULL,
+        packing_type VARCHAR(120) NULL, container_type VARCHAR(60) NULL,
+        quantity DOUBLE NULL, unit VARCHAR(30) NULL, weight_kg DOUBLE NULL,
+        cargo_value DOUBLE NULL, currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        coverage_requested TEXT NULL, requested_limit DOUBLE NULL,
+        voyage_start VARCHAR(30) NULL, voyage_end VARCHAR(30) NULL,
+        special_notes TEXT NULL, internal_notes TEXT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft', priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_rfqs_status (status, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_rfq_agencies(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'assigned', viewed_at VARCHAR(30) NULL, responded_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_ins_rfq_agency (rfq_id, agency_id),
+        INDEX idx_ins_rfq_ag (agency_id, status),
+        CONSTRAINT fk_ins_rfq_ag_rfq FOREIGN KEY (rfq_id) REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+        CONSTRAINT fk_ins_rfq_ag_agency FOREIGN KEY (agency_id) REFERENCES insurance_agencies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_quotes(
+        id VARCHAR(64) PRIMARY KEY,
+        quote_no VARCHAR(40) NULL,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        revision INT NOT NULL DEFAULT 1,
+        insurer_company VARCHAR(200) NOT NULL, branch VARCHAR(40) NOT NULL, icc_clause VARCHAR(20) NULL,
+        insured_value BIGINT NOT NULL, currency VARCHAR(10) NOT NULL,
+        premium_rate_bp INT NOT NULL, rate_source VARCHAR(500) NOT NULL,
+        net_premium BIGINT NOT NULL, tax_bp INT NOT NULL DEFAULT 0,
+        tax_amount BIGINT NOT NULL DEFAULT 0, charges_amount BIGINT NOT NULL DEFAULT 0,
+        gross_premium BIGINT NOT NULL,
+        deductible BIGINT NULL, coverage_limit BIGINT NULL,
+        payment_terms VARCHAR(500) NULL, underwriting_notes TEXT NULL,
+        valid_until VARCHAR(30) NOT NULL, status VARCHAR(30) NOT NULL DEFAULT 'draft',
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_quotes_rfq (rfq_id, agency_id, revision)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_quote_coverages(
+        id VARCHAR(64) PRIMARY KEY,
+        quote_id VARCHAR(64) NOT NULL,
+        name VARCHAR(200) NOT NULL, description TEXT NULL,
+        coverage_limit BIGINT NULL, deductible BIGINT NULL, special_terms TEXT NULL,
+        seq INT NOT NULL DEFAULT 0,
+        INDEX idx_ins_qcov (quote_id),
+        CONSTRAINT fk_ins_qcov_quote FOREIGN KEY (quote_id) REFERENCES insurance_quotes(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_policies(
+        id VARCHAR(64) PRIMARY KEY,
+        policy_no VARCHAR(40) NOT NULL UNIQUE,
+        quote_id VARCHAR(64) NOT NULL,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        insurer_company VARCHAR(200) NOT NULL, branch VARCHAR(40) NOT NULL, icc_clause VARCHAR(20) NULL,
+        insured_value BIGINT NOT NULL, currency VARCHAR(10) NOT NULL,
+        premium_rate_bp INT NOT NULL, rate_source VARCHAR(500) NULL,
+        net_premium BIGINT NOT NULL, tax_amount BIGINT NOT NULL DEFAULT 0, charges_amount BIGINT NOT NULL DEFAULT 0,
+        gross_premium BIGINT NOT NULL,
+        deductible BIGINT NULL, coverage_limit BIGINT NULL,
+        start_date VARCHAR(30) NOT NULL, end_date VARCHAR(30) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft',
+        issued_by VARCHAR(64) NULL, issued_at VARCHAR(30) NULL, notes TEXT NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_policies_ag (agency_id, status), INDEX idx_ins_policies_quote (quote_id),
+        CONSTRAINT fk_ins_pol_quote FOREIGN KEY (quote_id) REFERENCES insurance_quotes(id),
+        CONSTRAINT fk_ins_pol_rfq FOREIGN KEY (rfq_id) REFERENCES insurance_rfqs(id),
+        CONSTRAINT fk_ins_pol_agency FOREIGN KEY (agency_id) REFERENCES insurance_agencies(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_policy_coverages(
+        id VARCHAR(64) PRIMARY KEY,
+        policy_id VARCHAR(64) NOT NULL,
+        name VARCHAR(200) NOT NULL, description TEXT NULL,
+        coverage_limit BIGINT NULL, deductible BIGINT NULL, special_terms TEXT NULL,
+        seq INT NOT NULL DEFAULT 0,
+        INDEX idx_ins_pcov (policy_id),
+        CONSTRAINT fk_ins_pcov_policy FOREIGN KEY (policy_id) REFERENCES insurance_policies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_rfq_messages(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NULL,
+        author_side VARCHAR(20) NOT NULL, author_name VARCHAR(120) NOT NULL,
+        body TEXT NOT NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_msg (rfq_id, created_at),
+        CONSTRAINT fk_ins_msg_rfq FOREIGN KEY (rfq_id) REFERENCES insurance_rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_audit(
+        id VARCHAR(64) PRIMARY KEY,
+        action VARCHAR(120) NOT NULL,
+        agency_id VARCHAR(64) NULL, agency_name VARCHAR(200) NULL, actor VARCHAR(120) NULL,
+        payload TEXT NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_audit (created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+    `);
+  }
+
   private async ensureWorkSchema() {
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS companies (

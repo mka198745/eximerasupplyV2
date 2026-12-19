@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
  *   - app/, src/, public/, scripts/, docs/
  *   - server.ts, next.config.ts, tsconfig.json
  *   - package.json, package-lock.json, .env.example, README.md, KURULUM.txt
- *   - data/*.sqlite        → hazır CMS + portal + ship (Gemi Acentesi) DB seti (WAL/SHM hariç)
+ *   - data/*.sqlite + eximera-insurance.db → hazır CMS + portal + ship + sigorta DB seti (WAL/SHM hariç)
  *
  * Hariç: .env*, .git, .next/cache, tmp/, sqlite_/ (legacy), data/backups,
  *        *.sqlite-wal / *.sqlite-shm (çalışma zamanı dosyaları)
@@ -66,7 +66,7 @@ cpSync(path.join(root, ".next"), path.join(staging, ".next"), {
 
 // data/ → modüler SQLite seti (ANA çekirdek + WXM vitrin + PORTAL portal)
 mkdirSync(path.join(staging, "data"), { recursive: true });
-for (const dbFile of ["eximera.sqlite", "wxm.sqlite", "portal.sqlite", "ship.sqlite"]) {
+for (const dbFile of ["eximera.sqlite", "wxm.sqlite", "portal.sqlite", "ship.sqlite", "eximera-insurance.db"]) {
   const srcDb = path.join(root, "data", dbFile);
   if (existsSync(srcDb)) cpSync(srcDb, path.join(staging, "data", dbFile));
 }

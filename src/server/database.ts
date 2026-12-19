@@ -32,7 +32,7 @@ import { ALL_SYSTEM_PAGES } from '../wxm/data/allSystemPages';
 import { DEFAULT_BLOG_POSTS, DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOG_TAGS } from '../wxm/data/defaultBlog';
 import { DEFAULT_ICON_LIBRARY } from '../wxm/data/defaultIconLibrary';
 
-export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship';
+export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' | 'insurance';
 
 export const PUBLIC_KEYS = new Set(['wxm_header','wxm_footer','wxm_themes','wxm_active_theme_id','wxm_pages','wxm_media','wxm_icon_library','wxm_blog_posts','wxm_blog_categories','wxm_blog_tags','wxm_blog_comments','wxm_blog_enabled']);
 export const PREF_KEYS = new Set(['eximera_theme','eximera_lang']);
@@ -59,6 +59,7 @@ export function sqlitePathFor(role: StoreRole): string {
   if (role === 'uretici') return process.env.SQLITE_URETICI_PATH || path.join(dir, 'uretici.sqlite');
   if (role === 'hizmet') return process.env.SQLITE_HIZMET_PATH || path.join(dir, 'hizmet.sqlite');
   if (role === 'ship') return process.env.SQLITE_SHIP_PATH || path.join(dir, 'ship.sqlite');
+  if (role === 'insurance') return process.env.SQLITE_INSURANCE_PATH || path.join(dir, 'eximera-insurance.db');
   return process.env.SQLITE_PORTAL_PATH || path.join(dir, 'portal.sqlite');
 }
 
@@ -69,6 +70,7 @@ export function mysqlDatabaseFor(role: StoreRole): string {
   if (role === 'uretici') return process.env.MYSQL_DATABASE_URETICI || `${base}_uretici`;
   if (role === 'hizmet') return process.env.MYSQL_DATABASE_HIZMET || `${base}_hizmet`;
   if (role === 'ship') return process.env.MYSQL_DATABASE_SHIP || `${base}_ship`;
+  if (role === 'insurance') return process.env.MYSQL_DATABASE_INSURANCE || `${base}_insurance`;
   return process.env.MYSQL_DATABASE_PORTAL || `${base}_portal`;
 }
 
@@ -83,7 +85,7 @@ export class SQLiteStore {
     this.db = new DatabaseSync(filename);
     // main: users.company_id portal DB'deki companies'e işaret eder (çapraz-DB FK uygulanamaz)
     // → ana DB'de FK zorlaması kapalı; portal DB kendi iç FK'larını uygular.
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet', 'ship'].includes(this.role) ? 'ON' : 'OFF'};`);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet', 'ship', 'insurance'].includes(this.role) ? 'ON' : 'OFF'};`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`);
     if (this.role === 'main') {
       this.db.exec(`
@@ -358,6 +360,118 @@ export class SQLiteStore {
       this.ensureColumn('ship_pdas', 'mixed_currency', 'mixed_currency INTEGER NOT NULL DEFAULT 0');
       this.ensureColumn('ship_fdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');
       this.ensureColumn('ship_fdas', 'mixed_currency', 'mixed_currency INTEGER NOT NULL DEFAULT 0');
+    }
+    if (this.role === 'insurance') {
+      // Sigorta Acenteleri Portalı şeması (v49 — S1, master §23 çekirdek alt kümesi).
+      // Para: minor unit (kuruş) INTEGER; oran: baz puan (bp) INTEGER — kayan nokta yok.
+      // Anonimlik: RFQ'da müşteri kimliği YOK; internal_notes asla acenteye dönmez.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_agencies(
+          id TEXT PRIMARY KEY,
+          code TEXT, name TEXT NOT NULL, legal_name TEXT,
+          country TEXT, city TEXT, tax_id TEXT,
+          email TEXT, phone TEXT, contact_person TEXT,
+          website TEXT, address TEXT,
+          notes TEXT,
+          status TEXT NOT NULL DEFAULT 'approved',
+          active INTEGER NOT NULL DEFAULT 1,
+          deleted_at TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_agencies_status ON insurance_agencies(status, active);
+        CREATE TABLE IF NOT EXISTS insurance_rfqs(
+          id TEXT PRIMARY KEY,
+          rfq_no TEXT UNIQUE,
+          title TEXT NOT NULL,
+          commodity TEXT, product_desc TEXT, hs_code TEXT,
+          transport_mode TEXT, incoterms TEXT,
+          origin_country TEXT, origin_port TEXT,
+          dest_country TEXT, dest_port TEXT, transit_route TEXT,
+          packing_type TEXT, container_type TEXT,
+          quantity REAL, unit TEXT, weight_kg REAL,
+          cargo_value REAL, currency TEXT NOT NULL DEFAULT 'USD',
+          coverage_requested TEXT, requested_limit REAL,
+          voyage_start TEXT, voyage_end TEXT,
+          special_notes TEXT,
+          internal_notes TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          priority TEXT NOT NULL DEFAULT 'normal',
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_rfqs_status ON insurance_rfqs(status, created_at);
+        CREATE TABLE IF NOT EXISTS insurance_rfq_agencies(
+          id TEXT PRIMARY KEY,
+          rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL REFERENCES insurance_agencies(id) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'assigned',
+          viewed_at TEXT, responded_at TEXT,
+          created_at TEXT NOT NULL,
+          UNIQUE(rfq_id, agency_id));
+        CREATE INDEX IF NOT EXISTS idx_ins_rfq_ag ON insurance_rfq_agencies(agency_id, status);
+        CREATE TABLE IF NOT EXISTS insurance_quotes(
+          id TEXT PRIMARY KEY,
+          quote_no TEXT,
+          rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL REFERENCES insurance_agencies(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL DEFAULT 1,
+          insurer_company TEXT NOT NULL,
+          branch TEXT NOT NULL,
+          icc_clause TEXT,
+          insured_value INTEGER NOT NULL,
+          currency TEXT NOT NULL,
+          premium_rate_bp INTEGER NOT NULL,
+          rate_source TEXT NOT NULL,
+          net_premium INTEGER NOT NULL,
+          tax_bp INTEGER NOT NULL DEFAULT 0,
+          tax_amount INTEGER NOT NULL DEFAULT 0,
+          charges_amount INTEGER NOT NULL DEFAULT 0,
+          gross_premium INTEGER NOT NULL,
+          deductible INTEGER, coverage_limit INTEGER,
+          payment_terms TEXT, underwriting_notes TEXT,
+          valid_until TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft',
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_quotes_rfq ON insurance_quotes(rfq_id, agency_id, revision);
+        CREATE TABLE IF NOT EXISTS insurance_quote_coverages(
+          id TEXT PRIMARY KEY,
+          quote_id TEXT NOT NULL REFERENCES insurance_quotes(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, description TEXT,
+          coverage_limit INTEGER, deductible INTEGER, special_terms TEXT,
+          seq INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_ins_qcov ON insurance_quote_coverages(quote_id);
+        CREATE TABLE IF NOT EXISTS insurance_policies(
+          id TEXT PRIMARY KEY,
+          policy_no TEXT UNIQUE,
+          quote_id TEXT NOT NULL REFERENCES insurance_quotes(id),
+          rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id),
+          agency_id TEXT NOT NULL REFERENCES insurance_agencies(id),
+          insurer_company TEXT NOT NULL, branch TEXT NOT NULL, icc_clause TEXT,
+          insured_value INTEGER NOT NULL, currency TEXT NOT NULL,
+          premium_rate_bp INTEGER NOT NULL, rate_source TEXT,
+          net_premium INTEGER NOT NULL,
+          tax_amount INTEGER NOT NULL DEFAULT 0, charges_amount INTEGER NOT NULL DEFAULT 0,
+          gross_premium INTEGER NOT NULL,
+          deductible INTEGER, coverage_limit INTEGER,
+          start_date TEXT NOT NULL, end_date TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'draft',
+          issued_by TEXT, issued_at TEXT, notes TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_policies_ag ON insurance_policies(agency_id, status);
+        CREATE INDEX IF NOT EXISTS idx_ins_policies_quote ON insurance_policies(quote_id);
+        CREATE TABLE IF NOT EXISTS insurance_rfq_messages(
+          id TEXT PRIMARY KEY,
+          rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          agency_id TEXT,
+          author_side TEXT NOT NULL,
+          author_name TEXT NOT NULL,
+          body TEXT NOT NULL,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_msg ON insurance_rfq_messages(rfq_id, created_at);
+        CREATE TABLE IF NOT EXISTS insurance_audit(
+          id TEXT PRIMARY KEY, action TEXT NOT NULL,
+          agency_id TEXT, agency_name TEXT, actor TEXT,
+          payload TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_audit ON insurance_audit(created_at);
+        INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
+      `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
@@ -1143,6 +1257,8 @@ export function getPortalStore(): DBStore { return getStoreSync('portal'); }
 export function getWorkStore(kind: 'uretici' | 'hizmet'): DBStore { return getStoreSync(kind); }
 /** Ship Agency Portal deposu (v43 — S1): getShipStore() → ship.sqlite */
 export function getShipStore(): DBStore { return getStoreSync('ship'); }
+/** Sigorta Acenteleri Portalı deposu (v49 — S1): getInsuranceStore() → eximera-insurance.db (master §4.1) */
+export function getInsuranceStore(): DBStore { return getStoreSync('insurance'); }
 /** Geriye dönük uyumluluk: getStore() = ana depo (users/sessions/audit/ürünler). */
 export function getStore(): DBStore { return getStoreSync('main'); }
 
@@ -1153,7 +1269,7 @@ export function recordsStoreFor(collection: string): DBStore {
 
 /** MySQL için async initialization — server.ts boot aşamasında çağrılır. Üç modülü de başlatır. */
 export async function initStore(): Promise<DBStore> {
-  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet', 'ship'] as StoreRole[]) {
+  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet', 'ship', 'insurance'] as StoreRole[]) {
     if (initDone.has(role)) continue;
     if (isMySQL()) {
       const { MySQLStore } = await import('./mysqlStore');

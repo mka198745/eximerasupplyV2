@@ -1,6 +1,13 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v48: S6 Maritime Intelligence** — 6 kural
+> **Paket:** `eximerasupply-prebuilt.zip` — **v49: S1 Sigorta Acenteleri Portalı** — tamamen
+> bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
+> v1 / 9 tablo, 7 rol, audit'li): anonim sigorta RFQ (müşteri kimliği yok, iç notlar
+> acenteye asla görünmez) → paralel acente dağıtımı → teklif (20 branş, ICC/War/Strikes
+> klozları, prim oranı + oran kaynağı zorunlu, teminat satırları, deterministik prim
+> hesabı — minor unit INTEGER) → karşılaştırma (**otomatik seçim YASAK**) → seçim →
+> poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok) + acente izolasyonu
+> (başka teklif 404/403) + **v48 S6 Maritime Intelligence** — 6 kural
 > tabanlı ajan (fiyat sapması, operasyon/gecikme, belge geçerliliği, finans varyansı,
 > acente performansı, birleşik risk skoru) gerçek kayıtlardan öngörü üretir; **harici
 > LLM YASAK**, yetersiz veri → öngörü yok (uydurma yok); kural parametreleri + pasif
@@ -11,7 +18,7 @@
 > Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi acente yüzü; admin Gemi
 > Acentesi sekmesi; ship.sqlite şema **v6, 27 tablo** — canlıda ilk restart'ta v1'den
 > sırayla otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `97b9fd3083eeb3750ed91a2870f03587f4c610775701d274820dea43e107f6b5`
+> **sha256:** `cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -72,7 +79,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-97b9fd3083eeb3750ed91a2870f03587f4c610775701d274820dea43e107f6b5
+cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -120,7 +127,7 @@ curl -s https://ALANADINIZ/api/health
 # Üç modüler DB yerinde mi:
 ls data/*.sqlite
 
-# Portal şema sürümü — v41 boot'u v11→v12 otomatik göçü çalıştırır (P3.8 tabloları):
+# Portal şema sürümü — v41 boot'u v11→v12 otomatik göçü çalıştırır (P3.9 tabloları):
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('portal şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
 # → portal şema: 12
 
@@ -139,6 +146,16 @@ ls data/ship.sqlite
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
 # → ship şema: 6   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
 # → ship tablolar: ship_agencies,ship_ai_insights,ship_ai_rules,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_exchange_rates,ship_fda_items,ship_fdas,ship_messages,ship_notification_prefs,ship_notifications,ship_operation_events,ship_operation_tasks,ship_operations,ship_payments,ship_pda_items,ship_pdas,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
+
+# v49 — sigorta portal deposu canlıda otomatik OLUŞUR (şema v1, 9 tablo):
+ls data/eximera-insurance.db
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera-insurance.db');console.log('sigorta şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('sigorta tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
+# → sigorta şema: 1
+# → sigorta tablolar: insurance_agencies,insurance_audit,insurance_policies,insurance_policy_coverages,insurance_quote_coverages,insurance_quotes,insurance_rfq_agencies,insurance_rfq_messages,insurance_rfqs
+
+# Sigorta portal uçları ayakta mı (oturumsuz 401 beklendiği — uçlar korunuyor):
+curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
+# → insurance/me → 401
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -227,6 +244,15 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
      izole yazışma + belge eki; karşı taraf okunduğunda "yeni" işareti kalkar,
    - Bildirimler gerçek kayıtlardan tetiklenir: yeni RFQ, teklif geldi, award, operasyon
      durumu/tarih, gecikme, eksik belge, PDA/FDA akışları, ödemeler, yeni mesaj.
+9. **v49 YENİ — S1 Sigorta Acenteleri Portalı:**
+   - Admin → **"Sigorta Acentesi"** bölümü: Özet (acente/talep/teklif/poliçe sayaçları +
+     prim hacmi), **Acenteler** (Yeni Acente + kullanıcı ekle/parola sıfırla/askıya al),
+     **Sigorta Talepleri** (anonim RFQ oluştur + acentelere paralel dağıt + karşılaştırma
+     + Seç/Reddet/Revizyon İste), **Poliçeler** (taslak→düzenle→yürürlük/iptal), Denetim,
+   - **Portal Giriş**'ten `ins_agency_*` hesabıyla oturum → **`/sigortaacentesi`**
+     (Özet, Sigorta Taleplerim, Tekliflerim, Poliçelerim),
+   - İlk kurulum: en az bir acente + owner kullanıcısı açılır; talep dağıtıldığında acente
+     kabul edip teklif hazırlar — seçim yalnız iç birimde, otomatik seçim yok,
 8. **v48 YENİ — S6 Maritime Intelligence:**
    - Admin → Gemi Acentesi → **"Maritime Intelligence"** sekmesi: üstte kural
      uyarısı ("kural tabanlı, harici LLM yok"), **Ajanlar** (6 kart: Aktif/Pasif
@@ -284,7 +310,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine 97b9fd3083eeb3750ed91a2870f03587f4c610775701d274820dea43e107f6b5 (v45) olmalı (yeni indirme GEREKMEZ)
+# → yine cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27 (v45) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

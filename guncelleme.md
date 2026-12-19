@@ -2294,11 +2294,111 @@ başına, dedup'lu).
 
 ---
 
+## BÖLÜM 41 — v49: S1 — Sigorta Acenteleri Portalı (altyapı + çekirdek zincir)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27`
+> **Kapsam:** Sigorta Acenteleri Portalı Master Prompt FAZ 1 + FAZ 4/5/6 çekirdeği.
+> **Tamamen bağımsız portal:** kendi deposu `data/eximera-insurance.db` (şema v1, 9 tablo),
+> kendi rolleri, kendi audit'i — diğer portalların veritabanlarına erişmez.
+> Portal girişi: birleşik **Portal Giriş** ekranından `ins_agency_*` hesabıyla oturum →
+> otomatik `/sigortaacentesi` yönlenir (Ship portalı deseniyle aynı).
+
+### 41.0) Ne eklendi? (kullanıcı dili)
+
+- **Anonim Sigorta Talebi (RFQ):** EXIMERA iç birimi talebi oluşturur — emtia, GTİP/HS,
+  taşıma şekli, çıkış/varış, rota, ambalaj, mal bedeli + para birimi, Incoterms 2020,
+  istenen teminat/limit, seyahat tarihleri. **Müşteri kimliği yok** — acente yalnız risk
+  değerlendirmesi için gereken minimum bilgiyi görür. EXIMERA iç notları acenteye ASLA
+  görünmez.
+- **Paralel dağıtım:** talep seçilen sigorta acentelerine gönderilir; acente talebi
+  görüntüler, kabul eder / ek bilgi ister / teklif vermez (gerekçesiyle).
+- **Teklif:** acente sigorta şirketi, branş (20 branş kataloğu), ICC/War/Strikes klozu,
+  sigorta bedeli, **prim oranı + oran kaynağı (zorunlu)**, vergi/harç, ek masraflar,
+  muafiyet, teminat limiti, geçerlilik tarihi ve **teminat satırlarını** (ad, limit,
+  muafiyet, özel şart) girer. Sistem net/vergi/brüt primi bu girdilerden
+  **deterministik** hesaplar ve izlenebilir saklar — oran/teminat uydurmaz.
+- **Karşılaştırma:** iç birim ekranı tüm teklifleri yan yana koyar (sigortacı, branş,
+  kloz, bedel, oran+kaynak, net/vergi/brüt, muafiyet, teminatlar, geçerlilik).
+  **Otomatik seçim YASAK** — seçim yalnız yetkili EXIMERA kullanıcısının "Seç"
+  aksiyonuyla yapılır; seçilmeyenler otomatik "Seçilmedi" olur.
+- **Poliçe:** seçilen tekliften iç birim taslak poliçe açar (teminatlar değişmez
+  kopyalanır) → Düzenle (issue) → Yürürlüğe Al (başlangıç tarihi gelmeden engellenir)
+  / İptal. Poliçe teklif kabulünden **otomatik varsayılmaz**.
+- **Acente yüzü `/sigortaacentesi`:** Özet, Sigorta Taleplerim (detay + kabul/red/ek
+  bilgi + teklif hazırla/revize), Tekliflerim (revizyon geçmişi), Poliçelerim.
+  Acente başka acentenin teklifini/primini göremez; kendi teklifini seçemez.
+- **Roller (7):** Acente Sahibi / Yöneticisi / Sigorta Uzmanı (teklif yazabilir),
+  Hasar Uzmanı / Muhasebe / Doküman Kontrolörü / Salt Okunur.
+- **Para disiplini:** tüm tutarlar minor unit (kuruş) INTEGER, oranlar baz puan (bp)
+  INTEGER — kayan nokta saklama yok (MySQL geçişine taşınabilir).
+- **Audit:** acente/kullanıcı oluşturma, RFQ dağıtım, teklif gönderim/revizyon/seçim,
+  poliçe açılış/düzenleme/yürürlük/iptal — hepsi `insurance_audit`'e yazılır.
+
+### 41.1) Teknik özet
+
+- **Yeni depo:** `database.ts` rol `'insurance'` → `getInsuranceStore()` +
+  `data/eximera-insurance.db` (master §4.1 dosya adı); `mysqlStore.ts`'e
+  `ensureInsuranceSchema()` (taşınabilir DDL).
+- **Yeni router:** `src/server/insuranceRouter.ts` — `/api/insurance/*` 36 uç
+  (iç birim + `/portal/*` acente uçları; requireInternal/tenant izolasyon shipRouter
+  deseniyle birebir). `storageRouter` portal-resolve'a `ins_agency_*` → `/sigortaacentesi`
+  eklendi.
+- **Yeni yüzeyler:** `src/wxm/views/InsuranceAgencyView.tsx` (admin bölümü) +
+  `src/components/portal/InsuranceAgencyPortal.tsx` (acente portalı); Sidebar'a
+  "Sigorta Acentesi", App.tsx'e `/sigortaacentesi` rotası.
+- **Numaralandırma:** RFQ `EXM-SGR-2026-NNNNNN`, teklif `EXM-SGQ-2026-NNNNNN`,
+  poliçe `EXM-SGP-2026-NNNNNN`.
+
+### 41.2) Test (sandbox smoke — 70 kontrol, TAMAM)
+
+Katalog 20 branş/7 rol ✓ → 2 acente + 3 kullanıcı (owner/admin/claims) ✓ → portal-resolve
+`/sigortaacentesi` ✓ → izolasyon: acente listesi 403, dashboard 403 ✓ → RFQ oluşturuldu
+(EXM-SGR-2026-000001) + 2 acenteye dağıtım ✓ → iç not iç birimde görünür, acentede YOK ✓
+→ görüntüleme viewed ✓ → DoD: oran kaynağı eksik 400, geçmiş geçerlilik 400, negatif
+bedel 400, sıfır oran 400, talep para birimi dışı 400, geçersiz branş 400 ✓ → claims
+rolü teklif yazamaz 403 ✓ → teklif: net 1250 (500.000×%0,25) + vergi 125 (%10) + brüt
+1425 ✓ → çift teklif 400 ✓ → acente-2 başka teklifi göremez ✓ → karşılaştırma: oran
+kaynağı + 2 teminat satırı ✓ → revizyon iste → R2 (brüt 1700) ✓ → karşılaştırma güncel
+revizyonu gösterir ✓ → acente kendi teklifini SEÇEMEZ 403 ✓ → iç birim seçti → RFQ
+awarded + tekrar seçim 400 ✓ → seçilmemiş tekliften poliçe 400 ✓ → poliçe taslağı
+(EXM-SGP) + aynı tekliften 2. poliçe 400 ✓ → taslak activate 400 ✓ → issue ✓ → teminat
+kopyası + oran kaynağı poliçede ✓ → acente kendi poliçesini görür, diğer acente göremez
+✓ → 2. RFQ: 2 teklif (oran %0,35 vs %0,38) + red + seçim ✓ → dashboard sayaçları +
+prim hacmi ✓ → audit 8 aksiyon ✓ → acente özeti (mySelected=2, myPolicies=1) ✓.
+`npx tsc --noEmit` temiz + production build ✓ + `/sigortaacentesi` 200.
+
+### 41.3) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | rol `'insurance'` + `eximera-insurance.db` şema v1 (9 tablo) + `getInsuranceStore()` |
+| `src/server/mysqlStore.ts` | `ensureInsuranceSchema()` MySQL DDL |
+| `src/server/insuranceRouter.ts` | YENİ — 34 uç, çekirdek zincir + izolasyon + audit |
+| `src/server/apiApp.ts` | `/api/insurance` mount + boot |
+| `src/server/storageRouter.ts` | portal-resolve: ins_agency_* → /sigortaacentesi |
+| `src/wxm/views/InsuranceAgencyView.tsx` | YENİ — admin Sigorta Acentesi bölümü |
+| `src/components/portal/InsuranceAgencyPortal.tsx` | YENİ — acente portalı |
+| `src/wxm/components/Sidebar.tsx`, `src/wxm/index.tsx`, `src/App.tsx` | menü/görünüm/rota kaydı |
+| `docs/GAP-ANALIZ-SIGORTA-ACENTESI.md`, `docs/SIGORTA-ACENTESI-DENETIM.md` | YENİ — faz planı + paket denetimi |
+
+### 41.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v49). Canlıda `data/eximera-insurance.db`
+**ilk restart'ta otomatik oluşur** (şema v1, 9 tablo) — A-6 kontrolünde
+**"sigorta şema: 1"** görülmeli. İlk adım: Admin → Sigorta Acentesi → Acenteler →
+"Yeni Acente" + "Kullanıcı Ekle" (acente kullanıcıları ana DB'de `ins_agency_*` rolüyle
+açılır). Acente Portal Giriş'ten oturum açıp talep alır. Sonraki fazlar: S2 KYB/onboarding,
+S3 şirketler+ürünler, S4 risk motoru, S5 zeyilname/sertifika, S6 hasar, S7 finans,
+S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANALIZ-SIGORTA-ACENTESI.md).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v48 (güncel)** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
+| **v49 (güncel)** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
+| **v48** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
 | **v47** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
 | **v46** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
 | **v45** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |

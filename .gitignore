@@ -38,3 +38,6 @@ eximerasupply-prebuilt.zip
 # Yüklenen belge dosyaları (runtime, git dışı)
 data/uploads/
 logs/
+
+storage/insurance/*
+!storage/insurance/.gitkeep

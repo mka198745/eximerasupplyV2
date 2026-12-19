@@ -3562,7 +3562,7 @@ function DocumentsCenterScreen({ isAdmin }: { isAdmin: boolean }) {
   );
 }
 
-/* ── v41 P3.8: Gözetim & numune kayıtları (sipariş detayı sekmesi) ── */
+/* ── v41 P3.8: Gözetim & numune kayıtları (sipariş detayı sekmesi; v42: admin panel yüzeyinden de kullanılır) ── */
 interface InspectionRow { id: string; inspectionType: string; status: string; inspector?: string; agency?: string; scheduledAt?: string; performedAt?: string; aqlLevel?: string; sampleSize?: number; passedQty?: number; failedQty?: number; result?: string; findings?: string; attachmentsNote?: string; sampleCount?: number; companyName?: string; createdBy?: string; createdAt: string }
 interface SampleRow { id: string; inspectionId: string; sampleCode: string; sampleType: string; sizeQty?: string; drawnAt?: string; location?: string; labName?: string; testMethod?: string; result: string; resultNote?: string; createdAt: string }
 const INSP_TYPE_LABELS: Record<string, string> = { pre_production: 'Üretim Öncesi', during_production: 'Üretim Sırasında', pre_shipment: 'Sevkiyat Öncesi', container_loading: 'Konteyner Yükleme' };
@@ -3572,7 +3572,7 @@ const SAMPLE_RESULT_LABELS: Record<string, string> = { pending: 'Beklemede', pas
 const inspTone = (st: string) => st === 'passed' ? 'emerald' : st === 'failed' ? 'red' : st === 'partial' ? 'amber' : st === 'cancelled' ? 'slate' : 'blue';
 const sampleTone = (r0: string) => r0 === 'pass' ? 'emerald' : r0 === 'fail' ? 'red' : r0 === 'conditional' ? 'amber' : 'blue';
 
-function QualityInspectionsPanel({ orderId, isAdmin, flash, onChanged }: { orderId: string; isAdmin: boolean; flash: (m: string) => void; onChanged: () => void }) {
+export function QualityInspectionsPanel({ orderId, isAdmin, flash, onChanged }: { orderId: string; isAdmin: boolean; flash: (m: string) => void; onChanged: () => void }) {
   const [data, setData] = useState<{ inspections: InspectionRow[]; samples: SampleRow[] } | null>(null);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);

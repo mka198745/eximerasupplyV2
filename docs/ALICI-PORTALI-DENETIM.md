@@ -20,7 +20,7 @@
 | §5.3D Sevkiyat | ✅ TAM | **17 sevkiyat alanı** (transport_mode, carrier, forwarder, container, seal, vessel, booking, bl_number, ports, etd/eta, actual_departure/arrival, delivery_address); gerçek veri yoksa tahmin gösterilmez (olay bazlı bildirim) |
 | §5.3E Belgeler | ✅ TAM | **19 kategori** + sürüm geçmişi + gerçek yükleme/indirme (10MB, MIME+magic) + taslak işaretleme |
 | §5.3F Ödemeler & Finans | ✅ TAM | **9 durumlu ödeme makinesi** (planned→awaited→declared→in_verification→confirmed/…/overdue/cancelled); alıcı 'declare' → EXIMERA 'confirm' — **bildirim ≠ tahsilat kuralı birebir** ✓; taksit + bakiye |
-| §5.3G Kalite & Gözetim | ✅ TAM | kolon bazlı kalite + onay/uyumsuz bildirimleri + **v41: ayrık gözetim/numune/lab tabloları** (quality_inspections + quality_samples; EXIMERA işler, alıcı görür; P3.8 ✓) |
+| §5.3G Kalite & Gözetim | ✅ TAM | kolon bazlı kalite + onay/uyumsuz bildirimleri + **v41: ayrık gözetim/numune/lab tabloları** (quality_inspections + quality_samples; EXIMERA işler, alıcı görür; P3.8 ✓; **v42: admin panelinden de işlenir**) |
 | §5.3H İletişim | ✅ TAM | tickets 7 durumlu akış + order bazlı mesaj + öncelik |
 | §6 Teklif & sipariş | ✅ TAM | quotation-requests → quotations → approve(admin) → order; "alıcı onayı ≠ kesinleşme" ✓ |
 | §7 Bildirim merkezi | ✅ TAM | portal_notifications (v39: kullanıcı bazlı kayıtlar) + 22 olay kataloğu + **kullanıcı bazlı tercihler** (portal/e-posta ayrı, P3.4 ✓) + okundu takibi (user filtreli) |
@@ -93,5 +93,12 @@
 - **P3.1–P3.8'nin TAMAMI kapatıldı** — Master Prompt uyum tablosunda kalan tüm
   KISMEN satırları TAM'a döner (§5.3G, §7, §8-9, §10, §13, §14).
 - Kısmi işaretli satırlar (*) P3.4–P3.8 tamamlanınca TAM'a döner.
+- **v42 ek yüzey (canlı test geri bildirimi):** admin paneli (Alıcı Portalı
+  Yönetimi) "Teklif Talepleri" satırı → talep detayı + **Fiyatlandır** (Teklif
+  Oluştur formu, admin-only, mevcut POST /quotations) ve "Siparişler" satırı →
+  sipariş detayı + **Gözetim & Numune paneli aynen** (v41 bileşeni, aynı
+  uçlar). Şema değişikliği YOK (v12), yeni sunucu ucu YOK; EXIMERA iç birimi
+  artık iki yüzeyden de (portal İç Birim Paneli + admin paneli) aynı işlemleri
+  yapabilir (guncelleme.md BÖLÜM 34).
 
 ## 6. SONUÇ

@@ -1,10 +1,11 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v41: alıcı portalı P3 Paket 4 (SON)** (P3.7 server
-> PDF üretimi — pdfkit+Türkçe font; P3.8 gözetim/numune/lab ayrık tabloları; portal şema
-> v12 otomatik göç) — P3.1–P3.8'nin TAMAMI + v38–v40 paketleri + üretici portalı P1.1–P1.9 +
-> admin revizyonu teslimlerinin tamamı dahil.
-> **sha256:** `f4298addbd73e33d302786fbc33ef2d5cb49737bfccc6ced1ae6a01008c27740`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v42: admin paneli yüzeyi** (Teklif Talepleri
+> satırı → talep detayı + Fiyatlandır · Siparişler satırı → sipariş detayı + Gözetim &
+> Numune paneli — canlı test geri bildirimi) + **v41: alıcı portalı P3 Paket 4 (SON)** (P3.7
+> server PDF üretimi — pdfkit+Türkçe font; P3.8 gözetim/numune/lab ayrık tabloları; portal
+> şema v12) — P3.1–P3.8'nin TAMAMI + v38–v40 + üretici portalı P1.1–P1.9 + admin revizyonu dahil.
+> **sha256:** `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -36,10 +37,10 @@ cd /home/eximeras/public_html/eximerasupply
 ### A-1) Canlı veritabanı YEDEĞİ (atlamadan)
 
 ```bash
-mkdir -p ~/eximera-yedek-v41-$(date +%F-%H%M)
-cp data/*.sqlite ~/eximera-yedek-v41-$(date +%F-%H%M)/
-cp -r data/uploads ~/eximera-yedek-v41-$(date +%F-%H%M)/uploads 2>/dev/null
-ls -la ~/eximera-yedek-v41-$(date +%F-%H%M)/
+mkdir -p ~/eximera-yedek-v42-$(date +%F-%H%M)
+cp data/*.sqlite ~/eximera-yedek-v42-$(date +%F-%H%M)/
+cp -r data/uploads ~/eximera-yedek-v42-$(date +%F-%H%M)/uploads 2>/dev/null
+ls -la ~/eximera-yedek-v42-$(date +%F-%H%M)/
 # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/) — hepsi burada olmalı
 ```
 
@@ -64,7 +65,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-f4298addbd73e33d302786fbc33ef2d5cb49737bfccc6ced1ae6a01008c27740
+03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -157,6 +158,15 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
    - Alıcı hesabıyla girişte aynı sekmede gözetim + numune kayıtları
      **salt-okunur** görünür (kayıt yoksa uydurma gösterilmez); alıcıdan
      yazma isteği **403** döner.
+7. **v42 YENİ — Admin paneli yüzeyi (canlı test geri bildirimi):**
+   - Admin paneli → Alıcı Portalı Yönetimi → **"Teklif Talepleri"**:
+     satıra tıklayınca **talep detayı** penceresi açılır (tüm alanlar +
+     mevcut teklifler) ve **"Fiyatlandır"** ile Teklif Oluştur formu
+     (birim fiyat/para birimi/geçerlilik/Incoterms/ödeme/teslimat/teknik
+     şartlar/not) teklif yaratır; teklif alıcının paneline düşer,
+   - **"Siparişler"**: satıra tıklayınca sipariş detay penceresinde
+     **Gözetim & Numune** paneli çalışır (+ Gözetim Ekle, hızlı
+     Uygun/Şartlı/Uygunsuz, + Numune Ekle, hızlı numune sonucu).
 
 ---
 
@@ -179,7 +189,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine f4298addbd73…740 olmalı (yeni indirme GEREKMEZ)
+# → yine 03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e (v42) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -271,7 +281,10 @@ hücreleri, ↺ ile varsayılana dön) ve **"AI Kuralları"** (kural ekle/pasifl
 sil + **Öğrenme** aday onay sekmesi) panelleri — ikisi de admin-only, tüm
 değişimler audit'e yazılır. **v41 yeni:** Sipariş detayında **"Gözetim &
 Numune"** sekmesi (gözetim + numune ekleme/düzeltme, admin-only yazım) ve
-Raporlar ekranında **PDF** butonları.
+Raporlar ekranında **PDF** butonları. **v42 yeni:** "Teklif Talepleri" satırı
+tık → talep detayı + **Fiyatlandır** (Teklif Oluştur) ve "Siparişler" satırı
+tık → sipariş detayı + **Gözetim & Numune** paneli — iki yüzey de aynı
+portalRouter uçlarına bağlıdır.
 
 ---
 
@@ -281,9 +294,9 @@ Raporlar ekranında **PDF** butonları.
 
 ```bash
 pkill -f start-standalone || true
-cp ~/eximera-yedek-v41-*/eximera.sqlite data/eximera.sqlite
-cp ~/eximera-yedek-v41-*/wxm.sqlite data/wxm.sqlite
-cp ~/eximera-yedek-v41-*/portal.sqlite data/portal.sqlite
+cp ~/eximera-yedek-v42-*/eximera.sqlite data/eximera.sqlite
+cp ~/eximera-yedek-v42-*/wxm.sqlite data/wxm.sqlite
+cp ~/eximera-yedek-v42-*/portal.sqlite data/portal.sqlite
 bash scripts/restart.sh
 ```
 

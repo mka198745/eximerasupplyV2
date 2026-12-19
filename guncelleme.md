@@ -1664,13 +1664,70 @@ Prompt uyum tablosunda kalan tüm KISMEN satırları TAM'a döner.
 
 ---
 
+## 34) v42 — Admin paneli yüzeyi: talep detayı + fiyatlandırma + Gözetim & Numune (canlı test geri bildirimi)
+
+Canlı testte saptanan iki eksik giderildi. Kök neden: v41'in iki özelliği yalnız
+**portal İç Birim Paneli'nde** (ANA alan adı `/portal`, admin oturumu) vardı;
+**admin panelindeki** (mustafakadiradmin → Alıcı Portalı Yönetimi) "Teklif
+Talepleri" ve "Siparişler" sekmeleri salt-okunur listelerdi. Şema değişikliği
+YOK (portal v12 aynen) — yeni sunucu ucu YOK; mevcut admin-yetkili uçlar
+yeniden kullanıldı (tek doğruluk kaynağı portalRouter).
+
+### 34.1) Teklif Talepleri → talep DETAYI + FİYATLANDIRMA (eksik 2)
+
+- Admin panelinde "Teklif Talepleri" listesinde **satıra tıklayınca talep detay
+  penceresi** açılır: tüm talep alanları (ürün, firma, kategori, miktar, hedef
+  fiyat, menşe, Incoterms, teslim ülkesi/noktası, teslimat, ambalaj, teknik
+  özellikler, kalite gereksinimleri, notlar, durum, tarih).
+- **"Fiyatlandır" butonu → Teklif Oluştur (EXIMERA) formu:** miktar (talepten
+  ön-dolu), birim fiyat, para birimi (USD/EUR/TRY), geçerlilik, Incoterms
+  (FOB/CIF/EXW/DDP/DAP/FCA), ödeme şartları, teslimat süresi, teknik şartlar,
+  not → POST `/api/portal/quotations` (admin-only).
+- Teklif alıcının "Teklif Talepleri" ekranına düşer (durum new→quoted); alıcı
+  onaylarsa sipariş otomatik açılır (mevcut approve akışı). Pencerede talebin
+  mevcut teklifleri de listelenir (no, durum, birim×miktar=toplam, şartlar).
+- **Düzeltme notu:** talep detay ucu admin oturumunda TÜM firmaların talebini
+  açar (`companyId=null` admin dalı) — admin panelinde "detay açılmıyor"
+  sorununun kaynağı canlıdaki eski sürümde bu dalın/butonun olmamasıydı.
+
+### 34.2) Siparişler → sipariş DETAYI + Gözetim & Numune (eksik 1)
+
+- Admin panelinde "Siparişler" listesinde **satıra tıklayınca sipariş detay
+  penceresi** açılır: firma, ürün, miktar, para birimi, açılış tarihi + durum.
+- Pencerede **v41 "Gözetim & Numune" paneli aynen çalışır** (aynı bileşen,
+  aynı uçlar): + Gözetim Ekle (tip/durum/denetçi/kurum/planlanan/gerçekleşen/
+  AQL/numune adedi/uygun-uygunsuz/bulgular/rapor notu), hızlı Uygun/Şartlı/
+  Uygunsuz butonları, + Numune Ekle (kod/tip/miktar/çekilme/yer/lab/yöntem/
+  sonuç), hızlı numune sonucu butonları. Kayıt yoksa "uydurma kayıt
+  gösterilmez" metni korunur.
+
+### 34.3) Doğrulama (sandbox smoke — gerçek zincir)
+
+Firma aç (admin) → sahip girişi → talep (201) → admin listede firma adıyla
+görür (200) → **admin talep detayı (200 — ürün/firma/özellikler)** →
+**admin fiyatlandırma (201, QT-2026-0001)** → alıcı teklifi görür (sent, talep
+quoted) → alıcı onaylar → sipariş ORD-2026-0001 → **admin gözetim ekler
+(201)** → şartlı PATCH (200) → **numune ekler (201, SMP-V42-001)** → sonuç
+şartlı (200) → alıcı salt-okunur 1 gözetim + 1 numune görür (200) → alıcı
+yazma **403** → audit: quotation.created, order.created, inspection.created/
+updated, sample.created/updated ✓. Test verisi sonrasında tam temizlendi
+(orders 0, companies 0, KB 26).
+
+### 34a) Canlıya alma
+
+Standart adımlar (docs/CANLIYA-ALMA.md; güncel sürüm zip'i v42). Şema göçü
+YOK (v12 yerinde) — yalnız uygulama dosyaları yenilenir.
+
+---
+
 ---
 
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v41 (güncel)** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `f4298addbd73` |
+| **v42 (güncel)** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e` |
+| **v41** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `f4298addbd73` |
 | **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
 | **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
 | **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |

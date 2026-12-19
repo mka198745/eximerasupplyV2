@@ -6,14 +6,14 @@
  * teklif talepleri + siparişler (tüm firmalar, okuma) ve faaliyet günlüğü.
  * Veri uçları BuyerPortal ile AYNIdır — tek doğruluk kaynağı portalRouter.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { apiRequest } from '../../utils/databaseState';
 import {
   Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search,
   X, Check, ChevronLeft, ChevronRight, KeyRound, UserPlus, AlertTriangle,
-  ShieldCheck, Bot, Lock, Lightbulb,
+  ShieldCheck, Bot, Lock, Lightbulb, DollarSign,
 } from 'lucide-react';
-import { AiRulesPanel, PermMatrixPanel, LearningPanel } from '../../components/portal/BuyerPortal';
+import { AiRulesPanel, PermMatrixPanel, LearningPanel, QualityInspectionsPanel } from '../../components/portal/BuyerPortal';
 
 const STATUS_LABELS: Record<string, string> = {
   new: 'Yeni', quoted: 'Teklif Bekliyor', ordered: 'Sipariş Oluşturuldu', confirmed: 'Onaylandı',
@@ -232,6 +232,175 @@ function NewCompanyModal({ onClose, onDone, flash }: { onClose: () => void; onDo
   );
 }
 
+/* ── v42: Teklif talebi DETAYI + EXIMERA fiyatlandırma (admin panel yüzeyi — portalRouter ile aynı uçlar) ── */
+interface QuotationRow { id: string; quoteNumber: string; quoteDate: string; validUntil?: string; productName: string; quantity: number; unitPrice: number; totalPrice: number; currency: string; incoterms?: string; paymentTerms?: string; deliveryTime?: string; technicalTerms?: string; notes?: string; status: string; createdAt: string; }
+interface RequestDetailData { request: RequestRow & { specifications?: string | null; targetPrice?: number | null; originPreference?: string | null; deliveryCountry?: string | null; deliveryPoint?: string | null; incoterms?: string | null; deliveryTime?: string | null; packaging?: string | null; qualityRequirements?: string | null; notes?: string | null; companyName?: string }; quotations: QuotationRow[]; }
+const QUOTE_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', approved: 'Onaylandı', rejected: 'Reddedildi', expired: 'Süresi Geçti' };
+const quoteTone = (s0: string) => s0 === 'approved' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20' : s0 === 'rejected' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20';
+
+function RequestDetailModal({ req, onClose, flash, onChanged }: { req: RequestRow; onClose: () => void; flash: (m: string, err?: boolean) => void; onChanged: () => void }) {
+  const [detail, setDetail] = useState<RequestDetailData | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [quoteOpen, setQuoteOpen] = useState(false);
+  const [form, setForm] = useState({ quantity: '', unitPrice: '', currency: 'USD', validUntil: '', incoterms: 'FOB', paymentTerms: '', deliveryTime: '', technicalTerms: '', notes: '' });
+
+  const load = useCallback(async () => {
+    try { setDetail(await apiRequest(`/api/portal/quotation-requests/${req.id}`)); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Talep detayı alınamadı.'); }
+  }, [req.id]);
+  useEffect(() => { load(); }, [load]);
+
+  const openQuoteForm = () => {
+    if (!detail) return;
+    setForm({ quantity: String(detail.request.quantity), unitPrice: '', currency: 'USD', validUntil: '', incoterms: detail.request.incoterms || 'FOB', paymentTerms: '', deliveryTime: detail.request.deliveryTime || '', technicalTerms: '', notes: '' });
+    setQuoteOpen(true);
+  };
+
+  const submitQuotation = async () => {
+    if (!detail) return;
+    if (!form.unitPrice || Number(form.unitPrice) <= 0) { setError('Birim fiyat girin.'); return; }
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest('/api/portal/quotations', { method: 'POST', body: JSON.stringify({
+        requestId: detail.request.id,
+        quantity: Number(form.quantity) || detail.request.quantity,
+        unitPrice: Number(form.unitPrice),
+        currency: form.currency,
+        validUntil: form.validUntil || undefined,
+        incoterms: form.incoterms,
+        paymentTerms: form.paymentTerms || undefined,
+        deliveryTime: form.deliveryTime || undefined,
+        technicalTerms: form.technicalTerms || undefined,
+        notes: form.notes || undefined,
+      }) });
+      flash(`Teklif gönderildi: ${r.quoteNumber} — alıcı panelinde görebilir.`);
+      setQuoteOpen(false);
+      await load();
+      onChanged();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Teklif kaydedilemedi.'); }
+    finally { setBusy(false); }
+  };
+
+  const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
+  const dl = (k: string, v: ReactNode) => <div><dt className="text-xs text-slate-500 dark:text-slate-400">{k}</dt><dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">{v ?? '—'}</dd></div>;
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <FileText size={16} className="text-blue-500" /> Talep Detayı — {req.productName}
+            {detail && <StatusBadge status={detail.request.status} />}
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900"><X size={16} /></button>
+        </div>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        {detail === null ? <div className="text-sm text-slate-400 py-6 text-center">Yükleniyor…</div> : (
+          <>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+              <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-3">
+                {dl('Firma', detail.request.companyName)}
+                {dl('Ürün', detail.request.productName)}
+                {dl('Kategori', detail.request.category)}
+                {dl('Miktar', `${detail.request.quantity} ${detail.request.unit || ''}`)}
+                {dl('Hedef Fiyat', detail.request.targetPrice ?? '—')}
+                {dl('Menşe Tercihi', detail.request.originPreference)}
+                {dl('Teslim Şekli', detail.request.incoterms)}
+                {dl('Teslim Ülkesi', detail.request.deliveryCountry)}
+                {dl('Teslim Noktası', detail.request.deliveryPoint)}
+                {dl('Teslimat Zamanı', detail.request.deliveryTime)}
+                {dl('Ambalaj', detail.request.packaging)}
+                {dl('Talep Tarihi', fmtDay(detail.request.createdAt))}
+                {detail.request.specifications && <div className="col-span-2 sm:col-span-3">{dl('Teknik Özellikler', detail.request.specifications)}</div>}
+                {detail.request.qualityRequirements && <div className="col-span-2 sm:col-span-3">{dl('Kalite Gereklilikleri', detail.request.qualityRequirements)}</div>}
+                {detail.request.notes && <div className="col-span-2 sm:col-span-3">{dl('Ek Notlar', detail.request.notes)}</div>}
+              </dl>
+            </div>
+
+            <div className="rounded-xl border border-blue-200 dark:border-blue-500/20 bg-blue-50/40 dark:bg-blue-500/10 p-4">
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 flex items-center gap-1.5"><DollarSign size={14} className="text-blue-600" /> Teklif Oluştur (EXIMERA)</h4>
+                <button onClick={() => (quoteOpen ? setQuoteOpen(false) : openQuoteForm())} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">
+                  <Plus size={13} /> {quoteOpen ? 'Formu Kapat' : 'Fiyatlandır'}
+                </button>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">Oluşturulan teklif alıcının &quot;Teklif Talepleri&quot; ekranına düşer; alıcı onaylarsa sipariş otomatik açılır.</p>
+              {quoteOpen && (
+                <div className="mt-3 space-y-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <label className="text-[11px] text-slate-500">Miktar<input type="number" min="0.001" step="any" value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={`mt-0.5 ${inp}`} /></label>
+                    <label className="text-[11px] text-slate-500">Birim Fiyat *<input type="number" min="0" step="any" value={form.unitPrice} onChange={e => setForm({ ...form, unitPrice: e.target.value })} className={`mt-0.5 ${inp}`} placeholder="0.00" /></label>
+                    <label className="text-[11px] text-slate-500">Para Birimi<select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={`mt-0.5 ${inp}`}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+                    <label className="text-[11px] text-slate-500">Geçerlilik<input value={form.validUntil} onChange={e => setForm({ ...form, validUntil: e.target.value })} className={`mt-0.5 ${inp}`} placeholder="2026-01-31" /></label>
+                    <label className="text-[11px] text-slate-500">Teslim Şekli<select value={form.incoterms} onChange={e => setForm({ ...form, incoterms: e.target.value })} className={`mt-0.5 ${inp}`}><option>FOB</option><option>CIF</option><option>EXW</option><option>DDP</option><option>DAP</option><option>FCA</option></select></label>
+                    <label className="text-[11px] text-slate-500">Teslimat Süresi<input value={form.deliveryTime} onChange={e => setForm({ ...form, deliveryTime: e.target.value })} className={`mt-0.5 ${inp}`} placeholder="30 gün içinde" /></label>
+                    <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-3">Ödeme Şartları<input value={form.paymentTerms} onChange={e => setForm({ ...form, paymentTerms: e.target.value })} className={`mt-0.5 ${inp}`} placeholder="%30 peşin / %70 konşimento karşılığı" /></label>
+                    <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-3">Teknik Şartlar<textarea value={form.technicalTerms} onChange={e => setForm({ ...form, technicalTerms: e.target.value })} rows={2} className={`mt-0.5 ${inp}`} /></label>
+                    <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-3">Not<textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2} className={`mt-0.5 ${inp}`} /></label>
+                  </div>
+                  <div className="flex justify-end gap-2">
+                    <button onClick={() => setQuoteOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold">Vazgeç</button>
+                    <button disabled={busy} onClick={submitQuotation} className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Gönderiliyor…' : 'Teklifi Gönder'}</button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200 mb-3">Teklifler ({detail.quotations.length})</h4>
+              {detail.quotations.length === 0 ? <p className="text-xs text-slate-400">Henüz teklif yok — &quot;Fiyatlandır&quot; ile teklif oluşturun.</p> : (
+                <div className="space-y-2">
+                  {detail.quotations.map(q => (
+                    <div key={q.id} className="rounded-lg border border-slate-200 dark:border-slate-800 p-3">
+                      <div className="flex flex-wrap items-center gap-2 mb-2">
+                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-100">{q.quoteNumber}</span>
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${quoteTone(q.status)}`}>{QUOTE_STATUS_LABELS[q.status] || q.status}</span>
+                        <span className="text-[11px] text-slate-400">{fmtDay(q.quoteDate)}</span>
+                        <span className="ml-auto text-sm font-bold text-slate-900 dark:text-slate-100">{q.unitPrice} {q.currency} × {q.quantity} = {q.totalPrice} {q.currency}</span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                        <div>Incoterms: <b>{q.incoterms || '—'}</b></div>
+                        <div>Geçerlilik: <b>{q.validUntil ? fmtDay(q.validUntil) : '—'}</b></div>
+                        <div className="col-span-2">{q.paymentTerms ? `Ödeme: ${q.paymentTerms}` : ''}{q.deliveryTime ? ` · Teslimat: ${q.deliveryTime}` : ''}</div>
+                        {q.technicalTerms && <div className="col-span-2 sm:col-span-4 whitespace-pre-wrap">{q.technicalTerms}</div>}
+                        {q.notes && <div className="col-span-2 sm:col-span-4 whitespace-pre-wrap text-slate-500">{q.notes}</div>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── v42: Sipariş DETAYI + Gözetim & Numune (admin panel yüzeyi — v41 paneli yeniden kullanılır) ── */
+function OrderDetailModal({ order, onClose, flash }: { order: OrderRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2">
+            <Package size={16} className="text-blue-500" /> {order.orderNumber} <StatusBadge status={order.status} />
+          </h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900"><X size={16} /></button>
+        </div>
+        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
+          <div><dt className="text-xs text-slate-500 dark:text-slate-400">Firma</dt><dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">{order.companyName || '—'}</dd></div>
+          <div><dt className="text-xs text-slate-500 dark:text-slate-400">Ürün</dt><dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">{order.productName}</dd></div>
+          <div><dt className="text-xs text-slate-500 dark:text-slate-400">Miktar</dt><dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">{order.quantity} <span className="text-xs font-normal text-slate-500">{order.currency}</span></dd></div>
+          <div><dt className="text-xs text-slate-500 dark:text-slate-400">Açılış</dt><dd className="text-sm font-semibold text-slate-900 dark:text-slate-100">{fmtDay(order.createdAt)}</dd></div>
+        </dl>
+        <QualityInspectionsPanel orderId={order.id} isAdmin flash={m => flash(m)} onChanged={() => {}} />
+      </div>
+    </div>
+  );
+}
+
 export function BuyerPortalView() {
   const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai' | 'guvenlik' | 'ogrenme'>('ozet');
   const [stats, setStats] = useState<MeStats | null>(null);
@@ -245,6 +414,8 @@ export function BuyerPortalView() {
   const [cQuery, setCQuery] = useState('');
   const [showNewCompany, setShowNewCompany] = useState(false);
   const [usersCompany, setUsersCompany] = useState<CompanyRow | null>(null);
+  const [detailReq, setDetailReq] = useState<RequestRow | null>(null);
+  const [detailOrder, setDetailOrder] = useState<OrderRow | null>(null);
 
   const [requests, setRequests] = useState<RequestRow[]>([]);
   const [rPage, setRPage] = useState(1);
@@ -420,6 +591,7 @@ export function BuyerPortalView() {
             </div>
             <button onClick={() => loadRequests(1, rQuery)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
           </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Detayı açmak ve <b>fiyatlandırma</b> yapmak için satıra tıklayın.</p>
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -428,7 +600,7 @@ export function BuyerPortalView() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
                 {requests.length === 0 && !loading && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Talep yok.</td></tr>}
                 {requests.map(r => (
-                  <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                  <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer" onClick={() => setDetailReq(r)} title="Detayı aç">
                     <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">{r.productName}{r.category ? <span className="ml-2 text-xs font-normal text-slate-500">{r.category}</span> : null}</td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{r.companyName || '—'}</td>
                     <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300">{r.quantity} {r.unit || ''}</td>
@@ -454,6 +626,7 @@ export function BuyerPortalView() {
             </div>
             <button onClick={() => loadOrders(1, oQuery)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
           </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Detayı açmak ve <b>Gözetim &amp; Numune</b> kayıtlarını yönetmek için satıra tıklayın.</p>
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -462,7 +635,7 @@ export function BuyerPortalView() {
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
                 {orders.length === 0 && !loading && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Sipariş yok.</td></tr>}
                 {orders.map(o => (
-                  <tr key={o.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                  <tr key={o.id} className="hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer" onClick={() => setDetailOrder(o)} title="Detayı aç">
                     <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">{o.orderNumber}</td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{o.companyName || '—'}</td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{o.productName} <span className="text-xs text-slate-400">({o.quantity} · {o.currency})</span></td>
@@ -515,6 +688,21 @@ export function BuyerPortalView() {
         <LearningPanel flash={flash} />
       )}
 
+      {detailReq && (
+        <RequestDetailModal
+          req={detailReq}
+          onClose={() => setDetailReq(null)}
+          flash={flash}
+          onChanged={() => { void loadRequests(1, rQuery); void loadStats(); }}
+        />
+      )}
+      {detailOrder && (
+        <OrderDetailModal
+          order={detailOrder}
+          onClose={() => setDetailOrder(null)}
+          flash={flash}
+        />
+      )}
       {showNewCompany && (
         <NewCompanyModal
           onClose={() => setShowNewCompany(false)}

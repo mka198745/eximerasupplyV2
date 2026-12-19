@@ -314,11 +314,41 @@ export class SQLiteStore {
           event TEXT PRIMARY KEY,
           in_app INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 0,
           updated_by TEXT, updated_at TEXT);
+        -- S6 (v48): Maritime Intelligence — kural tabanlı, deterministik (harici LLM YASAK)
+        CREATE TABLE IF NOT EXISTS ship_ai_rules(
+          agent TEXT PRIMARY KEY,
+          label TEXT NOT NULL,
+          description TEXT,
+          params TEXT NOT NULL DEFAULT '{}',
+          active INTEGER NOT NULL DEFAULT 1,
+          updated_by TEXT, updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS ship_ai_insights(
+          id TEXT PRIMARY KEY,
+          agent TEXT NOT NULL REFERENCES ship_ai_rules(agent),
+          ref_type TEXT NOT NULL, ref_id TEXT NOT NULL, ref_no TEXT,
+          agency_id TEXT,
+          severity TEXT NOT NULL DEFAULT 'info',
+          title TEXT NOT NULL, body TEXT, suggestion TEXT,
+          signature TEXT,
+          status TEXT NOT NULL DEFAULT 'new',
+          status_by TEXT, status_at TEXT, note TEXT,
+          computed_at TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_ai_insights_open ON ship_ai_insights(agent, ref_id, status);
+        CREATE INDEX IF NOT EXISTS idx_ship_ai_insights_status ON ship_ai_insights(status, computed_at);
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'));
+        INSERT OR IGNORE INTO schema_migrations VALUES(6, datetime('now'));
+        -- S6: agent kataloğu (parametrik eşik kuralları — admin yönetir)
+        INSERT OR IGNORE INTO ship_ai_rules(agent,label,description,params,active) VALUES
+          ('pricing','Fiyatlandırma Ajanı','Aynı limandaki son 12 ayın ortalama tutarından sapma (yalnız yeterli karşılaştırılabilir kayıt varsa).','{"min_records":3,"deviation_pct":20}',1),
+          ('operations','Operasyon Ajanı','ETA''sı 24 saat içinde/yakın operasyonlarda açık görev veya eksik belge; geciken operasyonlar.','{"eta_hours":24,"late_days":0}',1),
+          ('documentation','Dokümantasyon Ajanı','Onaylı belgelerin geçerlilik süresi 30 gün içinde bitiyor veya geçti.','{"validity_days":30}',1),
+          ('finance','Finans Ajanı','FDA-PDA arası USD varyans yüzdesi; FDA toplamını aşan onaylı ödeme.','{"variance_pct":15}',1),
+          ('performance','Acente Performans Ajanı','RFQ''ya cevaplama süresi ve kazanma oranı (yalnız yeterli örnek varsa).','{"min_samples":3,"response_hours":72,"min_win_pct":30}',1),
+          ('risk','Risk Ajanı','Operasyon bazlı birleşik risk skoru (gecikme + eksik belge + varyans + açık görev).','{"score_threshold":3}',1);
       `);
       // S2: mevcut v1 ship DB'lerine customer kolonları
       this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');

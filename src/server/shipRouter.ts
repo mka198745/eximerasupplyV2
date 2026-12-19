@@ -2209,6 +2209,287 @@ shipRouter.put('/notification-prefs', requireInternal, async (req, res) => {
   res.json({ ok: true });
 });
 
+/* ── S6: Maritime Intelligence — kural tabanlı, deterministik (harici LLM YASAK) ── */
+interface AiRule { agent: string; label: string; description: string | null; params: Record<string, number>; active: boolean }
+async function aiRules(db: ReturnType<typeof getShipStore>): Promise<Map<string, AiRule>> {
+  const rows = await db.db.prepare('SELECT * FROM ship_ai_rules').all() as Record<string, unknown>[];
+  const map = new Map<string, AiRule>();
+  for (const r0 of rows) {
+    let params: Record<string, number> = {};
+    try { params = JSON.parse(String(r0.params)) as Record<string, number>; } catch { params = {}; }
+    map.set(String(r0.agent), { agent: String(r0.agent), label: String(r0.label), description: r0.description === null ? null : String(r0.description), params, active: !!Number(r0.active) });
+  }
+  return map;
+}
+const aiSig = (parts: (string | number | null)[]) => createHash('sha256').update(parts.map(x => String(x ?? '')).join('|')).digest('hex').slice(0, 32);
+/* Öngörü upsert: açık (new/ack) kayıt güncellenir (durum korunur); kapalı kayıtla aynı imza → tekrar üretilmez. */
+async function aiEmit(db: ReturnType<typeof getShipStore>, agent: string, item: { refType: string; refId: string; refNo: string | null; agencyId: string | null; severity: string; title: string; body?: string | null; suggestion?: string | null; signature: string }) {
+  const now = new Date().toISOString();
+  const open = await db.db.prepare("SELECT id FROM ship_ai_insights WHERE agent=? AND ref_id=? AND status IN ('new','ack') ORDER BY created_at DESC LIMIT 1").get(agent, item.refId) as { id: string } | undefined;
+  if (open) {
+    await db.db.prepare('UPDATE ship_ai_insights SET severity=?, title=?, body=?, suggestion=?, signature=?, computed_at=?, updated_at=? WHERE id=?')
+      .run(item.severity, item.title.slice(0, 200), (item.body || '').slice(0, 1000) || null, (item.suggestion || '').slice(0, 500) || null, item.signature, now, now, String(open.id));
+    return 'updated';
+  }
+  const last = await db.db.prepare('SELECT signature FROM ship_ai_insights WHERE agent=? AND ref_id=? ORDER BY created_at DESC LIMIT 1').get(agent, item.refId) as { signature: string | null } | undefined;
+  if (last && last.signature === item.signature) return 'skipped';
+  await db.db.prepare("INSERT INTO ship_ai_insights(id,agent,ref_type,ref_id,ref_no,agency_id,severity,title,body,suggestion,signature,status,computed_at,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'new',?,?)")
+    .run(String(randomUUID()), agent, item.refType, item.refId, item.refNo, item.agencyId, item.severity, item.title.slice(0, 200), (item.body || '').slice(0, 1000) || null, (item.suggestion || '').slice(0, 500) || null, item.signature, now, now);
+  return 'created';
+}
+/* Agent'lar: hepsi gerçek SQL + eşik kuralları; yetersiz veri → öngörü ÜRETİLMEZ (uydurma yasak). */
+async function aiPricingAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const minRec = rule.params.min_records ?? 3;
+  const devPct = rule.params.deviation_pct ?? 20;
+  const since = new Date(Date.now() - 365 * 86400000).toISOString();
+  const rows = await db.db.prepare("SELECT q.id,q.total,q.currency,q.quote_no,r.port_name,r.rfq_no FROM ship_quotations q JOIN ship_rfqs r ON r.id=q.rfq_id WHERE q.status='awarded' AND q.created_at>=? AND r.deleted_at IS NULL").all(since) as Record<string, unknown>[];
+  const groups = new Map<string, Record<string, unknown>[]>();
+  for (const r0 of rows) { const key = `${r0.port_name}|${r0.currency}`; const l = groups.get(key) || []; l.push(r0); groups.set(key, l); }
+  for (const [key, list] of groups) {
+    if (list.length < minRec) continue; // yetersiz veri → üretilmez
+    const avg = list.reduce((a, x) => a + Number(x.total) || 0, 0) / list.length;
+    for (const r0 of list) {
+      const total = Number(r0.total) || 0;
+      if (avg <= 0) continue;
+      const dev = ((total - avg) / avg) * 100;
+      if (Math.abs(dev) <= devPct) continue;
+      await aiEmit(db, 'pricing', { refType: 'quotation', refId: String(r0.id), refNo: String(r0.quote_no), agencyId: null, severity: Math.abs(dev) > devPct * 2 ? 'warning' : 'info',
+        title: `${r0.quote_no}: liman ortalamasından sapma (%${Math.abs(dev).toFixed(0)})`,
+        body: `${r0.port_name} limanı, son 12 ayda aynı liman+para birimindeki ${list.length} seçimin ortalamasından ${dev > 0 ? 'yüksek' : 'düşük'}: ${total.toLocaleString('tr-TR')} vs ort. ${avg.toLocaleString('tr-TR')} ${r0.currency}.`,
+        suggestion: 'Fiyatı liman/hizmet kırılımında gözden geçirin; gerekçesiz sapmada acenteden açıklama isteyin.', signature: aiSig(['pricing', key, Math.round(avg), Math.round(total)]) });
+    }
+  }
+}
+async function aiOperationsAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const etaHours = rule.params.eta_hours ?? 24;
+  const today = new Date().toISOString().slice(0, 10);
+  const nearCutoff = new Date(Date.now() + etaHours * 3600000).toISOString();
+  const rows = await db.db.prepare("SELECT id,op_no,vessel_name,eta,agency_id FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled') AND eta IS NOT NULL AND eta<=? ORDER BY eta").all(nearCutoff) as Record<string, unknown>[];
+  for (const o of rows) {
+    const openTasks = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_operation_tasks WHERE operation_id=? AND status='open' AND deleted_at IS NULL").get(String(o.id)) as { c: number }).c) || 0;
+    const missingDocs = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_document_requirements r WHERE r.operation_id=? AND NOT EXISTS(SELECT 1 FROM ship_documents d WHERE d.scope='operation' AND d.operation_id=r.operation_id AND d.category=r.category AND d.deleted_at IS NULL)").get(String(o.id)) as { c: number }).c) || 0;
+    const late = String(o.eta).slice(0, 10) < today;
+    if (!late && openTasks === 0 && missingDocs === 0) continue;
+    const parts: string[] = [];
+    if (late) parts.push('ETA geçti');
+    if (openTasks) parts.push(`${openTasks} açık görev`);
+    if (missingDocs) parts.push(`${missingDocs} eksik belge`);
+    await aiEmit(db, 'operations', { refType: 'operation', refId: String(o.id), refNo: String(o.op_no), agencyId: String(o.agency_id), severity: late ? 'critical' : 'warning',
+      title: `Operasyon ${o.op_no}: ${parts.join(', ')}`,
+      body: `${o.vessel_name || 'Gemi'} — ETA ${String(o.eta).slice(0, 10)}. ${parts.join(', ')}.`,
+      suggestion: late ? 'Operasyon takvimi acilen gözden geçirilmeli; acenteden güncel bilgi istenmeli.' : 'Pre-arrival görevlerini ve belgelerini tamamlatın.', signature: aiSig(['operations', String(o.id), openTasks, missingDocs, late ? 1 : 0]) });
+  }
+}
+async function aiDocumentationAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const days = rule.params.validity_days ?? 30;
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const rows = await db.db.prepare("SELECT id,doc_no,title,agency_id,valid_until FROM ship_documents WHERE status='approved' AND deleted_at IS NULL AND valid_until IS NOT NULL AND valid_until<=? ORDER BY valid_until").all(soon) as Record<string, unknown>[];
+  for (const d0 of rows) {
+    const expired = String(d0.valid_until).slice(0, 10) < today;
+    await aiEmit(db, 'documentation', { refType: 'document', refId: String(d0.id), refNo: String(d0.doc_no), agencyId: d0.agency_id ? String(d0.agency_id) : null, severity: expired ? 'critical' : 'warning',
+      title: `Belge ${d0.doc_no} geçerliliği ${expired ? 'doldu' : 'bitiyor'} (${String(d0.valid_until).slice(0, 10)})`,
+      body: `${d0.title} — ${expired ? 'geçerlilik süresi geçmiş; yeni versiyon istenmeli.' : `geçerlilik ${days} gün içinde sona eriyor.`}`,
+      suggestion: 'Acenteden güncel belge versiyonu isteyin (Belgeler → + Versiyon).', signature: aiSig(['documentation', String(d0.id), String(d0.valid_until)]) });
+  }
+}
+async function aiFinanceAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const varPct = rule.params.variance_pct ?? 15;
+  const pairs = await db.db.prepare("SELECT p.id,p.pda_no,p.subtotal AS pda_sub,p.missing_rate FROM ship_pdas p WHERE p.deleted_at IS NULL AND p.status='approved'").all() as Record<string, unknown>[];
+  for (const p of pairs) {
+    if (Number(p.missing_rate)) continue; // kur eksikse hesap güvenilmez → üretilmez
+    const fda = await db.db.prepare("SELECT id,fda_no,subtotal FROM ship_fdas WHERE pda_id=? AND deleted_at IS NULL AND status IN ('submitted','verified','approved') ORDER BY created_at DESC LIMIT 1").get(String(p.id)) as Record<string, unknown> | undefined;
+    if (!fda) continue;
+    const pdaSub = Number(p.pda_sub) || 0;
+    const fdaSub = Number(fda.subtotal) || 0;
+    if (pdaSub <= 0) continue;
+    const pct = ((fdaSub - pdaSub) / pdaSub) * 100;
+    if (Math.abs(pct) <= varPct) continue;
+    await aiEmit(db, 'finance', { refType: 'fda', refId: String(fda.id), refNo: String(fda.fda_no), agencyId: null, severity: pct > varPct * 2 ? 'critical' : 'warning',
+      title: `${fda.fda_no}: PDA'ya göre varyans %${Math.abs(pct).toFixed(0)}`,
+      body: `PDA ${p.pda_no} (USD ≈ ${pdaSub.toLocaleString('tr-TR')}) → FDA (USD ≈ ${fdaSub.toLocaleString('tr-TR')}) — ${pct > 0 ? 'aşım' : 'tasarruf'}.`,
+      suggestion: pct > 0 ? 'Variance gerekçelerini inceleyin; gerekçesiz aşım varsa acenteden açıklama isteyin.' : 'Tasarruf kalemlerini doğrulayın.', signature: aiSig(['finance', String(p.id), Math.round(pdaSub), Math.round(fdaSub)]) });
+    break; // her PDA için tek öngörü (son FDA)
+  }
+  const overpay = await db.db.prepare("SELECT f.id,f.fda_no,f.subtotal,f.agency_id,(SELECT COALESCE(SUM(amount),0) FROM ship_payments y WHERE y.fda_id=f.id AND y.status='confirmed' AND y.currency=f.currency) AS paid FROM ship_fdas f WHERE f.deleted_at IS NULL AND f.status='approved'") .all() as Record<string, unknown>[];
+  for (const f of overpay) {
+    const paid = Number(f.paid) || 0;
+    const sub = Number(f.subtotal) || 0;
+    if (sub <= 0 || paid <= sub) continue;
+    await aiEmit(db, 'finance', { refType: 'fda', refId: String(f.id), refNo: String(f.fda_no), agencyId: String(f.agency_id), severity: 'warning',
+      title: `${f.fda_no}: onaylı ödeme FDA toplamını aşıyor`,
+      body: `FDA toplamı ${sub.toLocaleString('tr-TR')}, onaylı ödeme ${paid.toLocaleString('tr-TR')} (aynı para birimi).`,
+      suggestion: 'Ödeme kayıtlarını kontrol edin; çift kayıt veya fazla ödeme olabilir.', signature: aiSig(['finance-pay', String(f.id), paid, Math.round(sub)]) });
+  }
+}
+async function aiPerformanceAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const minSamples = rule.params.min_samples ?? 3;
+  const respHours = rule.params.response_hours ?? 72;
+  const minWinPct = rule.params.min_win_pct ?? 30;
+  const agencies = await db.db.prepare('SELECT id,name FROM ship_agencies WHERE deleted_at IS NULL AND active=1').all() as { id: string; name: string }[];
+  for (const a of agencies) {
+    const assigned = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_rfq_agencies m JOIN ship_rfqs r ON r.id=m.rfq_id WHERE m.agency_id=? AND r.deleted_at IS NULL').get(a.id) as { c: number }).c) || 0;
+    if (assigned < minSamples) continue; // yetersiz örnek → üretilmez
+    const viewedRows = await db.db.prepare("SELECT m.created_at AS sent_at, m.viewed_at FROM ship_rfq_agencies m WHERE m.agency_id=? AND m.viewed_at IS NOT NULL").all(a.id) as { sent_at: string; viewed_at: string }[];
+    if (viewedRows.length >= minSamples) {
+      const avgH = viewedRows.reduce((acc, x) => acc + (new Date(x.viewed_at).getTime() - new Date(x.sent_at).getTime()) / 3600000, 0) / viewedRows.length;
+      if (avgH > respHours) {
+        await aiEmit(db, 'performance', { refType: 'agency', refId: String(a.id), refNo: a.name, agencyId: String(a.id), severity: 'warning',
+          title: `${a.name}: RFQ görüntüleme süresi ortalama ${avgH.toFixed(0)} saat`,
+          body: `${viewedRows.length} RFQ'da ortalama cevaplama ${avgH.toFixed(0)} saat (eşik ${respHours} saat).`,
+          suggestion: 'Acente ile iletişim hızını konuşun; RFQ takibinde hatırlatma bildirimlerini kullanın.', signature: aiSig(['performance-resp', a.id, Math.round(avgH)]) });
+      }
+    }
+    const awarded = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_rfq_agencies m JOIN ship_rfqs r ON r.id=m.rfq_id WHERE m.agency_id=? AND r.status='awarded' AND r.deleted_at IS NULL").get(a.id) as { c: number }).c) || 0;
+    const winPct = (awarded / assigned) * 100;
+    if (winPct < minWinPct) {
+      await aiEmit(db, 'performance', { refType: 'agency', refId: String(a.id), refNo: a.name, agencyId: String(a.id), severity: 'info',
+        title: `${a.name}: kazanma oranı %${winPct.toFixed(0)}`,
+        body: `${assigned} atanmış RFQ'da ${awarded} seçilme (%${winPct.toFixed(0)}; eşik %${minWinPct}).`,
+        suggestion: 'Fiyat rekabetçiliğini gözden geçirin; performans puanlaması (S8) ile birleştirin.', signature: aiSig(['performance-win', a.id, assigned, awarded]) });
+    }
+  }
+}
+async function aiRiskAgent(db: ReturnType<typeof getShipStore>, rule: AiRule): Promise<void> {
+  const threshold = rule.params.score_threshold ?? 3;
+  const today = new Date().toISOString().slice(0, 10);
+  const ops = await db.db.prepare("SELECT id,op_no,vessel_name,eta,agency_id FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled')") .all() as Record<string, unknown>[];
+  for (const o of ops) {
+    const late = o.eta !== null && String(o.eta).slice(0, 10) < today ? 2 : 0;
+    const missingDocs = Math.min(2, Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_document_requirements r WHERE r.operation_id=? AND NOT EXISTS(SELECT 1 FROM ship_documents d WHERE d.scope='operation' AND d.operation_id=r.operation_id AND d.category=r.category AND d.deleted_at IS NULL)").get(String(o.id)) as { c: number }).c) || 0);
+    const openTasks = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_operation_tasks WHERE operation_id=? AND status='open' AND deleted_at IS NULL").get(String(o.id)) as { c: number }).c) || 0;
+    const openTasksScore = openTasks > 0 ? 1 : 0;
+    const overVar = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_ai_insights WHERE agent='finance' AND ref_type='fda' AND status IN ('new','ack') AND ref_id IN (SELECT id FROM ship_fdas WHERE operation_id=? AND deleted_at IS NULL)").get(String(o.id)) as { c: number }).c) || 0;
+    const score = late + missingDocs + openTasksScore + (overVar > 0 ? 2 : 0);
+    if (score < threshold) continue;
+    await aiEmit(db, 'risk', { refType: 'operation', refId: String(o.id), refNo: String(o.op_no), agencyId: String(o.agency_id), severity: score >= threshold + 2 ? 'critical' : 'warning',
+      title: `Operasyon ${o.op_no}: birleşik risk skoru ${score}`,
+      body: `${o.vessel_name || 'Gemi'} — bileşenler: ${late ? 'gecikme (+2) ' : ''}${missingDocs ? `eksik belge (+${missingDocs}) ` : ''}${openTasksScore ? 'açık görev (+1) ' : ''}${overVar ? 'varyans aşımı (+2)' : ''}`.trim() + '.',
+      suggestion: 'Operasyonu önceliklendirin; eksik bileşenleri kapatın.', signature: aiSig(['risk', String(o.id), score]) });
+  }
+}
+const AI_AGENT_RUNNERS: Record<string, (db: ReturnType<typeof getShipStore>, rule: AiRule) => Promise<void>> = {
+  pricing: aiPricingAgent, operations: aiOperationsAgent, documentation: aiDocumentationAgent,
+  finance: aiFinanceAgent, performance: aiPerformanceAgent, risk: aiRiskAgent,
+};
+async function runAgents(db: ReturnType<typeof getShipStore>): Promise<{ created: number; updated: number; skipped: number }> {
+  const rules = await aiRules(db);
+  const before = { created: 0, updated: 0, skipped: 0 };
+  for (const [agent, rule] of rules) {
+    if (!rule.active) continue; // kural pasif → öngörü ÜRETİLMEZ (DoD)
+    const runner = AI_AGENT_RUNNERS[agent];
+    if (!runner) continue;
+    const c0 = await db.db.prepare("SELECT COUNT(*) c FROM ship_ai_insights WHERE agent=? AND computed_at=(SELECT MAX(computed_at) FROM ship_ai_insights WHERE agent=?)").get(agent, agent) as { c: number };
+    void c0;
+    const countBefore = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_ai_insights WHERE agent=?').get(agent) as { c: number }).c) || 0;
+    try { await runner(db, rule); } catch { /* agent hatası akışı bozmaz */ }
+    const countAfter = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_ai_insights WHERE agent=?').get(agent) as { c: number }).c) || 0;
+    before.created += Math.max(0, countAfter - countBefore);
+  }
+  return before;
+}
+
+shipRouter.get('/ai/rules', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const rules = await aiRules(db);
+  res.json({ rules: [...rules.values()].map(r0 => ({ ...r0, paramsText: JSON.stringify(r0.params) })) });
+});
+
+shipRouter.patch('/ai/rules/:agent', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const rule = (await aiRules(db)).get(String(req.params.agent));
+  if (!rule) { res.status(404).json({ error: 'Kural bulunamadı.' }); return; }
+  const b = (req.body || {}) as Record<string, unknown>;
+  let params = rule.params;
+  if (b.params !== undefined) {
+    if (typeof b.params !== 'object' || b.params === null || Array.isArray(b.params)) { res.status(400).json({ error: 'params bir nesne olmalı.' }); return; }
+    for (const [k, v] of Object.entries(b.params as Record<string, unknown>)) {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) { res.status(400).json({ error: `Parametre ${k} geçerli bir sayı olmalı.` }); return; }
+    }
+    params = Object.fromEntries(Object.entries(b.params as Record<string, unknown>).map(([k, v]) => [k, Number(v)]));
+  }
+  const active = b.active === undefined ? rule.active : !!b.active;
+  await db.db.prepare('UPDATE ship_ai_rules SET params=?, active=?, updated_by=?, updated_at=? WHERE agent=?')
+    .run(JSON.stringify(params), active ? 1 : 0, s.username, new Date().toISOString(), rule.agent);
+  audit('ship.ai.rule.updated', { agent: rule.agent, active, params }, { actor: s.username });
+  res.json({ ok: true });
+});
+
+shipRouter.get('/ai/insights', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const stats = await runAgents(db);
+  const status = String(req.query.status || '');
+  const agent = String(req.query.agent || '');
+  const W: string[] = ['deleted_at IS NULL']; const P: unknown[] = [];
+  if (['new', 'ack', 'actioned', 'dismissed'].includes(status)) { W.push('status=?'); P.push(status); }
+  if (agent && (await aiRules(db)).has(agent)) { W.push('agent=?'); P.push(agent); }
+  const rows = await db.db.prepare(`SELECT * FROM ship_ai_insights WHERE ${W.join(' AND ')} ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, computed_at DESC LIMIT 100`).all(...P as never[]) as Record<string, unknown>[];
+  const summary = { new: 0, ack: 0, actioned: 0, dismissed: 0 } as Record<string, number>;
+  for (const r0 of await db.db.prepare("SELECT status,COUNT(*) c FROM ship_ai_insights WHERE deleted_at IS NULL GROUP BY status").all() as { status: string; c: number }[]) summary[String(r0.status)] = Number(r0.c) || 0;
+  res.json({ stats, summary, insights: rows.map(r0 => ({ id: r0.id, agent: r0.agent, refType: r0.ref_type, refId: r0.ref_id, refNo: r0.ref_no, agencyId: r0.agency_id, severity: r0.severity, title: r0.title, body: r0.body, suggestion: r0.suggestion, status: r0.status, statusBy: r0.status_by, statusAt: r0.status_at, note: r0.note, computedAt: r0.computed_at })) });
+});
+
+shipRouter.patch('/ai/insights/:id', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const r0 = await db.db.prepare('SELECT id,agent,status,ref_no FROM ship_ai_insights WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!r0) { res.status(404).json({ error: 'Öngörü bulunamadı.' }); return; }
+  const status = String((req.body || {}).status || '');
+  if (!['ack', 'actioned', 'dismissed'].includes(status)) { res.status(400).json({ error: 'Durum ack, actioned veya dismissed olmalı.' }); return; }
+  if (String(r0.status) === 'actioned' || String(r0.status) === 'dismissed') { res.status(400).json({ error: 'Kapanmış öngörü değiştirilemez.' }); return; }
+  await db.db.prepare('UPDATE ship_ai_insights SET status=?, status_by=?, status_at=?, note=COALESCE(?,note), updated_at=? WHERE id=?')
+    .run(status, s.username, new Date().toISOString(), str((req.body || {}).note, 500), new Date().toISOString(), String(r0.id));
+  audit('ship.ai.insight.status', { agent: r0.agent, refNo: r0.ref_no, from: r0.status, to: status, note: str((req.body || {}).note, 200) }, { actor: s.username });
+  res.json({ ok: true, status });
+});
+
+/* /ai/ask — SABİT soru seti → gerçek sorgu (deterministik; harici LLM YOK) */
+const AI_QUESTIONS = ['ops_summary', 'finance_summary', 'agency_performance', 'risk_operations', 'document_status', 'portfolio'] as const;
+shipRouter.post('/ai/ask', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const question = String((req.body || {}).question || '');
+  if (!(AI_QUESTIONS as readonly string[]).includes(question)) { res.status(400).json({ error: 'Bilinmeyen soru — sabit set: ' + AI_QUESTIONS.join(', ') }); return; }
+  const today = new Date().toISOString().slice(0, 10);
+  if (question === 'ops_summary') {
+    const active = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled')").get() as { c: number }).c) || 0;
+    const late = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled') AND eta IS NOT NULL AND eta<'${today}'`).get() as { c: number }).c) || 0;
+    const thisWeek = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND eta IS NOT NULL AND eta>=? AND eta<=?").get(today, new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10)) as { c: number }).c) || 0;
+    res.json({ question, answer: `${active} aktif operasyon var; ${late} gecikmede, bu hafta ${thisWeek} varış bekleniyor.`, data: { active, late, thisWeek } });
+    return;
+  }
+  if (question === 'finance_summary') {
+    const pdaW = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_pdas WHERE deleted_at IS NULL AND status='submitted'").get() as { c: number }).c) || 0;
+    const fdaW = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_fdas WHERE deleted_at IS NULL AND status IN ('submitted','verified')").get() as { c: number }).c) || 0;
+    const pays = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_payments WHERE deleted_at IS NULL AND status='recorded'").get() as { c: number }).c) || 0;
+    const awarded = money2((await db.db.prepare("SELECT COALESCE(SUM(total),0) t FROM ship_quotations WHERE status='awarded'").get() as { t: number }).t);
+    res.json({ question, answer: `${pdaW} PDA onayda, ${fdaW} FDA doğrulama/onayda, ${pays} ödeme onay bekliyor. Seçilen teklif toplamı USD ≈ ${awarded.toLocaleString('tr-TR')}.`, data: { pdaW, fdaW, pays, awarded } });
+    return;
+  }
+  if (question === 'agency_performance') {
+    const rows = await db.db.prepare(`SELECT a.name, (SELECT COUNT(*) FROM ship_rfq_agencies m WHERE m.agency_id=a.id) AS assigned, (SELECT COUNT(*) FROM ship_rfq_agencies m JOIN ship_rfqs r ON r.id=m.rfq_id WHERE m.agency_id=a.id AND r.status='awarded' AND r.deleted_at IS NULL) AS won FROM ship_agencies a WHERE a.deleted_at IS NULL AND a.active=1`) .all() as Record<string, unknown>[];
+    res.json({ question, answer: rows.map(r0 => `${r0.name}: ${r0.assigned} atanmış / ${r0.won} seçilme`).join(' · ') || 'Acente yok.', data: rows.map(r0 => ({ name: r0.name, assigned: Number(r0.assigned) || 0, won: Number(r0.won) || 0 })) });
+    return;
+  }
+  if (question === 'risk_operations') {
+    const rows = await db.db.prepare("SELECT ref_no,severity,title FROM ship_ai_insights WHERE agent='risk' AND status IN ('new','ack') AND deleted_at IS NULL ORDER BY severity DESC, computed_at DESC LIMIT 10") .all() as Record<string, unknown>[];
+    res.json({ question, answer: rows.length ? rows.map(r0 => `${r0.ref_no} (${r0.severity === 'critical' ? 'kritik' : 'uyarı'})`).join(' · ') : 'Risk eşiğini aşan operasyon yok.', data: rows.map(r0 => ({ refNo: r0.ref_no, severity: r0.severity, title: r0.title })) });
+    return;
+  }
+  if (question === 'document_status') {
+    const waiting = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_documents WHERE deleted_at IS NULL AND status='uploaded'").get() as { c: number }).c) || 0;
+    const soon = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const expiring = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_documents WHERE deleted_at IS NULL AND status='approved' AND valid_until IS NOT NULL AND valid_until<=?").get(soon) as { c: number }).c) || 0;
+    res.json({ question, answer: `${waiting} belge onay bekliyor; 30 gün içinde geçerliliği bitecek ${expiring} onaylı belge var.`, data: { waiting, expiring } });
+    return;
+  }
+  const rfqOpen = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status NOT IN ('awarded','cancelled','expired','closed')").get() as { c: number }).c) || 0;
+  const opsActive = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled')").get() as { c: number }).c) || 0;
+  const unreadN = Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_notifications WHERE target_side='internal' AND read_at IS NULL AND deleted_at IS NULL").get() as { c: number }).c) || 0;
+  res.json({ question: 'portfolio', answer: `Portföy: ${rfqOpen} açık RFQ, ${opsActive} aktif operasyon, ${unreadN} okunmamış bildirim.`, data: { rfqOpen, opsActive, unreadN } });
+});
+
 /* ── Dashboard + profil + audit ──────────────────────────────────────────── */
 shipRouter.get('/dashboard', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
@@ -2231,6 +2512,7 @@ shipRouter.get('/dashboard', async (req, res) => {
       docsAwaitingApproval: await g("SELECT COUNT(*) c FROM ship_documents WHERE deleted_at IS NULL AND status='uploaded'"),
       pdasAwaiting: await g("SELECT COUNT(*) c FROM ship_pdas WHERE deleted_at IS NULL AND status='submitted'"),
       fdasAwaiting: await g("SELECT COUNT(*) c FROM ship_fdas WHERE deleted_at IS NULL AND status IN ('submitted','verified')"),
+      aiNew: await g("SELECT COUNT(*) c FROM ship_ai_insights WHERE deleted_at IS NULL AND status='new'"),
     };
     const recentRfqs = await db.db.prepare('SELECT id,rfq_no,title,status,deadline,port_name,vessel_name,created_at FROM ship_rfqs WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 6').all() as Record<string, unknown>[];
     const recentOps = await db.db.prepare('SELECT o.id,o.op_no,o.status,o.vessel_name,o.port_name,o.eta,a.name AS agency_name FROM ship_operations o JOIN ship_agencies a ON a.id=o.agency_id WHERE o.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 6').all() as Record<string, unknown>[];

@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
-  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail,
+  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail, Radar,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -69,6 +69,7 @@ async function uploadShipDoc(url: string, fields: Record<string, string>, file: 
 const fmtSize = (n: number | null | undefined) => !n ? '—' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
 const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi', 'ship.document.created': 'Belge yüklendi', 'ship.document.versioned': 'Belgeye yeni versiyon yüklendi', 'ship.document.approved': 'Belge onay kararı', 'ship.document.updated': 'Belge güncellendi', 'ship.document.deleted': 'Belge silindi', 'ship.document.downloaded': 'Belge indirildi', 'ship.docreq.created': 'Belge gereksinimi eklendi', 'ship.docreq.deleted': 'Belge gereksinimi kaldırıldı', 'ship.pda.created': 'PDA oluşturuldu', 'ship.pda.updated': 'PDA güncellendi', 'ship.pda.submitted': 'PDA onaya gönderildi', 'ship.pda.approved': 'PDA onay kararı', 'ship.fda.created': 'FDA açıldı', 'ship.fda.updated': 'FDA güncellendi', 'ship.fda.submitted': 'FDA doğrulamaya gönderildi', 'ship.fda.verified': 'FDA doğrulandı', 'ship.fda.approved': 'FDA onay kararı', 'ship.payment.created': 'Ödeme kaydı eklendi', 'ship.payment.updated': 'Ödeme kaydı güncellendi', 'ship.payment.confirmed': 'Ödeme onaylandı', 'ship.payment.deleted': 'Ödeme kaydı silindi', 'ship.rate.created': 'Kur güncellendi', 'ship.rate.deleted': 'Kur silindi' };
+const AI_AGENT_LABELS: Record<string, string> = { pricing: 'Fiyatlandırma', operations: 'Operasyon', documentation: 'Dokümantasyon', finance: 'Finans', performance: 'Performans', risk: 'Risk' };
 
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
 const fmtDateTime = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } };
@@ -95,7 +96,7 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 }
 
 export function ShipAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
   const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -112,7 +113,7 @@ export function ShipAgencyView() {
   const TABS: [typeof tab, string, typeof Building2][] = [
     ['ozet', 'Özet', Activity], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
     ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['belgeler', 'Belgeler', Files],
-    ['finans', 'Finans (PDA/FDA)', Wallet], ['faaliyetler', 'Faaliyetler', ClipboardList],
+    ['finans', 'Finans (PDA/FDA)', Wallet], ['zeka', 'Maritime Intelligence', Radar], ['faaliyetler', 'Faaliyetler', ClipboardList],
   ];
 
   return (
@@ -154,6 +155,7 @@ export function ShipAgencyView() {
             <StatCard label="Belge Onay Kuyruğu" value={dash.stats.docsAwaitingApproval ?? '…'} accent="text-violet-500" />
             <StatCard label="PDA Onay Kuyruğu" value={dash.stats.pdasAwaiting ?? '…'} accent="text-amber-500" />
             <StatCard label="FDA Doğrulama Kuyruğu" value={dash.stats.fdasAwaiting ?? '…'} accent="text-cyan-500" />
+            <StatCard label="AI Öngörü (yeni)" value={dash.stats.aiNew ?? '…'} accent="text-fuchsia-500" />
             <StatCard label="Kapanan Operasyon" value={dash.stats.opsClosed ?? '…'} accent="text-emerald-500" />
             <StatCard label="Seçilen Teklif Tutarı" value={fmtMoney(dash.stats.awardedValue, 'USD')} accent="text-emerald-600" />
           </div>
@@ -167,6 +169,7 @@ export function ShipAgencyView() {
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
       {tab === 'belgeler' && <DocsTab flash={flash} />}
       {tab === 'finans' && <FinanceTab flash={flash} />}
+      {tab === 'zeka' && <IntelligenceTab flash={flash} />}
       {tab === 'faaliyetler' && <AuditTab />}
     </div>
   );
@@ -955,6 +958,131 @@ function DownloadLogModal({ doc, onClose }: { doc: DocRow; onClose: () => void }
         )}
         <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Kapat</button></div>
       </div>
+    </div>
+  );
+}
+
+/* ══════════ S6: Maritime Intelligence (kural tabanlı — harici LLM YASAK) ══════════ */
+const AI_SEVERITY_CLS = (sv: string) => sv === 'critical' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : sv === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20' : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20';
+const AI_SEVERITY_LABELS: Record<string, string> = { info: 'Bilgi', warning: 'Uyarı', critical: 'Kritik' };
+const AI_STATUS_LABELS: Record<string, string> = { new: 'Yeni', ack: 'İnceleniyor', actioned: 'İşlem yapıldı', dismissed: 'Kapatıldı' };
+const AI_QUESTIONS: [string, string][] = [
+  ['ops_summary', 'Operasyon özeti'], ['finance_summary', 'Finans özeti'],
+  ['agency_performance', 'Acente performansı'], ['risk_operations', 'Riskli operasyonlar'],
+  ['document_status', 'Belge durumu'], ['portfolio', 'Portföy özeti'],
+];
+
+function IntelligenceTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [insights, setInsights] = useState<Record<string, any>[] | null>(null);
+  const [summary, setSummary] = useState<Record<string, number> | null>(null);
+  const [rules, setRules] = useState<Record<string, any>[] | null>(null);
+  const [editingRule, setEditingRule] = useState<Record<string, any> | null>(null);
+  const [stF, setStF] = useState('new');
+  const [ask, setAsk] = useState<{ question: string; answer: string } | null>(null);
+  const loadInsights = useCallback(async () => {
+    try { const r = await apiRequest(`/api/shipagency/ai/insights?status=${stF}`); setInsights(r.insights || []); setSummary(r.summary || null); } catch { setInsights([]); }
+  }, [stF]);
+  const loadRules = useCallback(async () => {
+    try { setRules((await apiRequest('/api/shipagency/ai/rules')).rules || []); } catch { setRules([]); }
+  }, []);
+  useEffect(() => { loadInsights(); }, [loadInsights]);
+  useEffect(() => { loadRules(); }, [loadRules]);
+  const act = async (id: string, status: string) => {
+    try { await apiRequest(`/api/shipagency/ai/insights/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) }); flash(`Öngörü: ${AI_STATUS_LABELS[status]}`); await loadInsights(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); }
+  };
+  const toggleRule = async (rule: Record<string, any>) => {
+    try { await apiRequest(`/api/shipagency/ai/rules/${rule.agent}`, { method: 'PATCH', body: JSON.stringify({ active: !rule.active }) }); flash(`${rule.label} ${rule.active ? 'pasifleştirildi — bu ajan artık öngörü üretmez' : 'etkinleştirildi'}`); await loadRules(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); }
+  };
+  const askQ = async (question: string) => {
+    try { const r = await apiRequest('/api/shipagency/ai/ask', { method: 'POST', body: JSON.stringify({ question }) }); setAsk({ question, answer: r.answer }); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Sorgu başarısız.', true); }
+  };
+  return (
+    <div className="space-y-4 select-none">
+      <div className="rounded-2xl border border-fuchsia-200 dark:border-fuchsia-500/20 bg-fuchsia-50/40 dark:bg-fuchsia-500/5 p-4 flex items-start gap-3">
+        <Radar size={18} className="text-fuchsia-600 mt-0.5" />
+        <div className="text-xs text-slate-600 dark:text-slate-300">
+          <p className="font-bold text-slate-800 dark:text-slate-100 mb-0.5">Kural tabanlı ve deterministik — harici yapay zekâ/LLM KULLANILMAZ.</p>
+          <p>Altı ajan gerçek kayıtlar üzerinden eşik kurallarıyla öngörü üretir; yetersiz veri varsa öngörü üretilmez (uydurma yok). Öngörüler danışmansaldır — <b>AI asla teklif seçimi (award), ödeme veya silme yapmaz</b>; kararlar her zaman yetkili kullanıcıdadır ve audit'e yazılır.</p>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="space-y-2">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider">Ajanlar & Eşik Kuralları</h3>
+          {(rules || []).map(r0 => (
+            <div key={r0.agent} className={cn('rounded-xl border p-3 space-y-2', r0.active ? 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950' : 'border-slate-200 dark:border-slate-800 bg-slate-100/60 dark:bg-slate-900/60 opacity-75')}>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{r0.label}</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">{AI_AGENT_LABELS[r0.agent] || r0.agent}</span>
+                <button onClick={() => toggleRule(r0)} className={cn('ml-auto text-[11px] font-bold px-2.5 py-1 rounded-lg border', r0.active ? 'border-emerald-300 text-emerald-700 hover:bg-emerald-50' : 'border-slate-300 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-900')}>{r0.active ? '● Aktif' : '○ Pasif'}</button>
+                <button onClick={() => setEditingRule({ ...r0, paramsText: JSON.stringify(r0.params, null, 2) })} className="text-[11px] font-bold px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300">Eşikler</button>
+              </div>
+              <p className="text-[11px] text-slate-500">{r0.description}</p>
+            </div>
+          ))}
+        </div>
+        <div className="space-y-2">
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider">Sor (sabit set → gerçek sorgu)</h3>
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 space-y-2">
+            <div className="flex flex-wrap gap-1.5">
+              {AI_QUESTIONS.map(([k, l]) => <button key={k} onClick={() => askQ(k)} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900">{l}</button>)}
+            </div>
+            {ask && (
+              <div className="rounded-lg bg-slate-50 dark:bg-slate-900 p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">{(AI_QUESTIONS.find(([k]) => k === ask.question) || ['', ask.question])[1]}</p>
+                <p className="text-sm text-slate-800 dark:text-slate-200">{ask.answer}</p>
+              </div>
+            )}
+          </div>
+          <h3 className="text-sm font-extrabold text-slate-900 dark:text-slate-100 uppercase tracking-wider pt-2">Öngörüler {summary && <span className="text-xs font-normal text-slate-400">— yeni {summary.new || 0} · incelenen {summary.ack || 0} · işlem {summary.actioned || 0} · kapatılan {summary.dismissed || 0}</span>}</h3>
+          <select value={stF} onChange={e => setStF(e.target.value)} className="px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs">
+            <option value="new">Yeni</option><option value="ack">İnceleniyor</option><option value="actioned">İşlem yapıldı</option><option value="dismissed">Kapatıldı</option><option value="">Tümü</option>
+          </select>
+          <div className="space-y-1.5 max-h-[420px] overflow-y-auto">
+            {insights === null ? <p className="text-sm text-slate-400">Yükleniyor…</p> : insights.length === 0 ? <p className="text-sm text-slate-400 py-4 text-center">Bu durumda öngörü yok.</p> : insights.map(i => (
+              <div key={i.id} className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-3 space-y-1">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full border', AI_SEVERITY_CLS(i.severity))}>{AI_SEVERITY_LABELS[i.severity] || i.severity}</span>
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500">{AI_AGENT_LABELS[String(i.agent)] || i.agent}</span>
+                  {i.refNo && <span className="text-[10px] font-mono text-slate-400">{i.refNo}</span>}
+                  <span className="ml-auto text-[10px] text-slate-400">{AI_STATUS_LABELS[String(i.status)] || i.status}{i.statusBy ? ` · ${i.statusBy}` : ''}</span>
+                </div>
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">{i.title}</p>
+                {i.body && <p className="text-xs text-slate-600 dark:text-slate-300">{i.body}</p>}
+                {i.suggestion && <p className="text-[11px] text-slate-500 italic">Öneri: {i.suggestion}</p>}
+                {['new', 'ack'].includes(String(i.status)) && (
+                  <div className="flex gap-1.5 pt-1">
+                    {i.status === 'new' && <button onClick={() => act(i.id, 'ack')} className="text-[10px] font-bold px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300">İncelemeye al</button>}
+                    <button onClick={() => act(i.id, 'actioned')} className="text-[10px] font-bold px-2 py-1 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white">İşlem yapıldı</button>
+                    <button onClick={() => act(i.id, 'dismissed')} className="text-[10px] font-bold px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-500">Kapat</button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      {editingRule && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-slate-950 rounded-2xl w-full max-w-md p-6 space-y-3">
+            <div className="flex items-center justify-between"><h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">{editingRule.label} — eşikler</h3><button onClick={() => setEditingRule(null)} className="text-slate-400"><X size={18} /></button></div>
+            <p className="text-[11px] text-slate-500">Parametreler JSON sayı alanları; 0'dan küçük değer reddedilir. Kaydedilen eşik bir sonraki çalıştırmada uygulanır.</p>
+            <textarea value={editingRule.paramsText} onChange={e => setEditingRule({ ...editingRule, paramsText: e.target.value })} rows={6} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono" />
+            <div className="flex justify-end gap-2">
+              <button onClick={() => setEditingRule(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">Vazgeç</button>
+              <button onClick={async () => {
+                try {
+                  const parsed = JSON.parse(editingRule.paramsText);
+                  await apiRequest(`/api/shipagency/ai/rules/${editingRule.agent}`, { method: 'PATCH', body: JSON.stringify({ params: parsed }) });
+                  flash('Eşikler kaydedildi.'); setEditingRule(null); loadRules();
+                } catch (e) { flash(e instanceof Error ? e.message : 'Geçersiz JSON.', true); }
+              }} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Kaydet</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

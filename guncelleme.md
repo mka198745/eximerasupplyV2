@@ -2205,11 +2205,101 @@ kullanılacaksa: katalogdan olay bazlı "e-posta" işaretlenir + SMTP env deği�
 
 ---
 
+## BÖLÜM 40 — v48: S6 — Maritime Intelligence (kural tabanlı)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `97b9fd3083eeb3750ed91a2870f03587f4c610775701d274820dea43e107f6b5`
+> **Kapsam:** Master prompt §13 (Maritime Intelligence: 6 agent, kural yönetimi,
+> öngörü akışı, sor paneli). **Harici yapay zekâ/LLM YASAK** — hepsi gerçek SQL +
+> eşik kuralları, deterministik. **ship.sqlite şema v5→v6 otomatik göç** (2 yeni tablo
+> + agent kataloğu; canlıda ilk restart'ta uygulanır).
+
+### 40.0) Ne ekledi? (kullanıcı dili)
+
+- **6 ajan, gerçek veriden öngörü:** Fiyatlandırma (aynı liman+para biriminde son 12
+  ayın ortalama seçim tutarından sapma — **yalnız yeterli karşılaştırılabilir kayıt
+  varsa**), Operasyon (ETA 24 saat içinde/gecti + açık görev + eksik belge; gecikme
+  kritik), Dokümantasyon (onaylı belge geçerliliği 30 gün içinde bitiyor/ geçti),
+  Finans (FDA-PDA USD varyans %; FDA toplamını aşan onaylı ödeme), Acente Performansı
+  (görüntüleme süresi, kazanma oranı — **yalnız yeterli örnek varsa**), Risk (operasyon
+  bazlı birleşik skor: gecikme +2, eksik belge +2, açık görev +1, varyans aşımı +2).
+- **Yetersiz veri → öngörü ÜRETİLMEZ (uydurma yasak):** Fiyat/performans ajanları
+  örnek sayısı eşiğini kontrol eder; kur eksikse finans varyansı hesaplanmaz.
+- **Öngörü akışı:** Yeni → İnceleniyor (ack) → İşlem yapıldı / Kapatıldı. Aynı
+  (ajan, referans) için açık öngörü güncellenir (durum korunur); kapatılan öngörü
+  veri değişmedikçe **aynı imza ile tekrar üretilmez** (gürültü koruması).
+- **Kural yönetimi (yalnız iç birim):** Her ajanın eşiği JSON parametrelerle düzenlenir
+  (ör. min_records, deviation_pct, validity_days, variance_pct, score_threshold);
+  ajan **pasifleştirilince öngörü üretimi durur** (DoD). Değişiklikler audit'e yazılır.
+- **Sor paneli:** Sabit 6 soru (Operasyon özeti, Finans özeti, Acente performansı,
+  Riskli operasyonlar, Belge durumu, Portföy özeti) → gerçek sorgudan Türkçe yanıt;
+  serbest soru kabul edilmez (determinizm).
+- **Güvenlik kuralı:** AI **asla teklif seçimi (award), ödeme veya silme yapmaz** —
+  öngörüler danışmansaldır; tek yazma işlemi öngörü durum değişimidir (insan kararı,
+  audit'li). Tüm AI uçları yalnız iç birime açık (acente **403**).
+- **Ekran:** Admin → Gemi Acentesi → **"Maritime Intelligence"** sekmesi (ajan kartları
+  + eşik düzenleyici, öngörü listesi + durum butonları, sor paneli) + Özet'e
+  **"AI Öngörü (yeni)"** kartı.
+
+### 40.1) Teknik özet
+
+- **Yeni tablolar (şema v6, 27):** `ship_ai_rules` (agent PK; label, description,
+  params JSON, active; boot'ta 6 agent seed), `ship_ai_insights` (agent FK, ref_type/
+  ref_id/ref_no, agency_id, severity, title/body/**suggestion**, **signature** (32 hex —
+  veri değişim imzası), status new|ack|actioned|dismissed + status_by/at + note,
+  computed_at, deleted_at).
+- **Yeni uçlar (5 → toplam 78):** `GET /ai/rules`, `PATCH /ai/rules/:agent`
+  (params + active doğrulamalı), `GET /ai/insights` (status/agent filtre + summary;
+  her çağrıda agent'ları çalıştırır), `PATCH /ai/insights/:id` (ack/actioned/dismissed —
+  kapanmış kayıt değişmez), `POST /ai/ask` (sabit set). Dashboard'a `aiNew` sayacı.
+- **Motor:** `runAgents()` aktif kuralları sırayla çalıştırır (agent hatası akışı
+  bozmaz); `aiEmit()` upsert + signature dedup; `aiSig()` veri kırılımından sha256.
+- **Düzeltmeler (smoke'ta yakalanan):** ① `ship_ai_insights` DDL'ine `deleted_at`
+  yazılmamıştı → soft-delete sorguları 500 veriyordu (kolon + ensureColumn eklendi),
+  ② TS2322 — Record kolonları `aiSig()` parametrelerine cast, ③ smoke beklentisi:
+  performance ajanı mersin'de (8 atanmış RFQ, %25 < %30) **doğru şekilde** öngörü
+  üretti — "yetersiz örnek" kanıtı saigon (2 atanmış) üzerinden yeniden yazıldı.
+
+### 40.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | ship şema v6 (2 tablo + 6 agent seed + migration 6 + ensureColumn) |
+| `src/server/mysqlStore.ts` | S6 tabloları MySQL DDL + agent seed + migration 6 |
+| `src/server/shipRouter.ts` | S6 bloğu: 6 agent motoru + runAgents/aiEmit + 5 uç + dashboard aiNew |
+| `src/wxm/views/ShipAgencyView.tsx` | Maritime Intelligence sekmesi (ajan kartları, eşik JSON editörü, öngörü listesi/akışı, sor paneli) + Özet kartı |
+
+### 40.3) Test (sandbox smoke — tamamı geçti, 31 kontrol)
+
+Katalog 6 agent; acente kuralları **403** ✓ → OP2 ETA düne alındı + görev açıldı →
+**operations** gecikme öngörüsü (2), **risk** birleşik skor (gecikme +2, eksik belge
++1 → kritik), **finance** varyans öngörüsü (PDA 2101.37 → FDA 1547.64, %26 aşım);
+**pricing/performance: yetersiz veri → ÜRETİLMEZ** (DoD; performance kanıtı: saigon
+2 atanmış → yok, mersin 8 atanmış + %25 < %30 → kazanma öngörüsü VAR) ✓ → imza
+dedup: ikinci çalıştırma created=0, öngörü sayısı sabit ✓ → akış: new→ack→actioned;
+acente **403**; kapanmış değişmez **400**; geçersiz durum **400**; status filtre ✓ →
+kural pasif: documentation kapatıldı + silindi → yeniden üretilmedi (DoD) ✓ →
+negatif parametre **400**, params nesne değil **400** ✓ → /ai/ask: 6 sabit soru
+gerçek yanıt (ops_summary late≥1), sabit set dışı **400**, acente **403** ✓ →
+dashboard aiNew ✓ → audit: ship.ai.rule.updated, ship.ai.insight.status ✓.
+`npx tsc --noEmit` temiz + production build ✓ + UI kablolama ✓.
+
+### 40.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v48). Canlıda ship.sqlite v5'ten **v6'ya
+otomatik göç** — restart sonrası A-6 kontrolünde **"ship şema: 6"** görülmeli (27
+tablo). Agent kataloğu ilk boot'ta seed edilir; eşikler varsayılan değerlerle başlar
+— istenirse Maritime Intelligence → Ajanlar → Eşikler'den ayarlanır. Öngörüler
+insights GET çağrısında ve Özet açılışında hesaplanır (cron yok — tarama istek
+başına, dedup'lu).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v47 (güncel)** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
+| **v48 (güncel)** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
+| **v47** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
 | **v46** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
 | **v45** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |
 | **v44** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |

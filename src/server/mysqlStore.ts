@@ -392,11 +392,36 @@ export class MySQLStore {
         in_app TINYINT NOT NULL DEFAULT 1, email TINYINT NOT NULL DEFAULT 0,
         updated_by VARCHAR(64) NULL, updated_at VARCHAR(30) NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      -- S6 (v48): Maritime Intelligence — kural tabanlı (harici LLM YASAK)
+      CREATE TABLE IF NOT EXISTS ship_ai_rules(
+        agent VARCHAR(30) PRIMARY KEY,
+        label VARCHAR(100) NOT NULL,
+        description VARCHAR(500) NULL,
+        params TEXT NOT NULL,
+        active TINYINT NOT NULL DEFAULT 1,
+        updated_by VARCHAR(64) NULL, updated_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_ai_insights(
+        id VARCHAR(64) PRIMARY KEY,
+        agent VARCHAR(30) NOT NULL,
+        ref_type VARCHAR(20) NOT NULL, ref_id VARCHAR(64) NOT NULL, ref_no VARCHAR(40) NULL,
+        agency_id VARCHAR(64) NULL,
+        severity VARCHAR(10) NOT NULL DEFAULT 'info',
+        title VARCHAR(200) NOT NULL, body VARCHAR(1000) NULL, suggestion VARCHAR(500) NULL,
+        signature CHAR(64) NULL,
+        status VARCHAR(15) NOT NULL DEFAULT 'new',
+        status_by VARCHAR(64) NULL, status_at VARCHAR(30) NULL, note VARCHAR(500) NULL,
+        computed_at VARCHAR(30) NOT NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ship_ai_insights_open (agent, ref_id, status),
+        INDEX idx_ship_ai_insights_status (status, computed_at),
+        CONSTRAINT fk_ai_insight_rule FOREIGN KEY (agent) REFERENCES ship_ai_rules(agent)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(2, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(3, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(4, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(5, UTC_TIMESTAMP());
+      INSERT IGNORE INTO schema_migrations VALUES(6, UTC_TIMESTAMP());
     `);
   }
 

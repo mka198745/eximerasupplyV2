@@ -184,11 +184,36 @@ upsert `ON CONFLICT` MySQL uyumsuz → SELECT+UPDATE/INSERT.
 tablo: 25 (şema v5, 3 yeni)** · e-posta kanalı smtpStatus().enabled + pref.email
 AND koşuluyla çalışır (canlıda B-4 SMTP adımları).
 
+## 11. S6 PAKET DENETİMİ (v48 — Maritime Intelligence, kural tabanlı)
+
+| Master kararı | Durum | Kanıt (smoke 2026-12-19) |
+|---|---|---|
+| §13 Kural tabanlı + deterministik (harici LLM YASAK) | ✅ TAM | 6 ajan tamamen gerçek SQL + eşik; /ai/ask sabit set (serbest soru 400); hiçbir harici çağrı yok |
+| §13 Pricing: 12 ay ortalama sapma, yalnız yeterli kayıt varsa | ✅ TAM | aynı liman+para grupları < min_records → öngörü ÜRETİLMEZ (DoD kanıtı: sandbox'ta 0) |
+| §13 Operations: ETA<24h + checklist eksik, geciken | ✅ TAM | ETA düne alındı → gecikme öngörüsü (critical) + açık görev/eksik belge bileşenleri gövdede |
+| §13 Documentation: eksik/geçerlilik | ✅ TAM | onaylı belge valid_until ≤ 30 gün → öngörü; geçmiş → critical |
+| §13 Finance: variance %, çift fatura olasılığı | ✅ TAM | PDA 2101.37 → FDA 1547.64 (%26) → varyans öngörüsü; onaylı ödeme > FDA toplamı → aşım öngörüsü; kur eksikse hesap yok |
+| §13 Agency Performance: cevaplama/kazanma | ✅ TAM | saigon 2 atanmış (yetersiz) → yok; mersin 8 atanmış, %25 < %30 → kazanma öngörüsü (iki yön DoD) |
+| §13 Risk: birleşik skor | ✅ TAM | skor = gecikme +2 / eksik belge +2 / açık görev +1 / varyans aşımı +2; eşiği aşan operasyonda kritik öngörü |
+| §13 Yetersiz veri → insight üretilmez | ✅ TAM | pricing 0, saigon performance 0 (uydurma yok) |
+| §13 Kural pasifleştirilince insight durur | ✅ TAM | documentation pasif + silindi → yeniden üretilmedi; params doğrulama (negatif 400) |
+| §13 AI award/ödeme/silme YAPAMAZ + onay kapılı aksiyon + audit | ✅ TAM | tek yazma = öngörü durumu (insan kararı); ship.ai.rule.updated + ship.ai.insight.status audit'li; acente tüm AI uçlarında 403 |
+| Öngörü akışı + gürültü koruması | ✅ TAM | new→ack→actioned; kapanmış değişmez 400; signature dedup (2. çalıştırma created=0) |
+
+**S6'da yakalanan/düzeltilen 3 bulgu:** ① `ship_ai_insights` DDL'ine `deleted_at`
+yazılmamıştı → soft-delete sorguları 500 (kolon + ensureColumn), ② TS2322 aiSig cast'leri,
+③ smoke beklentisi: performance ajanı mersin'de (8 atanmış RFQ) **doğru şekilde**
+öngörü üretti — "yetersiz örnek" kanıtı saigon (2) üzerinden yeniden yazıldı.
+
+**S6 sonrası uç sayısı: 81** (S5 sonrası 76 + AI ×5; S5'te 73 notu satır-sayım
+düzeltmesiyle 76'dır) · **ship.sqlite tablo: 27 (şema v6, 2 yeni)** · agent kataloğu
+boot'ta seed; öngörüler insights GET/Özet açılışında hesaplanır (cron yok, dedup'lu).
+
 ## 6. SÜRÜM
 
 | Alan | Değer |
 |---|---|
-| Paket | v47 (S5 — İletişim & Bildirim Merkezi) |
-| ship.sqlite şema | v5 — 25 tablo (3 yeni iletişim tablosu) |
-| Uç sayısı | 73 (S4: 67 + S5: mesaj ×2, bildirim ×2, prefs ×2) |
-| Denetim tarihi | 2026-12-19 (S5 revizyonu) |
+| Paket | v48 (S6 — Maritime Intelligence) |
+| ship.sqlite şema | v6 — 27 tablo (2 yeni AI tablosu + 6 agent seed) |
+| Uç sayısı | 81 (S5 sonrası 76 + AI kural ×2, öngörü ×2, sor ×1) |
+| Denetim tarihi | 2026-12-19 (S6 revizyonu) |

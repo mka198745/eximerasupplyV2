@@ -320,10 +320,11 @@ X-Robots-Tag noindex; deploy adımları tek script ile tekrarlanabilir.
 
 ---
 
-## 6. KARARLARIN ÖZETİ (onay bekleyen 3 madde)
+## 6. KARARLAR (proje sahibi onayı — 2026-12-19)
 
-1. **FAZ sırası:** Öneri A→B→C→D→E (bildirim önce, çünkü UX ve süreç canlılığı en büyük
-   boşluk). Alternatif: güvenlik öncelikli C→A→B.
-2. **Prompt amend (🔀1/2/5, ⚠2):** Drizzle→taşınabilir DDL, "kendi auth"→ortak kimlik +
-   portal-izole yetki, "Received" durumu kaldırma — prompt metnine işlenecek mi?
-3. **Backlog kararları (⚠4/⚠6, OCR):** yenileme, çok kalemli RFQ, OCR — kapsam içi mi?
+1. **FAZ sırası:** **A→B→C→D→E sırayla** — her faz smoke + commit ile tamamlanır.
+2. **Prompt amend:** **Evet** — amend kaydı `docs/MASTER-PROMPT-SIGORTA-ACENTESI-REVIZE.md`
+   başındaki "AMEND KAYDI" bölümüne işlendi (A-1…A-10); orijinal metin birebir korunur.
+3. **Yenileme (⚠4):** **sonraki büyük faza ertelendi** (FAZ E sonrası ayrı tur).
+4. **Çok kalemli RFQ (⚠6):** **tek emtia/RFQ kalsın**; items tablosu gerekmedikçe eklenmez.
+5. **OCR (⚠8):** backlog'ta (değişmedi).

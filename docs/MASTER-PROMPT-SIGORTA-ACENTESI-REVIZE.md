@@ -7,6 +7,26 @@
 
 ---
 
+## AMEND KAYDI (v51 — 2026-12-19, proje sahibi onaylı)
+
+> Aşağıdaki amendler orijinal metni DEĞİŞTİRMEZ; uygulama kararlarıdır. Analiz:
+> `docs/MASTER-PROMPT-ANALIZ-FAZ-PLANI-V51.md` (⚠/🔀 numaraları buraya aittir).
+
+| Amend | § | Orijinal istem | Uygulanan karar |
+|---|---|---|---|
+| A-1 (🔀1) | §4, §20 | Drizzle ORM + `drizzle/insurance/migrations` | Platform standardı: better-sqlite3 prepared statements + `database.ts` migration + `mysqlStore.ts` paralel DDL (MySQL uyumlu taşınabilir DDL — §24.16 kapsanıyor). |
+| A-2 (🔀5) | §4 | "Kendi authentication sistemi" | Ortak kimlik altyapısı (users/sessions + `ins_*` roller) + portal-izole RBAC + izole `insurance_audit`. Güvenlik sertleştirmesi tek yerden (FAZ C). |
+| A-3 (🔀4) | §4 | `insurance-agents.eximerasupply.com` subdomain | Tek Next.js içinde bağımsız DB/RBAC/audit + `/sigortaacentesi` (Portal Giriş → portal-resolve). Subdomain FAZ E'de opsiyon. |
+| A-4 (🔀2) | §20 | Tablo adları (insurance_requests, shipment_tracking, request_assignments, audit_logs…) | Kod adları korunur; eşleme DENETİM'de (`insurance_rfqs` = §20 `insurance_requests` vb.). |
+| A-5 (⚠2) | §6.2 | "Received" atama durumu | Kaldırılıyor — Sent/Assigned + Viewed ile örtüşür (taşıma katmanı onayı; portalda karşılığı yok). |
+| A-6 (⚠6) | §20 | `insurance_request_items` (çok kalemli RFQ) | **Tek emtia / RFQ** kalsın (proje sahibi kararı 2026-12-19). Çok kalemli gereksinim gerçek ihtiyaçla gelirse items tablosu eklenir. |
+| A-7 (⚠4) | §2 adım 11 | "Yenileme" akışı | **Sonraki büyük faza ertelendi** (proje sahibi kararı 2026-12-19); bitiş uyarıları (§19.4) yürürlükte. |
+| A-8 (⚠3) | §5.4 | Taşıma modu kataloğu | "Other" modu FAZ B'de eklenecek (prompt'ta 6 mod, katalogda 5). |
+| A-9 (⚠1) | §12.1 | Zeyilname yalnız EXIMERA-initiated | Çift yönlü: acente-initiated ✓ (v50), EXIMERA-initiated FAZ B'de. |
+| A-10 (⚠7) | §22.1 | "Sigorta Sertifikaları" menüsü | Sertifika defteri (`insurance_certificates`) FAZ B'de kurulur; menü o fazda açılır. |
+
+---
+
 EXIMERA SUPPLY CHAIN
 
 SİGORTA ACENTELERİ PORTALI

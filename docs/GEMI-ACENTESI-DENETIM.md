@@ -163,11 +163,32 @@ transaction içinde SELECT+UPDATE/INSERT (S10 MySQL hazırlığı).
 6 yeni)** · dosya deposu değişmedi · kur kütüphanesi canlıda boş açılır (ilk iş: kur
 girişi) · Finans akış event'leri operasyon timeline'ına 'Finans' etiketiyle düşer.
 
+## 10. S5 PAKET DENETİMİ (v47 — İletişim & Bildirim Merkezi)
+
+| Master kararı | Durum | Kanıt (smoke 2026-12-19) |
+|---|---|---|
+| §12 Context-bazlı mesajlaşma (rfq/operation/document/pda/fda) | ✅ TAM | rfq+operation thread'leri smoke'ta; document/pda/fda backend hazır; atanmamış acente **403**, yabancı operasyon **404** |
+| §12 İzole yazışma: başka acente göremez | ✅ TAM | saigon: mersin RFQ thread'i 403, op thread 404, bildirim listesinde mersin olayları yok |
+| §12 ~15 olay kataloğu; in_app + email | ✅ TAM | 19 olay; in_app varsayılan açık; **e-posta flag'li (varsayılan kapalı, kapatılabilir)**; SMTP kapalıyken email_sent=0 |
+| §12 Bildirim gerçek olaylardan tetiklenir (mock YOK) | ✅ TAM | 15 entegrasyon noktası + tarama (deadline/late/missing gerçek SQL'den); smoke: pda/fda/payment/schedule/document/message olayları uçtan uca doğrulandı |
+| Katalog tercihleri (admin) | ✅ TAM | GET/PUT prefs; acente 403; geçersiz event 400; değişiklik audit'li |
+| Okundu takibi | ✅ TAM | thread açma karşı tarafın mesajını okundu yapar; bildirim okundu: tek/tümü, taraf-izinli |
+| Gürültü koruması | ✅ TAM | tarama olayları 20 saat dedup (operation_late 2→2) |
+| Audit | ✅ TAM | ship.message.sent, ship.notifypref.updated |
+
+**S5'te yakalanan/düzeltilen 2 bulgu:** ① TS2454 definite-assignment (transaction
+içinde atanan quoteNo) → notify transaction sonrası DB'den okunan numarayla; ② prefs
+upsert `ON CONFLICT` MySQL uyumsuz → SELECT+UPDATE/INSERT.
+
+**S5 sonrası uç sayısı: 73** (67 + mesaj ×2, bildirim ×2, prefs ×2) · **ship.sqlite
+tablo: 25 (şema v5, 3 yeni)** · e-posta kanalı smtpStatus().enabled + pref.email
+AND koşuluyla çalışır (canlıda B-4 SMTP adımları).
+
 ## 6. SÜRÜM
 
 | Alan | Değer |
 |---|---|
-| Paket | v46 (S4 — PDA/FDA + Finans + Kur) |
-| ship.sqlite şema | v4 — 22 tablo (6 yeni finans tablosu) |
-| Uç sayısı | 67 (S3: 45 + S4: PDA ×7, FDA ×7, ödeme ×5, kur ×3) |
-| Denetim tarihi | 2026-12-19 (S4 revizyonu) |
+| Paket | v47 (S5 — İletişim & Bildirim Merkezi) |
+| ship.sqlite şema | v5 — 25 tablo (3 yeni iletişim tablosu) |
+| Uç sayısı | 73 (S4: 67 + S5: mesaj ×2, bildirim ×2, prefs ×2) |
+| Denetim tarihi | 2026-12-19 (S5 revizyonu) |

@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
-  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2,
+  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -96,6 +96,7 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 
 export function ShipAgencyView() {
   const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'faaliyetler'>('ozet');
+  const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
   const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
@@ -132,7 +133,9 @@ export function ShipAgencyView() {
             <Icon size={15} /> {label}
           </button>
         ))}
+        <div className="ml-auto"><NotificationsBell onOpen={() => setNotifOpen(true)} /></div>
       </div>
+      {notifOpen && <NotificationsPanel onClose={() => setNotifOpen(false)} flash={flash} />}
 
       {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
       {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}
@@ -794,6 +797,9 @@ function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
               <p className="text-[11px] text-slate-400 mt-2">Acenteler yalnız kendi tekliflerini görür — karşılaştırma bu ekranda iç birıma özeldir.</p>
             </div>
           )}
+          {detail.agencies && detail.agencies.length > 0 && (
+            <MessagesCard context="rfq" contextId={detail.id} agencies={detail.agencies.filter((a: Record<string, unknown>) => a.agencyId).map((a: Record<string, unknown>) => ({ agencyId: String(a.agencyId), name: String(a.name) }))} flash={flash} />
+          )}
         </div>
       )}
     </div>
@@ -949,6 +955,142 @@ function DownloadLogModal({ doc, onClose }: { doc: DocRow; onClose: () => void }
         )}
         <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Kapat</button></div>
       </div>
+    </div>
+  );
+}
+
+/* ══════════ S5: Bildirimler + Mesajlar ══════════ */
+const SEVERITY_LABELS: Record<string, string> = { info: 'Bilgi', warning: 'Uyarı', critical: 'Kritik' };
+const severityCls = (sv: string) => sv === 'critical' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : sv === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20' : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20';
+
+function NotificationsBell({ onOpen }: { onOpen: () => void }) {
+  const [unread, setUnread] = useState(0);
+  const load = useCallback(async () => {
+    try { setUnread(Number((await apiRequest('/api/shipagency/notifications?limit=5')).unread) || 0); } catch { /* sessiz */ }
+  }, []);
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  return (
+    <button onClick={onOpen} className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900" title="Bildirimler">
+      <Bell size={15} /> Bildirimler
+      {unread > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
+    </button>
+  );
+}
+
+function NotificationsPanel({ onClose, flash }: { onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<Record<string, any>[] | null>(null);
+  const [unread, setUnread] = useState(0);
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [prefs, setPrefs] = useState<Record<string, any>[] | null>(null);
+  const load = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/notifications?limit=50'); setRows(r.notifications || []); setUnread(Number(r.unread) || 0); } catch { setRows([]); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const loadPrefs = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/notification-prefs'); setPrefs(r.catalog || []); } catch { setPrefs([]); }
+  }, []);
+  const markRead = async (ids?: string[]) => {
+    try { await apiRequest('/api/shipagency/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }); await load(); } catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); }
+  };
+  const togglePref = async (event: string, key: 'inApp' | 'email', val: boolean) => {
+    try {
+      await apiRequest('/api/shipagency/notification-prefs', { method: 'PUT', body: JSON.stringify({ event, [key]: val }) });
+      if (prefs) setPrefs(prefs.map(p => p.event === event ? { ...p, [key]: val } : p));
+    } catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-950 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">Bildirim Merkezi {unread > 0 && <span className="ml-2 text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">{unread} okunmamış</span>}</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => markRead()} disabled={unread === 0} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40">Tümünü okundu işaretle</button>
+          <button onClick={() => { setShowPrefs(!showPrefs); if (!showPrefs && !prefs) loadPrefs(); }} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 flex items-center gap-1"><Mail size={11} /> {showPrefs ? 'Tercihleri kapat' : 'Bildirim tercihleri'}</button>
+        </div>
+        {showPrefs && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 max-h-72 overflow-y-auto">
+            <p className="text-[11px] text-slate-500 mb-1">Katalog: uygulama içi bildirim varsayılan açık; <b>e-posta kanalı olay bazlı flag ile açılır</b> (SMTP etkinse gönderilir).</p>
+            {(prefs || []).map(p => (
+              <div key={p.event} className="flex items-center gap-2 text-xs py-1 border-b border-slate-100 dark:border-slate-900 last:border-0">
+                <span className="flex-1 font-semibold text-slate-700 dark:text-slate-200">{p.label}</span>
+                <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={p.inApp} onChange={e => togglePref(p.event, 'inApp', e.target.checked)} /> uygulama içi</label>
+                <label className="flex items-center gap-1 cursor-pointer text-blue-600"><input type="checkbox" checked={p.email} onChange={e => togglePref(p.event, 'email', e.target.checked)} /> e-posta</label>
+              </div>
+            ))}
+            {prefs === null && <p className="text-xs text-slate-400">Yükleniyor…</p>}
+          </div>
+        )}
+        <div className="space-y-1.5 max-h-80 overflow-y-auto">
+          {rows === null ? <p className="text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? <p className="text-sm text-slate-400 py-6 text-center">Bildirim yok — olaylar gerçek kayıtlardan türetilir (mock yok).</p> : rows.map(n => (
+            <div key={n.id} className={cn('rounded-xl border p-3 flex items-start gap-2', n.readAt ? 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950' : 'border-blue-200 bg-blue-50/50 dark:border-blue-500/20 dark:bg-blue-500/5')}>
+              <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full border flex-shrink-0 mt-0.5', severityCls(n.severity))}>{SEVERITY_LABELS[n.severity] || n.severity}</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{n.title}</div>
+                {n.body && <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{n.body}</p>}
+                <div className="text-[10px] text-slate-400 mt-1">{n.eventLabel}{n.refNo ? ` · ${n.refNo}` : ''} · {String(n.createdAt || '').slice(0, 16).replace('T', ' ')}{n.emailSent ? ' · e-posta gönderildi' : ''}</div>
+              </div>
+              {!n.readAt && <button onClick={() => markRead([n.id])} className="text-[10px] font-bold px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 text-slate-500 flex-shrink-0">Okundu</button>}
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">Kapat</button></div>
+      </div>
+    </div>
+  );
+}
+
+function MessagesCard({ context, contextId, agencies, title, flash }: {
+  context: string; contextId: string; agencies?: { agencyId: string; name: string }[];
+  title?: string; flash: (m: string, err?: boolean) => void;
+}) {
+  const [agencyId, setAgencyId] = useState(agencies && agencies.length ? agencies[0].agencyId : '');
+  const [thread, setThread] = useState<{ messages: Record<string, any>[]; refNo?: string } | null>(null);
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const effAgency = agencies && agencies.length ? agencyId : undefined;
+  const load = useCallback(async () => {
+    try {
+      const ps = new URLSearchParams({ context, contextId });
+      if (effAgency) ps.set('agencyId', effAgency);
+      const r = await apiRequest(`/api/shipagency/messages?${ps}`);
+      setThread({ messages: r.messages || [], refNo: r.refNo });
+    } catch { setThread({ messages: [], refNo: undefined }); }
+  }, [context, contextId, effAgency]);
+  useEffect(() => { load(); }, [load]);
+  const send = async () => {
+    if (!body.trim()) return;
+    setBusy(true);
+    try {
+      await apiRequest('/api/shipagency/messages', { method: 'POST', body: JSON.stringify({ context, contextId, body, ...(effAgency ? { agencyId: effAgency } : {}) }) });
+      setBody(''); await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Gönderilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><MessageSquare size={14} /> {title || 'Mesajlar'}{thread?.refNo ? ` — ${thread.refNo}` : ''}</h4>
+        {agencies && agencies.length > 0 && (
+          <select value={agencyId} onChange={e => setAgencyId(e.target.value)} className="ml-auto px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]">
+            {agencies.map(a => <option key={a.agencyId} value={a.agencyId}>{a.name}</option>)}
+          </select>
+        )}
+      </div>
+      <div className="space-y-1.5 max-h-56 overflow-y-auto">
+        {(thread?.messages || []).length === 0 ? <p className="text-xs text-slate-400 py-2">Henüz mesaj yok — karşı tarafla buradan yazışın.</p> : (thread?.messages || []).map(m => (
+          <div key={m.id} className={cn('rounded-xl px-3 py-2 text-sm max-w-[85%]', m.fromSide === 'internal' ? 'bg-blue-50 dark:bg-blue-500/10 ml-auto' : 'bg-slate-100 dark:bg-slate-900')}>
+            <div className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5">{m.fromSide === 'internal' ? 'EXIMERA' : 'Acente'} · {m.author} · {String(m.createdAt || '').slice(0, 16).replace('T', ' ')}{!m.readAt && m.fromSide !== 'internal' && <span className="text-blue-600">· yeni</span>}</div>
+            <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap mt-0.5">{m.body}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <input value={body} onChange={e => setBody(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="mesaj yazın…" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+        <button disabled={busy || !body.trim()} onClick={send} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50"><Send size={13} /> Gönder</button>
+      </div>
+      <p className="text-[10px] text-slate-400">Mesajlar bağlama (RFQ/Operasyon) bağlıdır; karşı taraf EXIMERA'dır, başka acente bu yazışmayı göremez.</p>
     </div>
   );
 }
@@ -1600,6 +1742,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
             ))}
           </div>
         </div>
+        <MessagesCard context="operation" contextId={detail.id} flash={flash} />
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (

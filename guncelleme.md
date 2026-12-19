@@ -2111,11 +2111,106 @@ Kütüphanesi).
 
 ---
 
+## BÖLÜM 39 — v47: S5 — İletişim & Bildirim Merkezi
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `4d4f41d92bf3dfc31678a77704780c0c20c3cd8b8207645c7c2392ce33a5fe45`
+> **Kapsam:** Master prompt §12 (mesajlaşma + bildirim kataloğu + katalog tercihleri,
+> e-posta kanalı flag'li). **ship.sqlite şema v4→v5 otomatik göç** (3 yeni tablo; canlıda
+> ilk restart'ta uygulanır).
+
+### 39.0) Ne ekledi? (kullanıcı dili)
+
+- **Mesajlar:** Her RFQ ve operasyon kendi **mesaj panosuna** sahip — EXIMERA iç birimi
+  ile acente bağlama bağlı yazışır. Karşı tarafın yazdığı mesaj okununcaya kadar
+  "yeni" görünür; başka acente bu yazışmayı **asla göremez**. RFQ bağlamında iç birim
+  acente seçerek yazar (dağıtım durumu kartındaki seçici); operasyon bağlamında
+  acente doğrudan bellidir. Mesaja **belge eklenir** (S3 belge referansı ile).
+- **Bildirim Merkezi:** Her iki yüzde **zil butonu** (okunmamış sayacı, 60 sn tazeleme)
+  → panel: olay etiketi + önem (Bilgi/Uyarı/Kritik) + referans no + tarih; tek tek veya
+  "tümünü okundu işaretle". Bildirimler **gerçek olaylardan tetiklenir** (mock yok).
+- **Katalog (19 olay):** Yeni RFQ, son tarih yaklaşıyor, süre doldu, yeni teklif,
+  teklifiniz seçildi (award), operasyon durumu, tarih güncellendi, **gecikmede**,
+  belge istendi, **eksik belge**, belge yüklendi, belge onay kararı, PDA onaya
+  gönderildi/onay kararı, FDA doğrulamaya gönderildi/kararı, ödeme kaydı/onaylandı,
+  yeni mesaj. Uygulama içi varsayılan açık; **e-posta kanalı olay bazlı flag ile**
+  açılır (SMTP etkinse gönderilir — kapatılabilir; varsayılan kapalı).
+- **Tarama uyarıları:** Dashboard/bildirim açılışında gerçek verilerden türetilen
+  durumlar taranır: son tarihi 48 saat içindeki RFQ'lar (acente), ETA'sı geçmiş
+  operasyonlar (acente + iç birim), karşılanmamış belge gereksinimleri (acente).
+  Aynı olay+referans 20 saatte bir tekrar bildirilmez (gürültü koruması).
+- **Katalog tercihleri (yalnız iç birim):** Her olay için uygulama içi / e-posta
+  anahtarları; değişiklik audit'e yazılır.
+
+### 39.1) Teknik özet
+
+- **Yeni tablolar (şema v5, 25 tablo):** `ship_messages` (context rfq|operation|
+  document|pda|fda + context_id + agency_id thread anahtarı; from_side, okundu
+  read_at/read_by, attachment_doc_id → ship_documents FK), `ship_notifications`
+  (event, context/context_id/ref_no, agency_id, target_side, title/body, severity,
+  email_sent), `ship_notification_prefs` (event PK; in_app/email; INSERT'te varsayılan
+  in_app=1, email=0 — prefs yoksa katalog varsayılanı geçerli).
+- **Yeni uçlar (6 → toplam 73):** `GET|POST /messages` (thread okuma = karşı tarafın
+  mesajlarını okundu işaretler), `GET /notifications` (scan tetikler; unread sayar),
+  `POST /notifications/read` (ids veya tümü; hedef-izinli), `GET|PUT /notification-prefs`
+  (requireInternal).
+- **Context yetkisi (msgContextAuth):** rfq → acente `ship_rfq_agencies` üyeliği
+  (atanmamış **403**); operation → operasyonun acentesi (yabancı **404**); document →
+  docAccessWhere; pda/fda → kaydın acentesi. İç birim RFQ bağlamında acente seçmek
+  zorunda (400).
+- **notify() yardımcı fonksiyonu:** katalog kontrolü + pref kontrolü + (dedupHours'
+lu) tekrar koruması + insert + flag'li e-posta (smtpStatus().enabled && pref.email →
+  sendToEmails acente kullanıcı e-postaları / admin e-postaları, fire-and-forget,
+  email_sent güncellenir). **15 gerçek olay noktasına** bağlandı: RFQ send/expire,
+  teklif submit ×2, award, operasyon status/schedule, belge gereksinimi/yükleme/onay,
+  PDA submit/approve, FDA submit/verify/approve, ödeme kayıt/onay, yeni mesaj.
+- **Düzeltmeler:** ① TS2454 — transaction callback içinde atanan quoteNo tsc'nin
+  definite-assignment analizini geçmiyordu → notify, transaction sonrası DB'den okunan
+  numara ile çağrılıyor, ② prefs upsert `ON CONFLICT` → transaction içinde
+  SELECT+UPDATE/INSERT (S10 MySQL hazırlığı).
+
+### 39.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | ship şema v5 (3 tablo + migration 5) |
+| `src/server/mysqlStore.ts` | S5 tabloları MySQL DDL (utf8mb4, FK SET NULL/CASCADE) + migration 5 |
+| `src/server/shipRouter.ts` | S5 uç bloğu (6 uç) + NOTIFY_CATALOG + notify() + scan + 15 entegrasyon noktası |
+| `src/wxm/views/ShipAgencyView.tsx` | Bildirim zili + panel (katalog tercihleri dahil), Mesajlar kartı (ops detay + RFQ detay modalı, acente seçicili) |
+| `src/components/portal/ShipAgencyPortal.tsx` | Header bildirim zili + panel, RFQ/operasyon detaylarında Mesajlar kartı |
+
+### 39.3) Test (sandbox smoke — tamamı geçti, 36 kontrol)
+
+Katalog 19 olay; varsayılan inApp=true/email=false; rfq_new email=true set + geçersiz
+event **400** + acente prefs **403** ✓ → admin RFQ oluşturup yalnız mersin'e gönderdi:
+**rfq_new bildirimi yalnız mersin'de** (saigon'da yok), emailSent=false (SMTP kapalı,
+flag'li kanal) ✓ → mesajlar: admin agencyId'siz RFQ mesajı **400**; admin→mersin
+201; mersin thread unreadBefore=1 → okuyunca 0; admin cevap görüyor (unreadBefore=1);
+**atanmamış acente mesaj/thread 403** ✓ → operasyon mesajı + **geçerli/geçersiz belge
+eki** (400) ✓; saigon yabancı op thread **404** ✓ → gerçek olay bildirimleri: PDA
+submit→internal pda_submitted, approve→agency pda_reviewed; FDA submit→verify→approve
+→ agency fda_reviewed ×2; ödeme kayıt→internal payment_recorded, confirm→agency
+payment_confirmed; schedule→agency operation_schedule; belge approve→agency
+document_reviewed; admin mesaj→agency message_new ✓ → scan dedup (operation_late
+2→2 artmadı) ✓ → okundu: tek (7→6) + tümü (0) + acente bağımsız ✓ → audit:
+ship.message.sent, ship.notifypref.updated ✓. `npx tsc --noEmit` temiz + production
+build ✓ + UI kablolama (notification/message uçları canlı) ✓.
+
+### 39.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v47). Canlıda ship.sqlite v4'ten **v5'e
+otomatik göç** — restart sonrası A-6 kontrolünde **"ship şema: 5"** görülmeli (25
+tablo). Veri göçü yoktur (yalnız tablo ekleme). E-posta bildirimleri canlıda
+kullanılacaksa: katalogdan olay bazlı "e-posta" işaretlenir + SMTP env değişkenleri
+(SMTP_HOST/SMTP_USER/SMTP_PASS vb.) .env dosyasında etkin olmalıdır.
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v46 (güncel)** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
+| **v47 (güncel)** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
+| **v46** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
 | **v45** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |
 | **v44** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |
 | **v43** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `a69c23244916` |

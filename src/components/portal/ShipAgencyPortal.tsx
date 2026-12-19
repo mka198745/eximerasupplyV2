@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Gauge, FileText, ReceiptText, Ship as ShipIcon, Building2, LogOut, Menu, X,
-  ChevronRight, Plus, Check, RefreshCw, Send, FileStack, Download, Paperclip, Calculator, Wallet, Trash2,
+  ChevronRight, Plus, Check, RefreshCw, Send, FileStack, Download, Paperclip, Calculator, Wallet, Trash2, Bell, MessageSquare, Mail,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -118,6 +118,7 @@ export function ShipAgencyPortal() {
   const [activeNav, setActiveNav] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [flashMsg, setFlashMsg] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
 
   const flash = useCallback((m: string, err = false) => {
     setFlashMsg(err ? `⚠ ${m}` : m);
@@ -246,9 +247,11 @@ export function ShipAgencyPortal() {
               <div className="text-xs font-bold text-slate-800">{me.user.username}</div>
               <div className="text-[11px] text-slate-500">{me.user.roleLabel}</div>
             </div>
+            <PortalNotificationsBell onOpen={() => setNotifOpen(true)} />
             <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center uppercase">{me.user.username.slice(0, 2)}</div>
           </div>
         </header>
+        {notifOpen && <PortalNotificationsPanel onClose={() => setNotifOpen(false)} flash={flash} />}
 
         <main className="flex-1 p-4 lg:p-6 max-w-[1200px] w-full mx-auto">
           {flashMsg && <div className="mb-4 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">{flashMsg}</div>}
@@ -511,6 +514,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
               </div>
             </div>
           )}
+          <PortalMessagesCard context="rfq" contextId={detail.id} flash={flash} />
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <table className="w-full text-sm">
               <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-2">Hizmet</th><th className="px-4 py-2">Açıklama</th><th className="px-4 py-2">Miktar</th><th className="px-4 py-2">Zorunlu</th></tr></thead>
@@ -945,6 +949,8 @@ function MyOperations({ canOps, canDocs, flash }: { canOps: boolean; canDocs: bo
           )}
         </div>
 
+        <PortalMessagesCard context="operation" contextId={detail.id} flash={flash} />
+
         {canOps && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
             <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">Acente Notları</h2>
@@ -1020,6 +1026,98 @@ function OpDocUpload({ opId, missing, onDone, flash }: { opId: string; missing: 
           } catch (e) { flash(e instanceof Error ? e.message : 'Yüklenemedi.', true); }
           finally { setBusy(false); }
         }} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Yükleniyor…' : 'Yükle'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── S5: Bildirimler + Mesajlar (acente) ── */
+const PORTAL_SEVERITY_CLS = (sv: string) => sv === 'critical' ? 'bg-red-50 text-red-700 border-red-200' : sv === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200';
+const PORTAL_SEVERITY_LABELS: Record<string, string> = { info: 'Bilgi', warning: 'Uyarı', critical: 'Kritik' };
+
+function PortalNotificationsBell({ onOpen }: { onOpen: () => void }) {
+  const [unread, setUnread] = useState(0);
+  const load = useCallback(async () => {
+    try { setUnread(Number((await apiRequest('/api/shipagency/notifications?limit=5')).unread) || 0); } catch { /* sessiz */ }
+  }, []);
+  useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
+  return (
+    <button onClick={onOpen} className="relative p-2 rounded-lg text-slate-600 hover:text-blue-600 hover:bg-slate-100" title="Bildirimler">
+      <Bell size={18} />
+      {unread > 0 && <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-0.5 rounded-full bg-red-500 text-white text-[9px] font-extrabold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
+    </button>
+  );
+}
+
+function PortalNotificationsPanel({ onClose, flash }: { onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<Record<string, any>[] | null>(null);
+  const [unread, setUnread] = useState(0);
+  const load = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/notifications?limit=50'); setRows(r.notifications || []); setUnread(Number(r.unread) || 0); } catch { setRows([]); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  const markRead = async (ids?: string[]) => {
+    try { await apiRequest('/api/shipagency/notifications/read', { method: 'POST', body: JSON.stringify(ids ? { ids } : {}) }); await load(); } catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); }
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl w-full max-w-xl max-h-[90vh] overflow-y-auto p-6 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-base font-extrabold text-slate-900">Bildirimler {unread > 0 && <span className="ml-2 text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">{unread} okunmamış</span>}</h3>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+        </div>
+        <button onClick={() => markRead()} disabled={unread === 0} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40">Tümünü okundu işaretle</button>
+        <div className="space-y-1.5 max-h-80 overflow-y-auto">
+          {rows === null ? <p className="text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? <p className="text-sm text-slate-400 py-6 text-center">Bildirim yok.</p> : rows.map(n => (
+            <div key={n.id} className={cn('rounded-xl border p-3 flex items-start gap-2', n.readAt ? 'border-slate-200 bg-white' : 'border-blue-200 bg-blue-50/50')}>
+              <span className={cn('text-[10px] font-bold px-1.5 py-0.5 rounded-full border flex-shrink-0 mt-0.5', PORTAL_SEVERITY_CLS(n.severity))}>{PORTAL_SEVERITY_LABELS[n.severity] || n.severity}</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-900">{n.title}</div>
+                {n.body && <p className="text-xs text-slate-600 mt-0.5">{n.body}</p>}
+                <div className="text-[10px] text-slate-400 mt-1">{n.eventLabel}{n.refNo ? ` · ${n.refNo}` : ''} · {String(n.createdAt || '').slice(0, 16).replace('T', ' ')}</div>
+              </div>
+              {!n.readAt && <button onClick={() => markRead([n.id])} className="text-[10px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-500 flex-shrink-0">Okundu</button>}
+            </div>
+          ))}
+        </div>
+        <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Kapat</button></div>
+      </div>
+    </div>
+  );
+}
+
+function PortalMessagesCard({ context, contextId, title, flash }: { context: string; contextId: string; title?: string; flash: (m: string, err?: boolean) => void }) {
+  const [thread, setThread] = useState<{ messages: Record<string, any>[]; refNo?: string } | null>(null);
+  const [body, setBody] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try {
+      const r = await apiRequest(`/api/shipagency/messages?context=${context}&contextId=${contextId}`);
+      setThread({ messages: r.messages || [], refNo: r.refNo });
+    } catch { setThread({ messages: [], refNo: undefined }); }
+  }, [context, contextId]);
+  useEffect(() => { load(); }, [load]);
+  const send = async () => {
+    if (!body.trim()) return;
+    setBusy(true);
+    try { await apiRequest('/api/shipagency/messages', { method: 'POST', body: JSON.stringify({ context, contextId, body }) }); setBody(''); await load(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Gönderilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+      <div className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-600 border-b border-slate-100 flex items-center gap-1.5"><MessageSquare size={13} /> {title || 'Mesajlar'}{thread?.refNo ? ` — ${thread.refNo}` : ''} <span className="text-[10px] font-normal text-slate-400 normal-case tracking-normal">(EXIMERA ile yazışma — başka acente göremez)</span></div>
+      <div className="px-4 py-3 space-y-1.5 max-h-56 overflow-y-auto">
+        {(thread?.messages || []).length === 0 ? <p className="text-xs text-slate-400 py-2">Henüz mesaj yok — EXIMERA'ya soru/not gönderebilirsiniz.</p> : (thread?.messages || []).map(m => (
+          <div key={m.id} className={cn('rounded-xl px-3 py-2 text-sm max-w-[85%]', m.fromSide === 'agency' ? 'bg-teal-50 ml-auto' : 'bg-slate-100')}>
+            <div className="text-[10px] font-bold text-slate-500">{m.fromSide === 'internal' ? 'EXIMERA' : 'Siz'} · {m.author} · {String(m.createdAt || '').slice(0, 16).replace('T', ' ')}</div>
+            <p className="text-slate-800 whitespace-pre-wrap mt-0.5">{m.body}</p>
+          </div>
+        ))}
+      </div>
+      <div className="px-4 pb-3 flex gap-2">
+        <input value={body} onChange={e => setBody(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="mesaj yazın…" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-sm" />
+        <button disabled={busy || !body.trim()} onClick={send} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50"><Send size={13} /> Gönder</button>
       </div>
     </div>
   );

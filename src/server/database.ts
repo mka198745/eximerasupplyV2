@@ -287,10 +287,38 @@ export class SQLiteStore {
           rate REAL NOT NULL, base TEXT NOT NULL DEFAULT 'USD',
           source TEXT, created_by TEXT, created_at TEXT NOT NULL,
           UNIQUE(date, currency, base));
+        -- S5 (v47): İletişim & Bildirim Merkezi
+        CREATE TABLE IF NOT EXISTS ship_messages(
+          id TEXT PRIMARY KEY,
+          context TEXT NOT NULL, context_id TEXT NOT NULL,
+          agency_id TEXT NOT NULL,
+          from_side TEXT NOT NULL DEFAULT 'internal',
+          author TEXT, author_role TEXT,
+          body TEXT NOT NULL,
+          attachment_doc_id TEXT REFERENCES ship_documents(id) ON DELETE SET NULL,
+          read_at TEXT, read_by TEXT,
+          created_at TEXT NOT NULL, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_msg_ctx ON ship_messages(context, context_id, agency_id, created_at);
+        CREATE TABLE IF NOT EXISTS ship_notifications(
+          id TEXT PRIMARY KEY, event TEXT NOT NULL,
+          context TEXT, context_id TEXT, ref_no TEXT,
+          agency_id TEXT, target_side TEXT NOT NULL DEFAULT 'internal',
+          title TEXT NOT NULL, body TEXT,
+          severity TEXT NOT NULL DEFAULT 'info',
+          email_sent INTEGER NOT NULL DEFAULT 0,
+          read_at TEXT, read_by TEXT,
+          created_at TEXT NOT NULL, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_notif_target ON ship_notifications(target_side, agency_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_ship_notif_event ON ship_notifications(event, context_id, agency_id);
+        CREATE TABLE IF NOT EXISTS ship_notification_prefs(
+          event TEXT PRIMARY KEY,
+          in_app INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 0,
+          updated_by TEXT, updated_at TEXT);
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'));
+        INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'));
       `);
       // S2: mevcut v1 ship DB'lerine customer kolonları
       this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');

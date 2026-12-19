@@ -360,10 +360,43 @@ export class MySQLStore {
         source VARCHAR(40) NULL, created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL,
         UNIQUE KEY uq_rate (date, currency, base)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      -- S5 (v47): İletişim & Bildirim Merkezi
+      CREATE TABLE IF NOT EXISTS ship_messages(
+        id VARCHAR(64) PRIMARY KEY,
+        context VARCHAR(20) NOT NULL, context_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        from_side VARCHAR(10) NOT NULL DEFAULT 'internal',
+        author VARCHAR(64) NULL, author_role VARCHAR(30) NULL,
+        body VARCHAR(3000) NOT NULL,
+        attachment_doc_id VARCHAR(64) NULL,
+        read_at VARCHAR(30) NULL, read_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_msg_ctx (context, context_id, agency_id, created_at),
+        CONSTRAINT fk_msg_doc FOREIGN KEY (attachment_doc_id) REFERENCES ship_documents(id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_notifications(
+        id VARCHAR(64) PRIMARY KEY,
+        event VARCHAR(40) NOT NULL,
+        context VARCHAR(20) NULL, context_id VARCHAR(64) NULL, ref_no VARCHAR(40) NULL,
+        agency_id VARCHAR(64) NULL, target_side VARCHAR(10) NOT NULL DEFAULT 'internal',
+        title VARCHAR(200) NOT NULL, body VARCHAR(1000) NULL,
+        severity VARCHAR(10) NOT NULL DEFAULT 'info',
+        email_sent TINYINT NOT NULL DEFAULT 0,
+        read_at VARCHAR(30) NULL, read_by VARCHAR(64) NULL,
+        created_at VARCHAR(30) NOT NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_notif_target (target_side, agency_id, created_at),
+        INDEX idx_ship_notif_event (event, context_id, agency_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_notification_prefs(
+        event VARCHAR(40) PRIMARY KEY,
+        in_app TINYINT NOT NULL DEFAULT 1, email TINYINT NOT NULL DEFAULT 0,
+        updated_by VARCHAR(64) NULL, updated_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(2, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(3, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(4, UTC_TIMESTAMP());
+      INSERT IGNORE INTO schema_migrations VALUES(5, UTC_TIMESTAMP());
     `);
   }
 

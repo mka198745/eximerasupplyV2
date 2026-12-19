@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
 import { getMainStore, getShipStore } from './database';
+import { sendToEmails, smtpStatus } from './mailer';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 
 export const SHIP_ROLES = new Set([
@@ -511,6 +512,9 @@ shipRouter.post('/rfqs/:id/send', requireInternal, async (req, res) => {
     if (sent) await db.db.prepare("UPDATE ship_rfqs SET status='sent', updated_at=? WHERE id=? AND status='draft'").run(now, rfq.id);
   });
   audit('ship.rfq.sent', { rfqId: rfq.id, rfqNo: rfq.rfq_no, agencies: sent }, { actor: s.username });
+  for (const aid of ids) {
+    await notify(db, 'rfq_new', { context: 'rfq', contextId: String(rfq.id), refNo: String(rfq.rfq_no), agencyId: String(aid), targetSide: 'agency', title: `Yeni RFQ: ${rfq.rfq_no}`, body: 'Yeni teklif talebi — portalda açıp teklifinizi hazırlayın.', severity: 'info' });
+  }
   res.json({ ok: true, sent });
 });
 
@@ -535,6 +539,10 @@ shipRouter.post('/rfqs/:id/expire', requireInternal, async (req, res) => {
   }
   await db.db.prepare("UPDATE ship_rfqs SET status='expired', updated_at=? WHERE id=?").run(new Date().toISOString(), String(rfq.id));
   audit('ship.rfq.expired', { rfqNo: rfq.rfq_no }, { actor: s.username });
+  const expiredAssigned = await db.db.prepare('SELECT agency_id FROM ship_rfq_agencies WHERE rfq_id=?').all(String(rfq.id)) as { agency_id: string }[];
+  for (const a of expiredAssigned) {
+    await notify(db, 'rfq_expired', { context: 'rfq', contextId: String(rfq.id), refNo: String(rfq.rfq_no), agencyId: String(a.agency_id), targetSide: 'agency', title: `RFQ ${rfq.rfq_no} süresi doldu`, body: 'Talep süresi dolduruldu; teklif verilemez.', severity: 'warning' });
+  }
   res.json({ ok: true, status: 'expired' });
 });
 
@@ -651,6 +659,10 @@ shipRouter.post('/quotations', async (req, res) => {
     await db.db.prepare('UPDATE ship_rfqs SET status=?, updated_at=? WHERE id=?').run(rfqStatus, now, rfqId);
   });
   audit(submitNow ? 'ship.quotation.submitted' : 'ship.quotation.created', { rfqId: rfqId, rfqNo: rfq.rfq_no, agencyId: s.agencyId, agencyName: s.agencyName }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  if (submitNow) {
+    const savedNo = String((await db.db.prepare('SELECT quote_no FROM ship_quotations WHERE id=?').get(quotationId) as { quote_no: string }).quote_no);
+    await notify(db, 'quotation_submitted', { context: 'rfq', contextId: String(rfqId), refNo: savedNo, agencyId: null, targetSide: 'internal', title: `Yeni teklif: ${savedNo}`, body: `${s.agencyName || s.username} → RFQ ${rfq.rfq_no}`, severity: 'info' });
+  }
   res.status(201).json({ id: quotationId, quoteNo: quoteNo!, revision: 1 });
 });
 
@@ -691,6 +703,7 @@ shipRouter.post('/quotations/:id/submit', async (req, res) => {
     await db.db.prepare('UPDATE ship_rfqs SET status=?, updated_at=? WHERE id=?').run(quotesNow >= assignedCount ? 'quoted' : 'partially_quoted', now, q.rfq_id);
   });
   audit('ship.quotation.submitted', { quoteNo: q.quote_no, revision: q.revision }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await notify(db, 'quotation_submitted', { context: 'rfq', contextId: String(q.rfq_id), refNo: String(q.quote_no), agencyId: null, targetSide: 'internal', title: `Teklif gönderildi: ${q.quote_no} (rev ${q.revision})`, body: `${s.agencyName || s.username}`, severity: 'info' });
   res.json({ ok: true });
 });
 
@@ -808,6 +821,7 @@ shipRouter.post('/quotations/:id/award', requireInternal, async (req, res) => {
       .run(String(randomUUID()), created.opId, 'agency_assigned', `Acente atandı: ${agency.name}.`, s.username, 'admin', created.now);
   });
   audit('ship.rfq.awarded', { rfqNo: rfq.rfq_no, quoteNo: q.quote_no, agency: agency.name, opNo }, { agencyId: agency.id, agencyName: agency.name, actor: s.username });
+  await notify(db, 'quotation_awarded', { context: 'rfq', contextId: String(rfq.id), refNo: String(rfq.rfq_no), agencyId: String(agency.id), targetSide: 'agency', title: `Teklifiniz seçildi — ${rfq.rfq_no}`, body: `Operasyon ${opNo} açıldı (port call ${pcNo}).`, severity: 'info' });
   audit('ship.operation.created', { opNo, portCallNo: pcNo, rfqNo: rfq.rfq_no, agency: agency.name }, { agencyId: agency.id, agencyName: agency.name, actor: s.username });
   res.status(201).json({ operationId: opId, opNo, portCallNo: pcNo });
 });
@@ -1090,6 +1104,7 @@ shipRouter.patch('/operations/:id/status', async (req, res) => {
   await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), row.id, status, note || `${OP_STATUS_LABELS[status]} — ${row.op_no}`, s.username, s.internal ? 'admin' : s.role, now);
   audit('ship.operation.updated', { opNo: row.op_no, from: row.status, to: status }, { agencyId: row.agency_id, actor: s.username });
+  await notify(db, 'operation_status', { context: 'operation', contextId: String(row.id), refNo: String(row.op_no), agencyId: String(row.agency_id), targetSide: s.internal ? 'agency' : 'internal', title: `Operasyon ${row.op_no}: ${OP_STATUS_LABELS[status] || status}`, body: note || undefined, severity: status === 'closed' ? 'info' : 'warning' });
   res.json({ ok: true, status });
 });
 
@@ -1114,6 +1129,7 @@ shipRouter.patch('/operations/:id/schedule', async (req, res) => {
   await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), String(row.id), 'schedule', `Tarih güncellendi: ${changes.join(', ')}`, s.username, s.internal ? 'admin' : s.role, new Date().toISOString());
   audit('ship.operation.schedule', { opNo: row.op_no, fields: changes }, { agencyId: String(row.agency_id), actor: s.username });
+  await notify(db, 'operation_schedule', { context: 'operation', contextId: String(row.id), refNo: String(row.op_no), agencyId: String(row.agency_id), targetSide: s.internal ? 'agency' : 'internal', title: `Operasyon ${row.op_no} tarihleri güncellendi`, body: `Değişen alanlar: ${changes.join(', ')}`, severity: 'info' });
   res.json({ ok: true, fields: changes });
 });
 
@@ -1234,6 +1250,7 @@ shipRouter.post('/documents', shipDocUploadMw, async (req, res) => {
         validUntil, str(b.description, 1000), s.username, new Date().toISOString());
   });
   audit('ship.document.created', { docNo, title, category, scope, fileName: file.originalname.slice(0, 80) }, { agencyId, actor: s.username });
+  if (ownerSide === 'agency') await notify(db, 'document_uploaded', { context: operationId ? 'operation' : rfqId ? 'rfq' : 'document', contextId: String(operationId || rfqId || id), refNo: String(docNo), agencyId, targetSide: 'internal', title: `Belge yüklendi: ${docNo}`, body: `${title} — EXIMERA onayı bekliyor.`, severity: 'info' });
   res.status(201).json({ id, docNo });
 });
 
@@ -1317,6 +1334,7 @@ shipRouter.post('/documents/:id/approve', requireInternal, async (req, res) => {
   await db.db.prepare('UPDATE ship_documents SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
     .run(decision, s.username, new Date().toISOString(), str((req.body || {}).note, 500), new Date().toISOString(), String(doc.id));
   audit('ship.document.approved', { docNo: doc.doc_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: doc.agency_id ? String(doc.agency_id) : null, actor: s.username });
+  await notify(db, 'document_reviewed', { context: 'document', contextId: String(doc.id), refNo: String(doc.doc_no), agencyId: doc.agency_id ? String(doc.agency_id) : null, targetSide: 'agency', title: `Belge ${decision === 'approved' ? 'onaylandı' : 'reddedildi'}: ${doc.doc_no}`, body: str((req.body || {}).note, 200) || undefined, severity: decision === 'approved' ? 'info' : 'warning' });
   res.json({ ok: true, status: decision });
 });
 
@@ -1376,7 +1394,7 @@ shipRouter.get('/operations/:id/requirements', async (req, res) => {
 shipRouter.post('/operations/:id/requirements', requireInternal, async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   const db = getShipStore();
-  const op = await db.db.prepare('SELECT id,op_no FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  const op = await db.db.prepare('SELECT id,op_no,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
   if (!op) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
   const category = String((req.body || {}).category || '');
   if (!SHIP_DOC_CATEGORY_KEYS.has(category)) { res.status(400).json({ error: 'Geçersiz belge kategorisi.' }); return; }
@@ -1385,6 +1403,7 @@ shipRouter.post('/operations/:id/requirements', requireInternal, async (req, res
       .run(randomUUID(), String(op.id), category, str((req.body || {}).note, 500), s.username, new Date().toISOString());
   } catch { res.status(400).json({ error: 'Bu kategori bu operasyon için zaten istenmiş.' }); return; }
   audit('ship.docreq.created', { opNo: op.op_no, category }, { actor: s.username });
+  await notify(db, 'document_required', { context: 'operation', contextId: String(op.id), refNo: String(op.op_no), agencyId: String(op.agency_id), targetSide: 'agency', title: `Operasyon ${op.op_no}: belge istendi (${SHIP_DOC_CATEGORY_LABELS[category] || category})`, body: 'Operasyon belge gereksinimi — listeden belge yükleyin.', severity: 'warning' });
   res.status(201).json({ ok: true });
 });
 
@@ -1598,6 +1617,7 @@ shipRouter.post('/pdas/:id/submit', async (req, res) => {
   await db.db.prepare('UPDATE ship_pdas SET status=?, revision_no=revision_no+?, submitted_by=?, submitted_at=?, updated_at=? WHERE id=?')
     .run('submitted', resubmit ? 1 : 0, s.username, now, now, String(p.id));
   audit('ship.pda.submitted', { pdaNo: p.pda_no, revision: Number(p.revision_no) + (resubmit ? 1 : 0), subtotal: p.subtotal }, { agencyId: s.agencyId, actor: s.username });
+  await notify(db, 'pda_submitted', { context: 'pda', contextId: String(p.id), refNo: String(p.pda_no), agencyId: null, targetSide: 'internal', title: `PDA onaya gönderildi: ${p.pda_no}`, body: `${s.agencyName || s.username} — USD ≈ ${p.subtotal}`, severity: 'info' });
   await finOpEvent(db, String(p.operation_id), `PDA ${p.pda_no} onaya gönderildi (USD ≈ ${p.subtotal})`, s.username, s.role);
   res.json({ ok: true, status: 'submitted' });
 });
@@ -1614,6 +1634,7 @@ shipRouter.post('/pdas/:id/approve', requireInternal, async (req, res) => {
   await db.db.prepare('UPDATE ship_pdas SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
     .run(decision, s.username, now, str((req.body || {}).note, 500), now, String(p.id));
   audit('ship.pda.approved', { pdaNo: p.pda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(p.agency_id), actor: s.username });
+  await notify(db, 'pda_reviewed', { context: 'pda', contextId: String(p.id), refNo: String(p.pda_no), agencyId: String(p.agency_id), targetSide: 'agency', title: `PDA ${decision === 'approved' ? 'onaylandı' : 'reddedildi'}: ${p.pda_no}`, body: str((req.body || {}).note, 200) || undefined, severity: decision === 'approved' ? 'info' : 'warning' });
   await finOpEvent(db, String(p.operation_id), decision === 'approved' ? `PDA ${p.pda_no} onaylandı` : `PDA ${p.pda_no} reddedildi — revize bekleniyor`, s.username, 'admin');
   res.json({ ok: true, status: decision });
 });
@@ -1774,6 +1795,7 @@ shipRouter.post('/fdas/:id/submit', async (req, res) => {
   const now = new Date().toISOString();
   await db.db.prepare("UPDATE ship_fdas SET status='submitted', submitted_by=?, submitted_at=?, updated_at=? WHERE id=?").run(s.username, now, now, String(f.id));
   audit('ship.fda.submitted', { fdaNo: f.fda_no, subtotal: f.subtotal }, { agencyId: s.agencyId, actor: s.username });
+  await notify(db, 'fda_submitted', { context: 'fda', contextId: String(f.id), refNo: String(f.fda_no), agencyId: null, targetSide: 'internal', title: `FDA doğrulamaya gönderildi: ${f.fda_no}`, body: `${s.agencyName || s.username} — USD ≈ ${f.subtotal}`, severity: 'info' });
   await finOpEvent(db, String(f.operation_id), `FDA ${f.fda_no} doğrulamaya gönderildi (USD ≈ ${f.subtotal})`, s.username, s.role);
   res.json({ ok: true, status: 'submitted' });
 });
@@ -1790,6 +1812,7 @@ shipRouter.post('/fdas/:id/verify', requireInternal, async (req, res) => {
   await db.db.prepare('UPDATE ship_fdas SET status=?, verified_by=?, verified_at=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
     .run(decision, s.username, now, s.username, now, str((req.body || {}).note, 500), now, String(f.id));
   audit('ship.fda.verified', { fdaNo: f.fda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(f.agency_id), actor: s.username });
+  await notify(db, 'fda_reviewed', { context: 'fda', contextId: String(f.id), refNo: String(f.fda_no), agencyId: String(f.agency_id), targetSide: 'agency', title: `FDA ${decision === 'verified' ? 'doğrulandı' : 'reddedildi'}: ${f.fda_no}`, body: str((req.body || {}).note, 200) || undefined, severity: decision === 'verified' ? 'info' : 'warning' });
   await finOpEvent(db, String(f.operation_id), decision === 'verified' ? `FDA ${f.fda_no} doğrulandı (USD ≈ ${f.subtotal})` : `FDA ${f.fda_no} doğrulamada reddedildi`, s.username, 'admin');
   res.json({ ok: true, status: decision });
 });
@@ -1806,6 +1829,7 @@ shipRouter.post('/fdas/:id/approve', requireInternal, async (req, res) => {
   await db.db.prepare('UPDATE ship_fdas SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
     .run(decision, s.username, now, str((req.body || {}).note, 500), now, String(f.id));
   audit('ship.fda.approved', { fdaNo: f.fda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(f.agency_id), actor: s.username });
+  await notify(db, 'fda_reviewed', { context: 'fda', contextId: String(f.id), refNo: String(f.fda_no), agencyId: String(f.agency_id), targetSide: 'agency', title: `FDA ${decision === 'approved' ? 'onaylandı' : 'reddedildi'}: ${f.fda_no}`, body: str((req.body || {}).note, 200) || undefined, severity: decision === 'approved' ? 'info' : 'warning' });
   await finOpEvent(db, String(f.operation_id), decision === 'approved' ? `FDA ${f.fda_no} onaylandı (USD ≈ ${f.subtotal})` : `FDA ${f.fda_no} onayda reddedildi`, s.username, 'admin');
   res.json({ ok: true, status: decision });
 });
@@ -1845,6 +1869,7 @@ shipRouter.post('/payments', async (req, res) => {
       .run(id, payNo, String(op.id), String(op.agency_id), pdaId, fdaId, money2(amount), currency, paidAt, method, str(b.reference, 100), s.username, str(b.notes, 500), now);
   });
   audit('ship.payment.created', { payNo, opNo: op.op_no, amount: money2(amount), currency, method }, { agencyId: String(op.agency_id), actor: s.username });
+  await notify(db, 'payment_recorded', { context: 'operation', contextId: String(op.id), refNo: String(payNo), agencyId: String(op.agency_id), targetSide: s.internal ? 'agency' : 'internal', title: `Ödeme kaydı: ${payNo} (${currency} ${money2(amount)})`, body: s.internal ? 'EXIMERA ödeme kaydı ekledi.' : 'Acente ödeme kaydı ekledi — EXIMERA onayı bekliyor.', severity: 'info' });
   await finOpEvent(db, String(op.id), `Ödeme kaydı ${payNo}: ${currency} ${money2(amount)}`, s.username, s.internal ? 'admin' : s.role);
   res.status(201).json({ id, paymentNo: payNo });
 });
@@ -1893,6 +1918,7 @@ shipRouter.post('/payments/:id/confirm', requireInternal, async (req, res) => {
   const now = new Date().toISOString();
   await db.db.prepare("UPDATE ship_payments SET status='confirmed', confirmed_by=?, confirmed_at=?, updated_at=? WHERE id=?").run(s.username, now, now, String(y.id));
   audit('ship.payment.confirmed', { payNo: y.payment_no, amount: y.amount, currency: y.currency }, { agencyId: String(y.agency_id), actor: s.username });
+  await notify(db, 'payment_confirmed', { context: 'operation', contextId: String(y.operation_id), refNo: String(y.payment_no), agencyId: String(y.agency_id), targetSide: 'agency', title: `Ödeme onaylandı: ${y.payment_no}`, body: `${y.currency} ${y.amount} — kayıt onaylandı.`, severity: 'info' });
   await finOpEvent(db, String(y.operation_id), `Ödeme ${y.payment_no} onaylandı (${y.currency} ${y.amount})`, s.username, 'admin');
   res.json({ ok: true, status: 'confirmed' });
 });
@@ -1950,6 +1976,236 @@ shipRouter.delete('/exchange-rates/:id', requireInternal, async (req, res) => {
   if (String(r0.currency) === 'USD') { res.status(400).json({ error: 'USD baz para birimidir; silinemez.' }); return; }
   await db.db.prepare('DELETE FROM ship_exchange_rates WHERE id=?').run(String(r0.id));
   audit('ship.rate.deleted', { currency: r0.currency, date: r0.date, rate: r0.rate }, { actor: s.username });
+  res.json({ ok: true });
+});
+
+/* ── S5: İletişim & Bildirim Merkezi (§12) ───────────────────────────────── */
+const NOTIFY_CATALOG: [string, string][] = [
+  ['rfq_new', 'Yeni RFQ Talebi'], ['rfq_deadline', 'RFQ Son Tarih Yaklaşıyor'],
+  ['rfq_expired', 'RFQ Süresi Doldu'], ['quotation_submitted', 'Yeni Teklif Geldi'],
+  ['quotation_awarded', 'Teklifiniz Seçildi (Award)'], ['operation_status', 'Operasyon Durumu Değişti'],
+  ['operation_schedule', 'Operasyon Tarihleri Güncellendi'], ['operation_late', 'Operasyon Gecikmede'],
+  ['document_required', 'Belge Gereksinimi İstendi'], ['document_missing', 'Eksik Operasyon Belgesi'],
+  ['document_uploaded', 'Belge Yüklendi (Onay Bekliyor)'], ['document_reviewed', 'Belge Onay Kararı'],
+  ['pda_submitted', 'PDA Onaya Gönderildi'], ['pda_reviewed', 'PDA Onay Kararı'],
+  ['fda_submitted', 'FDA Doğrulamaya Gönderildi'], ['fda_reviewed', 'FDA Doğrulama/Onay Kararı'],
+  ['payment_recorded', 'Ödeme Kaydı Eklendi'], ['payment_confirmed', 'Ödeme Onaylandı'],
+  ['message_new', 'Yeni Mesaj'],
+];
+const NOTIFY_KEYS = new Set(NOTIFY_CATALOG.map(([k]) => k));
+const MSG_CONTEXTS = new Set(['rfq', 'operation', 'document', 'pda', 'fda']);
+const MSG_CONTEXT_LABELS: Record<string, string> = { rfq: 'RFQ', operation: 'Operasyon', document: 'Belge', pda: 'PDA', fda: 'FDA' };
+
+async function notifyPref(db: ReturnType<typeof getShipStore>, event: string): Promise<{ inApp: boolean; email: boolean }> {
+  const r = await db.db.prepare('SELECT in_app,email FROM ship_notification_prefs WHERE event=?').get(event) as { in_app: number; email: number } | undefined;
+  return { inApp: r ? !!Number(r.in_app) : true, email: r ? !!Number(r.email) : false };
+}
+async function agencyEmails(agencyId: string): Promise<string[]> {
+  if (!agencyId) return [];
+  const rows = await getMainStore().db.prepare("SELECT email FROM users WHERE company_id=? AND active=1 AND email IS NOT NULL AND email<>''").all(agencyId) as { email: string }[];
+  return rows.map(r => r.email);
+}
+async function internalEmails(): Promise<string[]> {
+  const rows = await getMainStore().db.prepare("SELECT email FROM users WHERE role='admin' AND active=1 AND email IS NOT NULL AND email<>''").all() as { email: string }[];
+  return rows.map(r => r.email);
+}
+/* Bildirim: katalogdan; in_app + (flag'li) e-posta. dedupHours ile tarama olayları günde bir. */
+async function notify(db: ReturnType<typeof getShipStore>, event: string, opts: {
+  context?: string; contextId?: string; refNo?: string | null; agencyId?: string | null;
+  targetSide: 'internal' | 'agency'; title: string; body?: string | null; severity?: string; dedupHours?: number;
+}) {
+  if (!NOTIFY_KEYS.has(event)) return null;
+  const pref = await notifyPref(db, event);
+  if (!pref.inApp && !pref.email) return null;
+  if (opts.dedupHours) {
+    const since = new Date(Date.now() - (opts.dedupHours || 20) * 3600000).toISOString();
+    const ex = await db.db.prepare('SELECT id FROM ship_notifications WHERE event=? AND COALESCE(context_id,\'\')=? AND COALESCE(agency_id,\'\')=? AND created_at>=? LIMIT 1')
+      .get(event, String(opts.contextId || ''), String(opts.agencyId || ''), since) as { id: string } | undefined;
+    if (ex) return null;
+  }
+  const id = String(randomUUID());
+  await db.db.prepare('INSERT INTO ship_notifications(id,event,context,context_id,ref_no,agency_id,target_side,title,body,severity,email_sent,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,0,?)')
+    .run(id, event, String(opts.context || ''), String(opts.contextId || ''), String(opts.refNo || ''), opts.agencyId || null, opts.targetSide, String(opts.title).slice(0, 200), String(opts.body || '').slice(0, 1000) || null, String(opts.severity || 'info'), new Date().toISOString());
+  if (pref.email && smtpStatus().enabled) {
+    const recipients = opts.targetSide === 'agency' && opts.agencyId ? await agencyEmails(String(opts.agencyId)) : await internalEmails();
+    if (recipients.length) {
+      void sendToEmails(recipients, String(opts.title), `${String(opts.body || opts.title)}\n\nEXIMERA Ship Agency Portalı — ${MSG_CONTEXT_LABELS[String(opts.context || '')] || 'Bildirim'}${opts.refNo ? ` ${opts.refNo}` : ''}`).then(() => {
+        void db.db.prepare('UPDATE ship_notifications SET email_sent=1 WHERE id=?').run(id);
+      });
+    }
+  }
+  return id;
+}
+/* Tarama: gerçek kayıtlardan türetilen uyarılar (mock yok) — dashboard ve bildirim GET'inde çalışır, 20 saat dedup. */
+async function scanOperationalNotifications(db: ReturnType<typeof getShipStore>) {
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  try {
+    const deadlineRows = await db.db.prepare("SELECT r.id,r.rfq_no,r.deadline,m.agency_id FROM ship_rfqs r JOIN ship_rfq_agencies m ON m.rfq_id=r.id WHERE r.deleted_at IS NULL AND r.status IN ('sent','viewed','in_preparation','quoted','partially_quoted') AND r.deadline IS NOT NULL AND r.deadline>=? AND r.deadline<=? LIMIT 20").all(today, soon) as Record<string, unknown>[];
+    for (const r of deadlineRows) {
+      await notify(db, 'rfq_deadline', { context: 'rfq', contextId: String(r.id), refNo: String(r.rfq_no), agencyId: String(r.agency_id), targetSide: 'agency', title: `RFQ ${r.rfq_no} son tarihi yaklaşıyor`, body: `Son tarih: ${r.deadline} — teklif hazırlığınızı tamamlayın.`, severity: 'warning', dedupHours: 20 });
+    }
+    const lateRows = await db.db.prepare("SELECT o.id,o.op_no,o.agency_id,o.vessel_name,o.eta FROM ship_operations o WHERE o.deleted_at IS NULL AND o.status NOT IN ('closed','cancelled') AND o.eta IS NOT NULL AND o.eta<? LIMIT 20").all(today) as Record<string, unknown>[];
+    for (const o of lateRows) {
+      await notify(db, 'operation_late', { context: 'operation', contextId: String(o.id), refNo: String(o.op_no), agencyId: String(o.agency_id), targetSide: 'agency', title: `Operasyon ${o.op_no} gecikmede`, body: `ETA (${String(o.eta).slice(0, 10)}) geçti — ${o.vessel_name || ''}. Lütfen güncel bilgi verin.`, severity: 'critical', dedupHours: 20 });
+      await notify(db, 'operation_late', { context: 'operation', contextId: String(o.id), refNo: String(o.op_no), agencyId: null, targetSide: 'internal', title: `Operasyon ${o.op_no} gecikmede (acente uyarıldı)`, body: `ETA geçti — ${o.vessel_name || ''}.`, severity: 'critical', dedupHours: 20 });
+    }
+    const missingRows = await db.db.prepare(`SELECT r.operation_id, o.op_no, o.agency_id, r.category FROM ship_document_requirements r JOIN ship_operations o ON o.id=r.operation_id WHERE o.deleted_at IS NULL AND o.status NOT IN ('closed','cancelled') AND NOT EXISTS(SELECT 1 FROM ship_documents d WHERE d.scope='operation' AND d.operation_id=r.operation_id AND d.category=r.category AND d.deleted_at IS NULL) LIMIT 20`) .all() as Record<string, unknown>[];
+    for (const r of missingRows) {
+      await notify(db, 'document_missing', { context: 'operation', contextId: String(r.operation_id), refNo: String(r.op_no), agencyId: String(r.agency_id), targetSide: 'agency', title: `Operasyon ${r.op_no}: eksik belge (${SHIP_DOC_CATEGORY_LABELS[String(r.category)] || r.category})`, body: 'Operasyon belge gereksinimi hâlâ karşılanmadı — belge yükleyin.', severity: 'warning', dedupHours: 20 });
+    }
+  } catch { /* tarama hatası bildirim akışını bozmaz */ }
+}
+
+/* ── Mesajlar (context bazlı thread — yetki context'in sahipliğinden gelir) ── */
+async function msgContextAuth(s: ShipSession, db: ReturnType<typeof getShipStore>, context: string, contextId: string, agencyIdParam: string | null): Promise<{ ok: boolean; agencyId: string | null; refNo: string; error?: string }> {
+  if (!MSG_CONTEXTS.has(context)) return { ok: false, agencyId: null, refNo: '', error: 'Geçersiz mesaj bağlamı.' };
+  if (context === 'rfq') {
+    const r = await db.db.prepare('SELECT id,rfq_no FROM ship_rfqs WHERE id=? AND deleted_at IS NULL').get(contextId) as { id: string; rfq_no: string } | undefined;
+    if (!r) return { ok: false, agencyId: null, refNo: '', error: 'RFQ bulunamadı.' };
+    let agencyId: string | null;
+    if (s.internal) { agencyId = agencyIdParam; if (!agencyId) return { ok: false, agencyId: null, refNo: r.rfq_no, error: 'İç birim mesajı için acente seçilmelidir.' }; }
+    else agencyId = s.agencyId;
+    const m = await db.db.prepare('SELECT 1 AS ok FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(r.id, agencyId) as { ok: number } | undefined;
+    if (!m) return { ok: false, agencyId: null, refNo: r.rfq_no, error: 'Bu RFQ size atanmamış.' };
+    return { ok: true, agencyId, refNo: r.rfq_no };
+  }
+  if (context === 'operation') {
+    const o = await db.db.prepare('SELECT id,op_no,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(contextId) as { id: string; op_no: string; agency_id: string } | undefined;
+    if (!o || (!s.internal && o.agency_id !== s.agencyId)) return { ok: false, agencyId: null, refNo: '', error: 'Operasyon bulunamadı.' };
+    return { ok: true, agencyId: String(o.agency_id), refNo: o.op_no };
+  }
+  if (context === 'document') {
+    const d = await db.db.prepare('SELECT id,doc_no,rfq_id,operation_id,agency_id,scope,owner_side FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(contextId) as Record<string, unknown> | undefined;
+    if (!d) return { ok: false, agencyId: null, refNo: '', error: 'Belge bulunamadı.' };
+    if (!s.internal) {
+      const access = docAccessWhere(s);
+      const own = await db.db.prepare(`SELECT 1 AS ok FROM ship_documents WHERE id=? AND (${access.clause})`).get(String(d.id), ...access.params) as { ok: number } | undefined;
+      if (!own) return { ok: false, agencyId: null, refNo: '', error: 'Belge bulunamadı.' };
+    }
+    return { ok: true, agencyId: d.agency_id ? String(d.agency_id) : s.agencyId, refNo: String(d.doc_no) };
+  }
+  if (context === 'pda') {
+    const p = await db.db.prepare('SELECT id,pda_no,agency_id FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(contextId) as { id: string; pda_no: string; agency_id: string } | undefined;
+    if (!p || (!s.internal && p.agency_id !== s.agencyId)) return { ok: false, agencyId: null, refNo: '', error: 'PDA bulunamadı.' };
+    return { ok: true, agencyId: String(p.agency_id), refNo: p.pda_no };
+  }
+  const f = await db.db.prepare('SELECT id,fda_no,agency_id FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(contextId) as { id: string; fda_no: string; agency_id: string } | undefined;
+  if (!f || (!s.internal && f.agency_id !== s.agencyId)) return { ok: false, agencyId: null, refNo: '', error: 'FDA bulunamadı.' };
+  return { ok: true, agencyId: String(f.agency_id), refNo: f.fda_no };
+}
+
+shipRouter.get('/messages', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const context = String(req.query.context || '');
+  const contextId = String(req.query.contextId || '');
+  const auth = await msgContextAuth(s, db, context, contextId, s.internal ? String(req.query.agencyId || '') || null : null);
+  if (!auth.ok) { res.status(auth.error === 'Bu RFQ size atanmamış.' ? 403 : 404).json({ error: auth.error }); return; }
+  const rows = await db.db.prepare('SELECT * FROM ship_messages WHERE context=? AND context_id=? AND agency_id=? AND deleted_at IS NULL ORDER BY created_at LIMIT 200').all(context, contextId, String(auth.agencyId)) as Record<string, unknown>[];
+  const unread = rows.filter(r0 => String(r0.from_side) !== (s.internal ? 'internal' : 'agency') && !r0.read_at).length;
+  await db.db.prepare('UPDATE ship_messages SET read_at=?, read_by=? WHERE context=? AND context_id=? AND agency_id=? AND from_side<>? AND read_at IS NULL')
+    .run(new Date().toISOString(), s.username, context, contextId, String(auth.agencyId), s.internal ? 'internal' : 'agency');
+  res.json({
+    context, contextId, agencyId: auth.agencyId, refNo: auth.refNo,
+    messages: rows.map(r0 => ({ id: r0.id, fromSide: r0.from_side, author: r0.author, authorRole: r0.author_role, body: r0.body, attachmentDocId: r0.attachment_doc_id, readAt: r0.read_at, createdAt: r0.created_at })),
+    unreadBefore: unread,
+  });
+});
+
+shipRouter.post('/messages', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const context = String(b.context || '');
+  const contextId = String(b.contextId || '');
+  const body = str(b.body, 3000);
+  if (!body) { res.status(400).json({ error: 'Mesaj boş olamaz.' }); return; }
+  const auth = await msgContextAuth(s, db, context, contextId, s.internal ? String(b.agencyId || '') || null : null);
+  if (!auth.ok) { res.status(auth.error === 'Bu RFQ size atanmamış.' ? 403 : 404).json({ error: auth.error }); return; }
+  const attachmentDocId = str(b.attachmentDocId, 64);
+  if (attachmentDocId) {
+    const d = await db.db.prepare('SELECT id FROM ship_documents WHERE id=? AND deleted_at IS NULL').get(attachmentDocId) as { id: string } | undefined;
+    if (!d) { res.status(400).json({ error: 'Ekte verilen belge bulunamadı.' }); return; }
+  }
+  const fromSide = s.internal ? 'internal' : 'agency';
+  const id = String(randomUUID());
+  await db.db.prepare('INSERT INTO ship_messages(id,context,context_id,agency_id,from_side,author,author_role,body,attachment_doc_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
+    .run(id, context, contextId, String(auth.agencyId), fromSide, s.username, s.role, body, attachmentDocId, new Date().toISOString());
+  audit('ship.message.sent', { context, refNo: auth.refNo, to: fromSide === 'internal' ? 'agency' : 'internal', chars: body.length }, { agencyId: auth.agencyId, actor: s.username });
+  await notify(db, 'message_new', {
+    context, contextId, refNo: auth.refNo, agencyId: auth.agencyId,
+    targetSide: fromSide === 'internal' ? 'agency' : 'internal',
+    title: `Yeni mesaj — ${MSG_CONTEXT_LABELS[context]} ${auth.refNo}`,
+    body: body.slice(0, 300),
+  });
+  res.status(201).json({ id, ok: true });
+});
+
+/* ── Bildirimler ── */
+shipRouter.get('/notifications', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  await scanOperationalNotifications(db);
+  const internal = !!s.internal;
+  const targetSide = internal ? 'internal' : 'agency';
+  const agencyId = internal ? null : s.agencyId;
+  const unreadRow = internal
+    ? await db.db.prepare("SELECT COUNT(*) c FROM ship_notifications WHERE target_side='internal' AND read_at IS NULL AND deleted_at IS NULL").get() as { c: number }
+    : await db.db.prepare("SELECT COUNT(*) c FROM ship_notifications WHERE target_side='agency' AND agency_id=? AND read_at IS NULL AND deleted_at IS NULL").get(agencyId) as { c: number };
+  const limit = Math.min(50, Math.max(5, Number(req.query.limit) || 30));
+  const rows = internal
+    ? await db.db.prepare("SELECT * FROM ship_notifications WHERE target_side='internal' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ?").all(limit) as Record<string, unknown>[]
+    : await db.db.prepare("SELECT * FROM ship_notifications WHERE target_side='agency' AND agency_id=? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT ?").all(agencyId, limit) as Record<string, unknown>[];
+  res.json({
+    unread: Number(unreadRow.c) || 0,
+    notifications: rows.map(r0 => ({ id: r0.id, event: r0.event, eventLabel: (NOTIFY_CATALOG.find(([k]) => k === r0.event) || [null, r0.event])[1], context: r0.context, contextId: r0.context_id, refNo: r0.ref_no, title: r0.title, body: r0.body, severity: r0.severity, emailSent: !!Number(r0.email_sent), readAt: r0.read_at, createdAt: r0.created_at })),
+  });
+});
+
+shipRouter.post('/notifications/read', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const ids = Array.isArray(b.ids) ? b.ids.map(x => String(x)).slice(0, 100) : [];
+  const now = new Date().toISOString();
+  if (ids.length) {
+    for (const id of ids) {
+      if (s.internal) await db.db.prepare("UPDATE ship_notifications SET read_at=?, read_by=? WHERE id=? AND target_side='internal' AND read_at IS NULL").run(now, s.username, id);
+      else await db.db.prepare("UPDATE ship_notifications SET read_at=?, read_by=? WHERE id=? AND target_side='agency' AND agency_id=? AND read_at IS NULL").run(now, s.username, id, s.agencyId);
+    }
+  } else {
+    if (s.internal) await db.db.prepare("UPDATE ship_notifications SET read_at=?, read_by=? WHERE target_side='internal' AND read_at IS NULL").run(now, s.username);
+    else await db.db.prepare("UPDATE ship_notifications SET read_at=?, read_by=? WHERE target_side='agency' AND agency_id=? AND read_at IS NULL").run(now, s.username, s.agencyId);
+  }
+  res.json({ ok: true });
+});
+
+/* ── Katalog tercihleri (yalnız iç birim) ── */
+shipRouter.get('/notification-prefs', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const rows = await db.db.prepare('SELECT * FROM ship_notification_prefs').all() as Record<string, unknown>[];
+  const map = new Map(rows.map(r0 => [String(r0.event), r0]));
+  res.json({ catalog: NOTIFY_CATALOG.map(([event, label]) => {
+    const r0 = map.get(event);
+    return { event, label, inApp: r0 ? !!Number(r0.in_app) : true, email: r0 ? !!Number(r0.email) : false, updatedAt: r0 ? r0.updated_at : null };
+  }) });
+});
+
+shipRouter.put('/notification-prefs', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const event = String(b.event || '');
+  if (!NOTIFY_KEYS.has(event)) { res.status(400).json({ error: 'Geçersiz bildirim olayı.' }); return; }
+  const inApp = b.inApp === undefined ? true : !!b.inApp;
+  const email = b.email === undefined ? false : !!b.email;
+  await db.transaction(async () => {
+    const ex = await db.db.prepare('SELECT event FROM ship_notification_prefs WHERE event=?').get(event) as { event: string } | undefined;
+    if (ex) await db.db.prepare('UPDATE ship_notification_prefs SET in_app=?, email=?, updated_by=?, updated_at=? WHERE event=?').run(inApp ? 1 : 0, email ? 1 : 0, s.username, new Date().toISOString(), event);
+    else await db.db.prepare('INSERT INTO ship_notification_prefs(event,in_app,email,updated_by,updated_at) VALUES(?,?,?,?,?)').run(event, inApp ? 1 : 0, email ? 1 : 0, s.username, new Date().toISOString());
+  });
+  audit('ship.notifypref.updated', { event, inApp, email }, { actor: s.username });
   res.json({ ok: true });
 });
 

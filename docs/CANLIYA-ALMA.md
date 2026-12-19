@@ -1,16 +1,15 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v46: S4 PDA/FDA + Finans + Kur** — PDA
-> (proforma masraf, 15 kategori, kalem bazlı para) → EXIMERA onayı → FDA (kesin hesap,
-> PDA'dan kopya + satır bazlı variance gerekçesi) → doğrula → onayla → ödeme kayıtları
-> (EXM-PAY; gerçek banka transferi YOK) + **kur kütüphanesi** (1 USD = …, kaynak TCMB
-> + tarih; USD-normalize toplamlar) + variance matrisi + **v45 S3 Doküman Yönetimi**
-> (15 kategori, versiyon/onay, indirme logu, acente Belgelerim) + **v44 S2 Operasyon +
-> Port Call** + **v43 çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award →
+> **Paket:** `eximerasupply-prebuilt.zip` — **v47: S5 İletişim & Bildirim Merkezi** —
+> context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), **19 olay bildirim
+> kataloğu** (gerçek olay tetikleme + tarama uyarıları, 20 saat dedup), katalog
+> tercihleri (e-posta kanalı flag'li), iki yüzde bildirim zili + mesaj kartları +
+> **v46 S4 PDA/FDA + Finans + Kur** + **v45 S3 Doküman Yönetimi** + **v44 S2 Operasyon
+> + Port Call** + **v43 çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award →
 > Operasyon; /gemiacentesi acente yüzü; admin Gemi Acentesi sekmesi; ship.sqlite şema
-> **v4, 22 tablo** — canlıda ilk restart'ta v1→v2→v3→v4 otomatik göç eder) + v42 + v41
-> + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9`
+> **v5, 25 tablo** — canlıda ilk restart'ta v1→v2→v3→v4→v5 otomatik göç eder) + v42 +
+> v41 + üretici portalı P1.1–P1.9 dahil.
+> **sha256:** `4d4f41d92bf3dfc31678a77704780c0c20c3cd8b8207645c7c2392ce33a5fe45`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -71,7 +70,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9
+4d4f41d92bf3dfc31678a77704780c0c20c3cd8b8207645c7c2392ce33a5fe45
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -133,11 +132,11 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # Portal verisi korunmuş mu:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 
-# v43–v46 — ship.sqlite canlıda otomatik oluşur / v1→v2→v3→v4 otomatik göçer (22 tablo):
+# v43–v47 — ship.sqlite canlıda otomatik oluşur / v1→…→v5 otomatik göçer (25 tablo):
 ls data/ship.sqlite
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
-# → ship şema: 4   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
-# → ship tablolar: ship_agencies,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_exchange_rates,ship_fda_items,ship_fdas,ship_operation_events,ship_operation_tasks,ship_operations,ship_payments,ship_pda_items,ship_pdas,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
+# → ship şema: 5   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
+# → ship tablolar: ship_agencies,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_exchange_rates,ship_fda_items,ship_fdas,ship_messages,ship_notification_prefs,ship_notifications,ship_operation_events,ship_operation_tasks,ship_operations,ship_payments,ship_pda_items,ship_pdas,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -215,6 +214,17 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
      eksik"** uyarısı ve USD karşılaştırma hesaplanmaz,
    - Özet'e "PDA Onay Kuyruğu" + "FDA Doğrulama Kuyruğu" kartları; operasyon detay
      timeline'ında **Finans** olayları.
+8. **v47 YENİ — S5 İletişim & Bildirim Merkezi:**
+   - Her iki yüzde **zil butonu** (okunmamış sayacı): admin sekme satırının sağında,
+     acentede üst çubukta; açınca **Bildirim Merkezi** paneli (önem etiketi, referans
+     no, tarih; tek tek veya "tümünü okundu"),
+   - Admin panelinde **"Bildirim tercihleri"**: 19 olay için uygulama içi / e-posta
+     anahtarları (e-posta kanalı varsayılan KAPALI — istenen olaylar açılır),
+   - **Mesajlar**: Admin operasyon detayında ve RFQ detayında (acenteye seçicili)
+     Mesajlar kartı; acente RFQ detayında ve operasyon detayında — bağlama bağlı
+     izole yazışma + belge eki; karşı taraf okunduğunda "yeni" işareti kalkar,
+   - Bildirimler gerçek kayıtlardan tetiklenir: yeni RFQ, teklif geldi, award, operasyon
+     durumu/tarih, gecikme, eksik belge, PDA/FDA akışları, ödemeler, yeni mesaj.
 8. **v43 — Gemi Acentesi Portalı (S1 Paket 1):**
    - Admin panelinde (İç Birim) sidebar'da **"Gemi Acentesi"** satırı (S1 rozeti)
      → **Özet** stat kartları; **Acenteler** sekmesinden "+ Yeni Acente" ile gerçek
@@ -262,7 +272,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine 52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9 (v45) olmalı (yeni indirme GEREKMEZ)
+# → yine 4d4f41d92bf3dfc31678a77704780c0c20c3cd8b8207645c7c2392ce33a5fe45 (v45) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

@@ -1,15 +1,16 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v45: S3 Doküman Yönetimi** — 15 kategori
-> belge yüklemesi (RFQ/operasyon/acente kapsamlı; 10 MB, tip+magic-bytes+sha256),
-> versiyon arşivleme + onay/red akışı, indirme logu, operasyon belge gereksinimleri
-> (eksik belge uyarısı), acente **Belgelerim**, admin **Belgeler** sekmesi + **v44 S2
-> Operasyon + Port Call** (EXM-PC 11 olay, ATA/ATB/ATD otomatik, görev takibi, EK
-> operasyon 24.B) + **v43 çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award →
+> **Paket:** `eximerasupply-prebuilt.zip` — **v46: S4 PDA/FDA + Finans + Kur** — PDA
+> (proforma masraf, 15 kategori, kalem bazlı para) → EXIMERA onayı → FDA (kesin hesap,
+> PDA'dan kopya + satır bazlı variance gerekçesi) → doğrula → onayla → ödeme kayıtları
+> (EXM-PAY; gerçek banka transferi YOK) + **kur kütüphanesi** (1 USD = …, kaynak TCMB
+> + tarih; USD-normalize toplamlar) + variance matrisi + **v45 S3 Doküman Yönetimi**
+> (15 kategori, versiyon/onay, indirme logu, acente Belgelerim) + **v44 S2 Operasyon +
+> Port Call** + **v43 çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award →
 > Operasyon; /gemiacentesi acente yüzü; admin Gemi Acentesi sekmesi; ship.sqlite şema
-> **v3, 16 tablo** — canlıda ilk restart'ta v1→v2→v3 otomatik göç eder) + v42 + v41 +
-> üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d`
+> **v4, 22 tablo** — canlıda ilk restart'ta v1→v2→v3→v4 otomatik göç eder) + v42 + v41
+> + üretici portalı P1.1–P1.9 dahil.
+> **sha256:** `52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -70,7 +71,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d
+52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -132,11 +133,11 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # Portal verisi korunmuş mu:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 
-# v43–v45 — ship.sqlite canlıda otomatik oluşur / v1→v2→v3 otomatik göçer (16 tablo):
+# v43–v46 — ship.sqlite canlıda otomatik oluşur / v1→v2→v3→v4 otomatik göçer (22 tablo):
 ls data/ship.sqlite
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
-# → ship şema: 3   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
-# → ship tablolar: ship_agencies,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_operation_events,ship_operation_tasks,ship_operations,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
+# → ship şema: 4   (v43 kurulumunda v1'den restart ile sırayla yükselir — veri kaybı YOK)
+# → ship tablolar: ship_agencies,ship_audit,ship_document_downloads,ship_document_requirements,ship_document_versions,ship_documents,ship_exchange_rates,ship_fda_items,ship_fdas,ship_operation_events,ship_operation_tasks,ship_operations,ship_payments,ship_pda_items,ship_pdas,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -196,6 +197,24 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
      linkiyle görünür (başka acentenin belgesi görünmez — 404),
    - Acente yüzünde operasyon detayında eksik kategori uyarısı çipleri + o kategoriye
      hızlı yükleme; Dashboard'da **"Bekleyen Belgeler"** sayacı.
+8. **v46 YENİ — S4 PDA/FDA + Finans + Kur:**
+   - Admin → Gemi Acentesi → **"Finans (PDA/FDA)"** sekmesi: **PDA Kuyruğu** (acente
+     gönderince satır belirir) → satıra tıkla → kalem tablosu + **Onayla/Reddet**
+     (gerekçe girilir, red acentede görünür) + **Variance Matrisi** butonu,
+   - **FDA Kuyruğu**: akış Doğrula → Onayla; kalem tablosunda **Fark Gerekçeleri**,
+   - **Ödeme Kayıtları**: acente kaydının **Onayla** + silme; durum Kaydedildi→Onaylandı,
+   - **Kur Kütüphanesi**: para + tarih + kur (format **1 USD = kaç birim yabancı**,
+     ör. 42.8 TRY) + kaynak (TCMB) — aynı tarih kaydı güncellenir,
+   - Acente hesabıyla `/gemiacentesi` → **"PDA/FDA"**: operasyon seç → **Yeni PDA**
+     (15 masraf kategorisi + kalem bazlı USD/EUR/TRY/GBP) → **Gönder**; onaylı PDA'da
+     **"FDA Aç"** (kalemler kopyalanır) → gerçek tutar + Fark Gerekçesi → Gönder;
+     **"Variance"** ile PDA↔FDA fark matrisi (aşım kırmızı / tasarruf yeşil),
+   - Acente **"Ödemelerim"**: PDA/FDA referanslı ödeme kaydı ekleme + EXIMERA onay
+     durumu takibi (gerçek banka transferi modülde YÜRÜTÜLMEZ — kayıt/onay takibi),
+   - Karışık para birimi: toplamlar **USD ≈** gösterilir; kur girilmemişse **"kur
+     eksik"** uyarısı ve USD karşılaştırma hesaplanmaz,
+   - Özet'e "PDA Onay Kuyruğu" + "FDA Doğrulama Kuyruğu" kartları; operasyon detay
+     timeline'ında **Finans** olayları.
 8. **v43 — Gemi Acentesi Portalı (S1 Paket 1):**
    - Admin panelinde (İç Birim) sidebar'da **"Gemi Acentesi"** satırı (S1 rozeti)
      → **Özet** stat kartları; **Acenteler** sekmesinden "+ Yeni Acente" ile gerçek
@@ -243,7 +262,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d (v45) olmalı (yeni indirme GEREKMEZ)
+# → yine 52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9 (v45) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

@@ -281,9 +281,89 @@ export class MySQLStore {
         UNIQUE KEY uq_doc_req (operation_id, category),
         CONSTRAINT fk_doc_req_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      -- S4 (v46): PDA/FDA + Finans + Kur kütüphanesi
+      CREATE TABLE IF NOT EXISTS ship_pdas(
+        id VARCHAR(64) PRIMARY KEY,
+        pda_no VARCHAR(40) NOT NULL UNIQUE,
+        operation_id VARCHAR(64) NOT NULL, agency_id VARCHAR(64) NOT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        revision_no INT NOT NULL DEFAULT 1,
+        subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        notes VARCHAR(1000) NULL, review_note VARCHAR(500) NULL,
+        missing_rate TINYINT NOT NULL DEFAULT 0, mixed_currency TINYINT NOT NULL DEFAULT 0,
+        submitted_by VARCHAR(64) NULL, submitted_at VARCHAR(30) NULL,
+        reviewed_by VARCHAR(64) NULL, reviewed_at VARCHAR(30) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_pdas_op (operation_id, agency_id, status),
+        CONSTRAINT fk_pdas_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_pda_items(
+        id VARCHAR(64) PRIMARY KEY,
+        pda_id VARCHAR(64) NOT NULL,
+        category VARCHAR(40) NOT NULL, description VARCHAR(500) NULL,
+        quantity DECIMAL(18,3) NOT NULL DEFAULT 1,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        unit_price DECIMAL(18,2) NOT NULL DEFAULT 0,
+        amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        notes VARCHAR(500) NULL, sort INT NOT NULL DEFAULT 0,
+        INDEX idx_ship_pda_items_pda (pda_id),
+        CONSTRAINT fk_pda_items_pda FOREIGN KEY (pda_id) REFERENCES ship_pdas(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_fdas(
+        id VARCHAR(64) PRIMARY KEY,
+        fda_no VARCHAR(40) NOT NULL UNIQUE,
+        pda_id VARCHAR(64) NOT NULL, operation_id VARCHAR(64) NOT NULL, agency_id VARCHAR(64) NOT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        subtotal DECIMAL(18,2) NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'draft',
+        notes VARCHAR(1000) NULL, review_note VARCHAR(500) NULL,
+        missing_rate TINYINT NOT NULL DEFAULT 0, mixed_currency TINYINT NOT NULL DEFAULT 0,
+        submitted_by VARCHAR(64) NULL, submitted_at VARCHAR(30) NULL,
+        verified_by VARCHAR(64) NULL, verified_at VARCHAR(30) NULL,
+        reviewed_by VARCHAR(64) NULL, reviewed_at VARCHAR(30) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_fdas_op (operation_id, agency_id, status),
+        CONSTRAINT fk_fdas_pda FOREIGN KEY (pda_id) REFERENCES ship_pdas(id) ON DELETE CASCADE,
+        CONSTRAINT fk_fdas_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_fda_items(
+        id VARCHAR(64) PRIMARY KEY,
+        fda_id VARCHAR(64) NOT NULL,
+        pda_item_id VARCHAR(64) NULL,
+        category VARCHAR(40) NOT NULL, description VARCHAR(500) NULL,
+        quantity DECIMAL(18,3) NOT NULL DEFAULT 1,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        unit_price DECIMAL(18,2) NOT NULL DEFAULT 0,
+        amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        variance_note VARCHAR(500) NULL, notes VARCHAR(500) NULL, sort INT NOT NULL DEFAULT 0,
+        INDEX idx_ship_fda_items_fda (fda_id),
+        CONSTRAINT fk_fda_items_fda FOREIGN KEY (fda_id) REFERENCES ship_fdas(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_payments(
+        id VARCHAR(64) PRIMARY KEY,
+        payment_no VARCHAR(40) NOT NULL UNIQUE,
+        operation_id VARCHAR(64) NOT NULL, agency_id VARCHAR(64) NOT NULL,
+        pda_id VARCHAR(64) NULL, fda_id VARCHAR(64) NULL,
+        amount DECIMAL(18,2) NOT NULL DEFAULT 0, currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        paid_at VARCHAR(30) NULL, method VARCHAR(30) NULL, reference VARCHAR(100) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'recorded',
+        recorded_by VARCHAR(64) NULL, confirmed_by VARCHAR(64) NULL, confirmed_at VARCHAR(30) NULL,
+        notes VARCHAR(500) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ship_payments_op (operation_id, agency_id, status),
+        CONSTRAINT fk_payments_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_exchange_rates(
+        id VARCHAR(64) PRIMARY KEY,
+        currency VARCHAR(10) NOT NULL, date VARCHAR(10) NOT NULL,
+        rate DECIMAL(18,6) NOT NULL, base VARCHAR(10) NOT NULL DEFAULT 'USD',
+        source VARCHAR(40) NULL, created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_rate (date, currency, base)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(2, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(3, UTC_TIMESTAMP());
+      INSERT IGNORE INTO schema_migrations VALUES(4, UTC_TIMESTAMP());
     `);
   }
 

@@ -2000,11 +2000,123 @@ altında birikir — yedekleme listesine ekleyin.
 
 ---
 
+## BÖLÜM 38 — v46: S4 — PDA/FDA + Finans + Kur Kütüphanesi
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `52ac196b17e8a3647b1f28465b23c833a353c3c4b92c9162af304d8cee16b3a9`
+> **Kapsam:** Master prompt §10 (PDA/FDA, variance, ödeme kayıtları, kur kütüphanesi).
+> **ship.sqlite şema v3→v4 otomatik göç** (6 yeni tablo; canlıda ilk restart'ta uygulanır).
+
+### 38.0) Ne ekledi? (kullanıcı dili)
+
+- **PDA (Proforma Disbursement Account):** Acente, operasyon için tahmini liman
+  masraflarını **15 masraf kategorisinde** (liman harçları, kılavuzluk, römorkör,
+  gümrük, acente hizmet bedeli, master avansı…) kalem bazında hazırlar; her kalem
+  kendi para biriminde (USD/EUR/TRY/GBP) girilebilir. Taslak → **Gönder** → EXIMERA
+  **Onayla/Reddet** (gerekçe acentede görünür). Red sonrası düzenleme + yeniden
+  gönderim revizyon numarasını artırır (r1→r2).
+- **FDA (Final Disbursement Account):** Yalnız **onaylı PDA üzerine** açılır
+  (backend kuralı — onaysız FDA 400). Kalemler PDA'dan otomatik kopyalanır; acente
+  gerçek tutarları girer, PDA'dan farklar için **Fark Gerekçesi** yazar. Akış:
+  Taslak → Gönder → EXIMERA **Doğrula** → **Onayla/Reddet**.
+- **Variance Matrisi:** PDA ↔ FDA satır bazlı karşılaştırma — farklar (+ aşım kırmızı,
+  − tasarruf yeşil), gerekçeler, yeni masraflar ve "gerçekleşmedi — tasarruf" satırları;
+  toplamlar **USD bazında** karşılaştırılır, kullanılan kur + kaynak + tarih matris
+  altında görünür. Kur eksikse "kur eksik" uyarısı verilir, USD karşılaştırma
+  hesaplanmaz (uydurma yok).
+- **Ödeme kayıtları:** PDA/FDA referanslı tahsilat/ödeme kayıtları (EXM-PAY-…;
+  tutar/para/tarih/yöntem/dekont no) — **kayıt + onay takibi**; gerçek banka
+  transferi burada yürütülmez (master prompt kuralı). Acente kaydeder, EXIMERA
+  onaylar (Kaydedildi → Onaylandı); onaylanan kayıt düzenlenemez.
+- **Kur kütüphanesi:** İç birim günlük kur girer (format: **1 USD = kaç birim yabancı
+  para**, ör. 1 USD = 42.8 TRY; kaynak TCMB + tarih). Aynı tarih+para için kayıt
+  güncellenir. PDA/FDA toplamları **USD ≈** normalize edilir; karışık para birimi
+  varsa "karışık para" bayrağı gösterilir.
+- **Finans iş akışı timeline:** Operasyon zaman çizelgesine "Finans" olayları düşer
+  (PDA gönderildi/onaylandı, FDA açıldı/doğrulandı/onaylandı, ödeme onaylandı) —
+  16 audit eylemi: ship.pda.*, ship.fda.*, ship.payment.*, ship.rate.*.
+- **Ekranlar:** Admin → Gemi Acentesi → **"Finans (PDA/FDA)"** sekmesi (PDA Kuyruğu /
+  FDA Kuyruğu / Ödeme Kayıtları / Kur Kütüphanesi) + Özet'e "PDA Onay Kuyruğu" ve
+  "FDA Doğrulama Kuyruğu" kartları. Acente → **"PDA/FDA"** sekmesi (operasyon bazlı
+  hazırlama) + **"Ödemelerim"** sekmesi + dashboard sayaçları + operasyon detayında
+  finans özeti.
+
+### 38.1) Teknik özet
+
+- **Yeni tablolar (şema v4, 22 tablo):** `ship_pdas` (+`missing_rate`/`mixed_currency`
+  bayrak kolonları), `ship_pda_items`, `ship_fdas`, `ship_fda_items`
+  (`pda_item_id` variance eşleme + `variance_note`), `ship_payments`, 
+  `ship_exchange_rates` (UNIQUE(date,currency,base='USD')).
+- **Yeni uçlar (22 → toplam 67):** `POST|GET /pdas`, `GET|PATCH /pdas/:id`,
+  `POST /pdas/:id/submit`, `POST /pdas/:id/approve` (internal; approved|rejected),
+  `GET /pdas/:id/compare` (variance matrisi), `POST|GET /fdas`, `GET|PATCH /fdas/:id`,
+  `POST /fdas/:id/submit`, `POST /fdas/:id/verify` (internal; verified|rejected),
+  `POST /fdas/:id/approve` (internal), `POST|GET /payments`, `PATCH /payments/:id`,
+  `POST /payments/:id/confirm` (internal), `DELETE /payments/:id` (internal),
+  `GET /exchange-rates` (`?mode=latest` map; okuma tüm ship oturumları),
+  `POST /exchange-rates` (internal upsert), `DELETE /exchange-rates/:id` (internal).
+- **Kur matematiği:** kur kaydı "1 USD = rate yabancı"; USD karşılığı = tutar / rate
+  (money2). Subtotal USD-normalize; kur eksikse ham toplam + `missing_rate=1`.
+- **İzolasyon:** Acente yalnız kendi operasyonlarının PDA/FDA/ödemesini görür;
+  yabancı kayıt **404**. PDA/FDA içeriği acente düzenler (CAN_FIN: acente yöneticisi
+  veya finans sorumlusu), onay/doğrulama/onay iç birimde; acente approve/verify **403**.
+  FDA açılışında PDA'nın acente + operasyon + `status='approved'` zinciri backend'de
+  doğrulanır.
+- **Numara serileri:** EXM-PDA-YYYY-…, EXM-FDA-YYYY-…, EXM-PAY-YYYY-… (MAX+1
+  transaction içi — mevcut desen).
+- **Düzeltmeler (smoke'ta yakalanan):** ① `ship_operations`'ta `currency` kolonu
+  yoktu → PDA varsayılan para birimi `awarded_currency`'den alındı (run 1'de 500),
+  ② karışık para birimli PDA'da subtotal ham toplam çıkmıştı (TRY kalem USD'ye
+  karışıyordu) → USD-bazlı normalize + bayrak kolonları, ③ kur yönü — TCMB formatı
+  "1 USD = 42.8 TRY" kaydedilip USD karşılığı çarpanla hesaplanıyordu → bölme
+  düzeltildi, ④ `ON CONFLICT` upsert MySQL uyumsuzdu → transaction içinde
+  SELECT+UPDATE/INSERT (S10 hazırlığı).
+
+### 38.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | ship şema v4 (6 tablo + bayrak kolonları + migration 4 + ensureColumn) |
+| `src/server/mysqlStore.ts` | S4 tabloları MySQL DDL (DECIMAL, FK CASCADE, utf8mb4) + migration 4 |
+| `src/server/shipRouter.ts` | S4 uç bloğu (22 uç) + CAN_FIN + kur matematiği + dashboard/operasyon entegrasyonları |
+| `src/wxm/views/ShipAgencyView.tsx` | Finans sekmesi (PDA/FDA kuyrukları, detay+onay modalları, Variance Matrisi, ödemeler, kur paneli) + dashboard kartları + audit etiketleri |
+| `src/components/portal/ShipAgencyPortal.tsx` | PDA/FDA sekmesi (kalem editörü, submit/revize, FDA açılış, variance), Ödemelerim, dashboard sayaçları, op detay finans kartı |
+
+### 38.3) Test (sandbox smoke — tamamı geçti, 49 kontrol)
+
+Kur: TRY/EUR ekleme + aynı tarih upsert (42.5→42.8) + acente ekleme **403** + USD baz
+guard **400** + latest map ✓ → PDA `EXM-PDA-2026-000001` (4 kalem, USD+TRY karışık;
+subtotal **USD ≈ 2101.37**, karışık bayrak) → kalemsiz **400** / geçersiz kategori
+**400** / iç birim PDA **403** / saigon yabancı op **404** → submit → admin approve
+**200**; acente approve **403**; tekrar approve **400** ✓ → **onaysız (draft) PDA'ya
+FDA 400**; saigon yabancı PDA'ya FDA **404** ✓ → FDA `EXM-FDA-2026-000001`
+(kalemler PDA'dan kopya, pda_item_id setli) → PATCH gerçek tutarlar → variance:
+port_dues **+30**, pilotage **0**, gümrük **+1980 TRY** (aynı para), agency_fee
+**−750** (gerçekleşmedi — tasarruf), yeni masraf **+120**; toplamlar PDA 2101.37 →
+FDA 1547.64 USD, variance **−553.73**; kur meta "1 USD = 42.8 TRY (TCMB(güncel),
+2026-12-18)" ✓ → GBP kalemi eklenince missingRate + variance null ✓ → akış:
+draft verify **400**, submit, acente verify **403**, admin verify **200**, admin
+approve **200** ✓ → ödeme `EXM-PAY-2026-000001` (FDA referanslı); acente confirm
+**403**, admin confirm **200**, confirmed PATCH **400** ✓ → izolasyon: saigon
+PDA/FDA/ödeme listeleri **0**, detay/compare **404** ✓ → operasyon timeline'ında
+8 finans olayı ✓ → dashboard sayaçlar ✓ → audit zinciri (16 eylem) ✓ → red→revize
+r2 ✓. `npx tsc --noEmit` temiz + production build ✓ + UI kablolama (11 uç) ✓.
+
+### 38.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v46). Canlıda ship.sqlite v3'ten **v4'e
+otomatik göç** — restart sonrası A-6 kontrolünde **"ship şema: 4"** görülmeli (22
+tablo). Veri göçü yoktur (yalnız tablo ekleme). Kur kütüphanesi canlıda boştur —
+PDA'da yabancı para kalemi kullanılacaksa ilk iş kur girmektir (Finans → Kur
+Kütüphanesi).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v45 (güncel)** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |
+| **v46 (güncel)** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
+| **v45** | S3 — Doküman Yönetimi: 15 kategori, RFQ/operasyon/acente kapsamlı yükleme (10MB + magic-bytes + sha256), versiyon arşivleme, onay/red akışı, indirme logu, operasyon belge gereksinimleri (eksik uyarı), acente Belgelerim, admin Belgeler sekmesi + yön filtresi; ship şema v3 (4 tablo) otomatik göç | `0ed2be6f4482` |
 | **v44** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |
 | **v43** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `a69c23244916` |
 | **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `a93719d23e88229187b8840c32ca72493160ed03d1c7649b9649889d98c8259d` |

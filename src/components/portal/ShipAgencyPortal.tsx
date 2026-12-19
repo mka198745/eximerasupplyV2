@@ -12,7 +12,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Gauge, FileText, ReceiptText, Ship as ShipIcon, Building2, LogOut, Menu, X,
-  ChevronRight, Plus, Check, RefreshCw, Send, FileStack, Download, Paperclip,
+  ChevronRight, Plus, Check, RefreshCw, Send, FileStack, Download, Paperclip, Calculator, Wallet, Trash2,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -46,7 +46,7 @@ interface OpRow { id: string; opNo: string; status: string; opType: string | nul
 interface PcEvent { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: PcEvent[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
-interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[]; documents?: DocRow[]; docRequirements?: { category: string; categoryLabel: string; missing: boolean }[] }
+interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[]; documents?: DocRow[]; docRequirements?: { category: string; categoryLabel: string; missing: boolean }[]; finance?: { pdas: Record<string, string>[]; fdas: Record<string, string>[]; payments: Record<string, string>[] } }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
 const QUOTE_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Gönderildi', under_evaluation: 'Değerlendiriliyor', awarded: 'Kazandı', rejected: 'Kazanamadı', expired: 'Süresi Doldu' };
@@ -64,6 +64,26 @@ const SHIP_DOC_CATEGORIES: [string, string][] = [
   ['damage_reports', 'Hasar Raporları'],
 ];
 const DOC_STATUS_LABELS: Record<string, string> = { uploaded: 'Onay Bekliyor', approved: 'Onaylı', rejected: 'Reddedildi' };
+const CAN_FIN = new Set(['ship_agency_admin', 'ship_agency_finance']);
+const FIN_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Onayda', approved: 'Onaylı', rejected: 'Reddedildi', verified: 'Doğrulandı', recorded: 'Kaydedildi', confirmed: 'Onaylandı' };
+const PAY_METHOD_LABELS: Record<string, string> = { bank_transfer: 'Banka Transferi', cash: 'Nakit', cheque: 'Çek', other: 'Diğer' };
+const FIN_CURRENCIES = ['USD', 'EUR', 'TRY', 'GBP'];
+const PDA_ITEM_CATEGORIES: [string, string][] = [
+  ['port_dues', 'Liman Harç ve Vergileri'], ['pilotage', 'Kılavuzluk'],
+  ['towage', 'Römorkör'], ['mooring', 'İskele/Palamar Hizmetleri'],
+  ['launch_boat', 'Tekne Hizmeti'], ['customs_fees', 'Gümrük Masrafları'],
+  ['agency_fee', 'Acente Hizmet Bedeli'], ['crew_matters', 'Mürettebat Masrafları'],
+  ['supplies', 'Tedarik ve İkmal'], ['transport', 'Kara Ulaşımı'],
+  ['communication', 'Haberleşme'], ['survey', 'Denetim/Survey'],
+  ['cash_to_master', 'Master Avansı'], ['waste_disposal', 'Atık/Çöp Tahliyesi'],
+  ['others', 'Diğer Masraflar'],
+];
+const PDA_ITEM_CAT_LABELS: Record<string, string> = Object.fromEntries(PDA_ITEM_CATEGORIES);
+interface FinItemRow { pdaItemId: string | null; category: string; description: string; quantity: string; currency: string; unitPrice: string; varianceNote: string }
+const emptyFinItem = (): FinItemRow => ({ pdaItemId: null, category: 'port_dues', description: '', quantity: '1', currency: 'USD', unitPrice: '', varianceNote: '' });
+const finStatusChipCls = (st: string) => st === 'approved' || st === 'verified' || st === 'confirmed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : st === 'rejected' ? 'bg-red-50 text-red-700 border-red-200' : st === 'submitted' ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-blue-50 text-blue-700 border-blue-200';
+const finUsd = (n: number | null | undefined) => n === null || n === undefined ? '—' : `USD ${n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const finAmt = (n: number | null | undefined, cur: string | null | undefined) => n === null || n === undefined ? '—' : `${Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`;
 const PORT_CALL_EVENTS: [string, string][] = [
   ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
   ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
@@ -172,11 +192,14 @@ export function ShipAgencyPortal() {
   const canQuote = CAN_QUOTE.has(me.user.role);
   const canOps = CAN_OPS.has(me.user.role);
   const canDocs = CAN_DOCS.has(me.user.role);
+  const canFin = CAN_FIN.has(me.user.role);
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Gauge },
     { id: 'rfqs', label: 'RFQ Talepleri', icon: FileText },
     { id: 'quotes', label: 'Tekliflerim', icon: ReceiptText },
     { id: 'operations', label: 'Operasyonlarım', icon: ShipIcon },
+    { id: 'pdafda', label: 'PDA/FDA', icon: Calculator },
+    { id: 'finance', label: 'Ödemelerim', icon: Wallet },
     { id: 'documents', label: 'Belgelerim', icon: FileStack },
     { id: 'profile', label: 'Şirket Profili', icon: Building2 },
   ];
@@ -233,6 +256,8 @@ export function ShipAgencyPortal() {
           {activeNav === 'rfqs' && <MyRfqs canQuote={canQuote} flash={flash} onChanged={() => {}} />}
           {activeNav === 'quotes' && <MyQuotes flash={flash} />}
           {activeNav === 'operations' && <MyOperations canOps={canOps} canDocs={canDocs} flash={flash} />}
+          {activeNav === 'pdafda' && <PdaFdaScreen canFin={canFin} flash={flash} />}
+          {activeNav === 'finance' && <MyFinanceScreen canFin={canFin} flash={flash} />}
           {activeNav === 'documents' && <MyDocuments canDocs={canDocs} flash={flash} />}
           {activeNav === 'profile' && <ProfileScreen />}
         </main>
@@ -293,6 +318,8 @@ function AgencyDashboard({ canQuote, onGo }: { canQuote: boolean; onGo: (nav: st
     ['Aktif Operasyon', s.opsActive ?? 0, 'text-sky-600'],
     ['Geciken Operasyon', s.opsLate ?? 0, 'text-red-600'],
     ['Bekleyen Belgeler', s.docsMissing ?? 0, s.docsMissing ? 'text-red-600' : 'text-slate-400'],
+    ['Taslak/Red PDA', s.pdasAwaiting ?? 0, s.pdasAwaiting ? 'text-amber-600' : 'text-slate-400'],
+    ['Taslak/Red FDA', s.fdasAwaiting ?? 0, s.fdasAwaiting ? 'text-amber-600' : 'text-slate-400'],
   ];
   return (
     <div className="space-y-6">
@@ -854,7 +881,7 @@ function MyOperations({ canOps, canDocs, flash }: { canOps: boolean; canDocs: bo
                 <li key={i} className="ml-4">
                   <span className="absolute -left-[9px] w-3.5 h-3.5 rounded-full bg-blue-600 ring-2 ring-white" />
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{t.event === 'port_call' ? 'Port Call' : t.event === 'task' ? 'Görev' : OP_STATUS_LABELS[t.event] || t.event}</span>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{t.event === 'port_call' ? 'Port Call' : t.event === 'task' ? 'Görev' : t.event === 'finans' ? 'Finans' : OP_STATUS_LABELS[t.event] || t.event}</span>
                     <span className="text-xs text-slate-400">{fmtDateTime(t.createdAt)}</span>
                     <span className="text-[11px] text-slate-400">({t.actor}{t.role === 'admin' ? ' · EXIMERA' : ''})</span>
                   </div>
@@ -892,6 +919,29 @@ function MyOperations({ canOps, canDocs, flash }: { canOps: boolean; canDocs: bo
           </div>
           {canDocs && (
             <OpDocUpload opId={detail.id} missing={((detail.docRequirements || []).find(r => r.missing) || {}).category || ''} onDone={() => openDetail(detail.id)} flash={flash} />
+          )}
+        </div>
+
+        {/* S4: Finans özeti */}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6 space-y-2">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Finans (PDA/FDA)</h2>
+          {(detail.finance?.pdas || []).length === 0 && (detail.finance?.fdas || []).length === 0 && (detail.finance?.payments || []).length === 0 ? (
+            <p className="text-sm text-slate-400">Finansal kayıt yok — PDA/FDA sekmesinden proforma masraf hesabı hazırlayın.</p>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-1.5">
+                {(detail.finance?.pdas || []).map((p: Record<string, string>) => (
+                  <span key={p.id} className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border font-mono', finStatusChipCls(p.status))}>{p.pdaNo} · {finUsd(Number(p.subtotal))} · {FIN_STATUS_LABELS[p.status] || p.status}</span>
+                ))}
+                {(detail.finance?.fdas || []).map((f: Record<string, string>) => (
+                  <span key={f.id} className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border font-mono', finStatusChipCls(f.status))}>{f.fdaNo} · {finUsd(Number(f.subtotal))} · {FIN_STATUS_LABELS[f.status] || f.status}</span>
+                ))}
+                {(detail.finance?.payments || []).map((y: Record<string, string>) => (
+                  <span key={y.id} className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border font-mono', finStatusChipCls(y.status))}>{y.paymentNo} · {finAmt(Number(y.amount), y.currency)} · {FIN_STATUS_LABELS[y.status] || y.status}</span>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400">Detay ve işlemler: <b>PDA/FDA</b> ve <b>Ödemelerim</b> sekmeleri.</p>
+            </>
           )}
         </div>
 
@@ -970,6 +1020,311 @@ function OpDocUpload({ opId, missing, onDone, flash }: { opId: string; missing: 
           } catch (e) { flash(e instanceof Error ? e.message : 'Yüklenemedi.', true); }
           finally { setBusy(false); }
         }} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Yükleniyor…' : 'Yükle'}</button>
+      </div>
+    </div>
+  );
+}
+
+/* ── S4: PDA/FDA (acente) ── */
+function PdaFdaScreen({ canFin, flash }: { canFin: boolean; flash: (m: string, err?: boolean) => void }) {
+  const [ops, setOps] = useState<Record<string, string>[]>([]);
+  const [opId, setOpId] = useState('');
+  const [pdas, setPdas] = useState<Record<string, string>[] | null>(null);
+  const [fdas, setFdas] = useState<Record<string, string>[] | null>(null);
+  const [editing, setEditing] = useState<{ kind: 'pda' | 'fda'; id: string | null; currency: string; notes: string; items: FinItemRow[]; pdaNo?: string } | null>(null);
+  const [cmp, setCmp] = useState<Record<string, any> | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { apiRequest('/api/shipagency/operations?pageSize=50').then(r => setOps(r.operations || [])).catch(() => setOps([])); }, []);
+  const loadLists = useCallback(async () => {
+    if (!opId) { setPdas(null); setFdas(null); return; }
+    try {
+      const [a, b] = await Promise.all([
+        apiRequest(`/api/shipagency/pdas?operationId=${opId}&pageSize=50`),
+        apiRequest(`/api/shipagency/fdas?operationId=${opId}&pageSize=50`),
+      ]);
+      setPdas(a.pdas || []); setFdas(b.fdas || []);
+    } catch { setPdas([]); setFdas([]); }
+  }, [opId]);
+  useEffect(() => { loadLists(); }, [loadLists]);
+  const chip = (st: string) => <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', finStatusChipCls(st))}>{FIN_STATUS_LABELS[st] || st}</span>;
+  const startPda = () => setEditing({ kind: 'pda', id: null, currency: 'USD', notes: '', items: [emptyFinItem()] });
+  const editPda = async (id: string) => {
+    try {
+      const d = await apiRequest(`/api/shipagency/pdas/${id}`);
+      setEditing({ kind: 'pda', id, currency: d.pda.currency, notes: d.pda.notes || '', items: (d.items || []).map((i: Record<string, unknown>) => ({ pdaItemId: null, category: String(i.category), description: String(i.description || ''), quantity: String(i.quantity), currency: String(i.currency), unitPrice: String(i.unitPrice), varianceNote: '' })) });
+    } catch (e) { flash(e instanceof Error ? e.message : 'PDA açılamadı.', true); }
+  };
+  const editFda = async (id: string) => {
+    try {
+      const d = await apiRequest(`/api/shipagency/fdas/${id}`);
+      setEditing({ kind: 'fda', id, currency: d.fda.currency, notes: d.fda.notes || '', pdaNo: d.fda.pdaNo, items: (d.items || []).map((i: Record<string, unknown>) => ({ pdaItemId: i.pdaItemId ? String(i.pdaItemId) : null, category: String(i.category), description: String(i.description || ''), quantity: String(i.quantity), currency: String(i.currency), unitPrice: String(i.unitPrice), varianceNote: String(i.varianceNote || '') })) });
+    } catch (e) { flash(e instanceof Error ? e.message : 'FDA açılamadı.', true); }
+  };
+  const save = async () => {
+    if (!editing) return;
+    const items = editing.items.map(i => ({ pdaItemId: i.pdaItemId, category: i.category, description: i.description, quantity: Number(i.quantity) || 0, currency: i.currency, unitPrice: Number(i.unitPrice) || 0, varianceNote: i.varianceNote || undefined }));
+    setBusy(true);
+    try {
+      if (editing.kind === 'pda') {
+        if (editing.id) await apiRequest(`/api/shipagency/pdas/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ notes: editing.notes, items }) });
+        else await apiRequest('/api/shipagency/pdas', { method: 'POST', body: JSON.stringify({ operationId: opId, currency: editing.currency, notes: editing.notes, items }) });
+        flash('PDA kaydedildi.');
+      } else {
+        await apiRequest(`/api/shipagency/fdas/${editing.id}`, { method: 'PATCH', body: JSON.stringify({ notes: editing.notes, items }) });
+        flash('FDA kaydedildi — variance gerekçelerini eksiksiz doldurun.');
+      }
+      setEditing(null); await loadLists();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const submit = async (kind: 'pda' | 'fda', id: string) => {
+    setBusy(true);
+    try { await apiRequest(`/api/shipagency/${kind}s/${id}/submit`, { method: 'POST' }); flash(`${kind.toUpperCase()} onaya/DOĞRULAMAYA gönderildi.`); await loadLists(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Gönderilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const openFda = async (pdaId: string) => {
+    setBusy(true);
+    try { const r = await apiRequest('/api/shipagency/fdas', { method: 'POST', body: JSON.stringify({ operationId: opId, pdaId }) }); flash(`FDA açıldı: ${r.fdaNo} — kalemler PDA'dan kopyalandı, gerçek tutarları güncelleyin.`); await loadLists(); }
+    catch (e) { flash(e instanceof Error ? e.message : 'FDA açılamadı.', true); }
+    finally { setBusy(false); }
+  };
+  const showCompare = async (pdaId: string) => {
+    try { setCmp(await apiRequest(`/api/shipagency/pdas/${pdaId}/compare`)); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Variance alınamadı.', true); }
+  };
+  const inp = 'px-2 py-1.5 rounded-lg border border-slate-300 text-xs';
+  const upd = (idx: number, patch: Partial<FinItemRow>) => {
+    if (!editing) return;
+    const items = editing.items.map((it, i) => i === idx ? { ...it, ...patch } : it);
+    setEditing({ ...editing, items });
+  };
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">PDA / FDA</h1>
+        <p className="mt-1 text-sm text-slate-500">Proforma (PDA) ve kesin (FDA) masraf hesapları — FDA yalnız onaylı PDA üzerine açılır; EXIMERA onay/red kararı verir.</p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <select value={opId} onChange={e => setOpId(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-200 text-sm min-w-[260px]">
+          <option value="">Operasyon seçin…</option>
+          {ops.map(o => <option key={o.id} value={o.id}>{o.opNo} · {o.vesselName || '—'} · {o.portName || '—'}</option>)}
+        </select>
+        {opId && canFin && <button onClick={startPda} className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"><Plus size={14} /> Yeni PDA</button>}
+      </div>
+      {!opId ? <p className="text-sm text-slate-400">PDA/FDA'ları görmek için bir operasyon seçin.</p> : (
+        <>
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 text-sm font-bold text-slate-900 uppercase tracking-wider">PDA — Proforma Masraf Hesabı</div>
+            {pdas === null ? <p className="px-5 py-6 text-sm text-slate-400">Yükleniyor…</p> : pdas.length === 0 ? <p className="px-5 py-6 text-sm text-slate-400">Bu operasyonda PDA yok.</p> : (
+              <div className="divide-y divide-slate-100">
+                {pdas.map(p => (
+                  <div key={p.id} className="px-5 py-3 flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-slate-900">{p.pdaNo}</span>
+                    {chip(p.status)}
+                    <span className="text-xs text-slate-500">r{p.revisionNo} · {finUsd(Number(p.subtotal))}{Number(p.missingRate) ? ' ⚠ kur eksik' : ''}</span>
+                    {p.reviewNote && p.status === 'rejected' && <span className="text-[11px] text-red-600">Red: {p.reviewNote}</span>}
+                    <div className="ml-auto flex items-center gap-1.5">
+                      <button onClick={() => showCompare(p.id)} className="text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50">Variance</button>
+                      {canFin && (p.status === 'draft' || p.status === 'rejected') && <button onClick={() => editPda(p.id)} className="text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50">Düzenle</button>}
+                      {canFin && (p.status === 'draft' || p.status === 'rejected') && <button disabled={busy} onClick={() => submit('pda', p.id)} className="text-[11px] font-bold px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">Gönder</button>}
+                      {canFin && p.status === 'approved' && <button disabled={busy} onClick={() => openFda(p.id)} className="text-[11px] font-bold px-2 py-1 rounded-md bg-teal-600 hover:bg-teal-500 text-white disabled:opacity-50">FDA Aç</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+            <div className="px-5 py-3 border-b border-slate-200 text-sm font-bold text-slate-900 uppercase tracking-wider">FDA — Kesin Masraf Hesabı</div>
+            {fdas === null ? <p className="px-5 py-6 text-sm text-slate-400">Yükleniyor…</p> : fdas.length === 0 ? <p className="px-5 py-6 text-sm text-slate-400">Bu operasyonda FDA yok — onaylı PDA'dan açılır.</p> : (
+              <div className="divide-y divide-slate-100">
+                {fdas.map(f => (
+                  <div key={f.id} className="px-5 py-3 flex flex-wrap items-center gap-2">
+                    <span className="font-mono font-bold text-sm text-slate-900">{f.fdaNo}</span>
+                    {chip(f.status)}
+                    <span className="text-xs text-slate-500">PDA {f.pdaNo} · {finUsd(Number(f.subtotal))}{Number(f.missingRate) ? ' ⚠ kur eksik' : ''}</span>
+                    {f.reviewNote && f.status === 'rejected' && <span className="text-[11px] text-red-600">Not: {f.reviewNote}</span>}
+                    <div className="ml-auto flex items-center gap-1.5">
+                      {canFin && (f.status === 'draft' || f.status === 'rejected') && <button onClick={() => editFda(f.id)} className="text-[11px] font-bold px-2 py-1 rounded-md border border-slate-300 text-slate-600 hover:bg-slate-50">Düzenle</button>}
+                      {canFin && (f.status === 'draft' || f.status === 'rejected') && <button disabled={busy} onClick={() => submit('fda', f.id)} className="text-[11px] font-bold px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-500 text-white disabled:opacity-50">Gönder</button>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {editing && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">{editing.kind === 'pda' ? (editing.id ? 'PDA Düzenle' : 'Yeni PDA') : `FDA Düzenle (${editing.pdaNo || ''})`}</h3>
+              <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            {editing.kind === 'pda' && (
+              <div className="flex gap-2">
+                <select value={editing.currency} onChange={e => setEditing({ ...editing, currency: e.target.value })} className={inp}>
+                  {FIN_CURRENCIES.map(c => <option key={c} value={c}>Ana para: {c}</option>)}
+                </select>
+                <input value={editing.notes} onChange={e => setEditing({ ...editing, notes: e.target.value })} placeholder="not (opsiyonel)" className={inp + ' flex-1'} />
+              </div>
+            )}
+            {editing.kind === 'fda' && <input value={editing.notes} onChange={e => setEditing({ ...editing, notes: e.target.value })} placeholder="not (opsiyonel)" className={inp + ' w-full'} />}
+            {editing.kind === 'fda' && <p className="text-[11px] text-slate-500">Gerçek tutarları girin; PDA'dan farklı tutarlar için <b>Fark Gerekçesi</b> zorunludur (EXIMERA doğrulaması bu gerekçelerle yapılır).</p>}
+            <div className="overflow-x-auto rounded-xl border border-slate-200">
+              <table className="w-full text-xs">
+                <thead><tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><th className="px-2 py-2">Kategori</th><th className="px-2 py-2">Açıklama</th><th className="px-2 py-2">Adet</th><th className="px-2 py-2">Para</th><th className="px-2 py-2">Birim Fiyat</th>{editing.kind === 'fda' && <th className="px-2 py-2">Fark Gerekçesi</th>}<th className="px-2 py-2">Tutar</th><th /></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {editing.items.map((it, i) => (
+                    <tr key={i}>
+                      <td className="px-2 py-1.5"><select value={it.category} onChange={e => upd(i, { category: e.target.value })} className={inp}>{PDA_ITEM_CATEGORIES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
+                      <td className="px-2 py-1.5"><input value={it.description} onChange={e => upd(i, { description: e.target.value })} placeholder="açıklama" className={inp + ' w-40'} /></td>
+                      <td className="px-2 py-1.5"><input value={it.quantity} onChange={e => upd(i, { quantity: e.target.value })} className={inp + ' w-14'} /></td>
+                      <td className="px-2 py-1.5"><select value={it.currency} onChange={e => upd(i, { currency: e.target.value })} className={inp}>{FIN_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select></td>
+                      <td className="px-2 py-1.5"><input value={it.unitPrice} onChange={e => upd(i, { unitPrice: e.target.value })} className={inp + ' w-24'} /></td>
+                      {editing.kind === 'fda' && <td className="px-2 py-1.5"><input value={it.varianceNote} onChange={e => upd(i, { varianceNote: e.target.value })} placeholder="gerekçe" className={inp + ' w-36'} /></td>}
+                      <td className="px-2 py-1.5 font-mono font-bold whitespace-nowrap">{finAmt((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), it.currency)}</td>
+                      <td className="px-2 py-1.5"><button onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })} className="text-slate-400 hover:text-red-600"><Trash2 size={12} /></button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="flex items-center justify-between">
+              <button onClick={() => setEditing({ ...editing, items: [...editing.items, emptyFinItem()] })} className="flex items-center gap-1 text-xs font-bold text-blue-600"><Plus size={13} /> Kalem Ekle</button>
+              <div className="flex gap-2">
+                <button onClick={() => setEditing(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Vazgeç</button>
+                <button disabled={busy || editing.items.length === 0} onClick={save} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {cmp && (
+        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[92vh] overflow-y-auto p-6 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Variance Matrisi — {String(cmp.pda?.pdaNo || '')}</h3>
+              <button onClick={() => setCmp(null)} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+            </div>
+            {(cmp.comparisons as Record<string, unknown>[]).length === 0 ? <p className="text-sm text-slate-400">Bu PDA üzerine FDA açılmamış.</p> : (cmp.comparisons as Record<string, any>[]).map((c, ci) => (
+              <div key={ci} className="space-y-1.5">
+                <div className="flex items-center gap-2 text-sm"><span className="font-mono font-bold">{c.fda.fdaNo}</span>{chip(c.fda.status)}<span className={cn('text-xs font-bold', c.totals.varianceUsd > 0 ? 'text-red-600' : c.totals.varianceUsd < 0 ? 'text-emerald-600' : 'text-slate-500')}>{c.totals.missingRate ? '⚠ kur eksik' : `Variance: ${c.totals.varianceUsd > 0 ? '+' : ''}${finUsd(c.totals.varianceUsd)}`}</span></div>
+                <div className="overflow-x-auto rounded-xl border border-slate-200">
+                  <table className="w-full text-xs">
+                    <thead><tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500"><th className="px-2 py-2">Kalem</th><th className="px-2 py-2">PDA</th><th className="px-2 py-2">FDA</th><th className="px-2 py-2">Fark</th><th className="px-2 py-2">Gerekçe</th></tr></thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(c.rows as Record<string, any>[]).map((r0, ri) => (
+                        <tr key={ri}>
+                          <td className="px-2 py-1.5">{r0.pdaItem ? `${r0.pdaItem.categoryLabel}: ${r0.pdaItem.description || ''}` : `Yeni: ${r0.unmatchedFda.categoryLabel}: ${r0.unmatchedFda.description || ''}`}</td>
+                          <td className="px-2 py-1.5 font-mono">{r0.pdaItem ? finAmt(r0.pdaItem.amount, r0.pdaItem.currency) : '—'}</td>
+                          <td className="px-2 py-1.5 font-mono">{r0.fdaItems.length ? finAmt(r0.fdaTotal, r0.fdaItems[0].currency) : r0.unmatchedFda ? finAmt(r0.unmatchedFda.amount, r0.unmatchedFda.currency) : '—'}</td>
+                          <td className={cn('px-2 py-1.5 font-bold', r0.variance == null ? 'text-slate-400' : r0.variance > 0 ? 'text-red-600' : r0.variance < 0 ? 'text-emerald-600' : '')}>{r0.variance == null ? '—' : `${r0.variance > 0 ? '+' : ''}${Number(r0.variance).toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`}</td>
+                          <td className="px-2 py-1.5 text-slate-500">{r0.fdaItems[0]?.varianceNote || (r0.pdaItem && !r0.covered ? 'gerçekleşmedi' : '—')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ))}
+            <p className="text-[11px] text-slate-400">Kur: {Object.entries((cmp.rates || {}) as Record<string, any>).filter(([k]) => k !== 'USD').map(([k, v]) => `1 USD = ${v.rate} ${k}`).join(' · ') || '—'} · USD baz.</p>
+            <div className="flex justify-end"><button onClick={() => setCmp(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold text-slate-600">Kapat</button></div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── S4: Ödemelerim (acente My Finance) ── */
+function MyFinanceScreen({ canFin, flash }: { canFin: boolean; flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<Record<string, string>[] | null>(null);
+  const [ops, setOps] = useState<Record<string, string>[]>([]);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({ operationId: '', refId: '', amount: '', currency: 'USD', paidAt: '', method: 'bank_transfer', reference: '', notes: '' });
+  const [refOpts, setRefOpts] = useState<{ id: string; label: string; kind: 'pda' | 'fda' }[]>([]);
+  const load = useCallback(async () => {
+    try { setRows((await apiRequest('/api/shipagency/payments?pageSize=50')).payments || []); } catch { setRows([]); }
+  }, []);
+  useEffect(() => { load(); apiRequest('/api/shipagency/operations?pageSize=50').then(r => setOps(r.operations || [])).catch(() => setOps([])); }, [load]);
+  useEffect(() => {
+    setRefOpts([]); setForm(f => ({ ...f, refId: '' }));
+    if (!form.operationId) return;
+    Promise.all([
+      apiRequest(`/api/shipagency/pdas?operationId=${form.operationId}&pageSize=50`),
+      apiRequest(`/api/shipagency/fdas?operationId=${form.operationId}&pageSize=50`),
+    ]).then(([a, b]) => {
+      setRefOpts([
+        ...(a.pdas || []).map((p: Record<string, string>) => ({ id: p.id, label: `PDA ${p.pdaNo}`, kind: 'pda' as const })),
+        ...(b.fdas || []).map((f: Record<string, string>) => ({ id: f.id, label: `FDA ${f.fdaNo}`, kind: 'fda' as const })),
+      ]);
+    }).catch(() => setRefOpts([]));
+  }, [form.operationId]);
+  const submit = async () => {
+    if (!form.operationId || !form.amount || Number(form.amount) <= 0) { flash('Operasyon ve tutar zorunlu.', true); return; }
+    const ref = refOpts.find(r0 => r0.id === form.refId);
+    try {
+      await apiRequest('/api/shipagency/payments', { method: 'POST', body: JSON.stringify({
+        operationId: form.operationId, pdaId: ref?.kind === 'pda' ? ref.id : undefined, fdaId: ref?.kind === 'fda' ? ref.id : undefined,
+        amount: Number(form.amount), currency: form.currency, paidAt: form.paidAt || undefined, method: form.method, reference: form.reference || undefined, notes: form.notes || undefined,
+      }) });
+      flash('Ödeme kaydı eklendi — EXIMERA onayı bekleniyor.');
+      setShowForm(false); setForm({ operationId: '', refId: '', amount: '', currency: 'USD', paidAt: '', method: 'bank_transfer', reference: '', notes: '' });
+      await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+  };
+  const inp = 'px-2.5 py-2 rounded-lg border border-slate-300 text-xs';
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Ödemelerim</h1>
+        <p className="mt-1 text-sm text-slate-500">PDA/FDA referanslı tahsilat/ödeme kayıtları — kayıt + onay takibi; gerçek banka transferi burada yürütülmez.</p>
+      </div>
+      {canFin && (
+        <div className="flex items-center justify-between">
+          <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold"><Plus size={14} /> Ödeme Kaydı Ekle</button>
+        </div>
+      )}
+      {showForm && canFin && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-2">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Yeni Ödeme Kaydı</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <select value={form.operationId} onChange={e => setForm({ ...form, operationId: e.target.value })} className={inp}><option value="">Operasyon…</option>{ops.map(o => <option key={o.id} value={o.id}>{o.opNo} · {o.vesselName || '—'}</option>)}</select>
+            <select value={form.refId} onChange={e => setForm({ ...form, refId: e.target.value })} className={inp}><option value="">PDA/FDA referansı (ops.)</option>{refOpts.map(r0 => <option key={r0.id} value={r0.id}>{r0.label}</option>)}</select>
+            <select value={form.method} onChange={e => setForm({ ...form, method: e.target.value })} className={inp}>{Object.entries(PAY_METHOD_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+            <input value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} placeholder="tutar *" className={inp} />
+            <select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}>{FIN_CURRENCIES.map(c => <option key={c} value={c}>{c}</option>)}</select>
+            <input type="date" value={form.paidAt} onChange={e => setForm({ ...form, paidAt: e.target.value })} className={inp} />
+            <input value={form.reference} onChange={e => setForm({ ...form, reference: e.target.value })} placeholder="dekont/referans no" className={inp} />
+            <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="not" className={inp} />
+            <button onClick={submit} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold">Kaydet</button>
+          </div>
+        </div>
+      )}
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? <p className="px-5 py-8 text-center text-sm text-slate-400">Ödeme kaydı yok.</p> : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-3">Ödeme</th><th className="px-4 py-3">Operasyon</th><th className="px-4 py-3">Referans</th><th className="px-4 py-3">Tutar</th><th className="px-4 py-3">Yöntem</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Onaylayan</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(y => (
+                  <tr key={y.id} className="hover:bg-slate-50">
+                    <td className="px-4 py-3 font-mono font-bold text-slate-900">{y.paymentNo}</td>
+                    <td className="px-4 py-3 text-slate-600">{y.opNo}</td>
+                    <td className="px-4 py-3 text-xs font-mono">{y.reference || '—'}<div className="text-slate-400">{y.paidAt ? String(y.paidAt).slice(0, 10) : ''}</div></td>
+                    <td className="px-4 py-3 font-bold">{finAmt(Number(y.amount), y.currency)}</td>
+                    <td className="px-4 py-3 text-xs">{PAY_METHOD_LABELS[String(y.method)] || y.method}</td>
+                    <td className="px-4 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', finStatusChipCls(y.status))}>{FIN_STATUS_LABELS[y.status] || y.status}</span></td>
+                    <td className="px-4 py-3 text-xs text-slate-500">{y.confirmedBy || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

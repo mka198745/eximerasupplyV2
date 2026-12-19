@@ -229,13 +229,77 @@ export class SQLiteStore {
           id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
           category TEXT NOT NULL, note TEXT, created_by TEXT, created_at TEXT NOT NULL,
           UNIQUE(operation_id, category));
+        -- S4 (v46): PDA/FDA + Finans + Kur kütüphanesi
+        CREATE TABLE IF NOT EXISTS ship_pdas(
+          id TEXT PRIMARY KEY, pda_no TEXT UNIQUE NOT NULL,
+          operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          revision_no INTEGER NOT NULL DEFAULT 1,
+          subtotal REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'draft',
+          notes TEXT, review_note TEXT,
+          missing_rate INTEGER NOT NULL DEFAULT 0, mixed_currency INTEGER NOT NULL DEFAULT 0,
+          submitted_by TEXT, submitted_at TEXT, reviewed_by TEXT, reviewed_at TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_pdas_op ON ship_pdas(operation_id, agency_id, status);
+        CREATE TABLE IF NOT EXISTS ship_pda_items(
+          id TEXT PRIMARY KEY, pda_id TEXT NOT NULL REFERENCES ship_pdas(id) ON DELETE CASCADE,
+          category TEXT NOT NULL, description TEXT, quantity REAL NOT NULL DEFAULT 1,
+          currency TEXT NOT NULL DEFAULT 'USD', unit_price REAL NOT NULL DEFAULT 0,
+          amount REAL NOT NULL DEFAULT 0, notes TEXT, sort INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_ship_pda_items_pda ON ship_pda_items(pda_id);
+        CREATE TABLE IF NOT EXISTS ship_fdas(
+          id TEXT PRIMARY KEY, fda_no TEXT UNIQUE NOT NULL,
+          pda_id TEXT NOT NULL REFERENCES ship_pdas(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL,
+          currency TEXT NOT NULL DEFAULT 'USD',
+          subtotal REAL NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'draft',
+          notes TEXT, review_note TEXT,
+          missing_rate INTEGER NOT NULL DEFAULT 0, mixed_currency INTEGER NOT NULL DEFAULT 0,
+          submitted_by TEXT, submitted_at TEXT, verified_by TEXT, verified_at TEXT,
+          reviewed_by TEXT, reviewed_at TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_fdas_op ON ship_fdas(operation_id, agency_id, status);
+        CREATE TABLE IF NOT EXISTS ship_fda_items(
+          id TEXT PRIMARY KEY, fda_id TEXT NOT NULL REFERENCES ship_fdas(id) ON DELETE CASCADE,
+          pda_item_id TEXT REFERENCES ship_pda_items(id) ON DELETE SET NULL,
+          category TEXT NOT NULL, description TEXT, quantity REAL NOT NULL DEFAULT 1,
+          currency TEXT NOT NULL DEFAULT 'USD', unit_price REAL NOT NULL DEFAULT 0,
+          amount REAL NOT NULL DEFAULT 0, variance_note TEXT, notes TEXT, sort INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_ship_fda_items_fda ON ship_fda_items(fda_id);
+        CREATE TABLE IF NOT EXISTS ship_payments(
+          id TEXT PRIMARY KEY, payment_no TEXT UNIQUE NOT NULL,
+          operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL,
+          pda_id TEXT REFERENCES ship_pdas(id) ON DELETE SET NULL,
+          fda_id TEXT REFERENCES ship_fdas(id) ON DELETE SET NULL,
+          amount REAL NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+          paid_at TEXT, method TEXT, reference TEXT,
+          status TEXT NOT NULL DEFAULT 'recorded',
+          recorded_by TEXT, confirmed_by TEXT, confirmed_at TEXT,
+          notes TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ship_payments_op ON ship_payments(operation_id, agency_id, status);
+        CREATE TABLE IF NOT EXISTS ship_exchange_rates(
+          id TEXT PRIMARY KEY, currency TEXT NOT NULL, date TEXT NOT NULL,
+          rate REAL NOT NULL, base TEXT NOT NULL DEFAULT 'USD',
+          source TEXT, created_by TEXT, created_at TEXT NOT NULL,
+          UNIQUE(date, currency, base));
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
         INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
+        INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'));
       `);
       // S2: mevcut v1 ship DB'lerine customer kolonları
       this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');
       this.ensureColumn('ship_operations', 'customer', 'customer TEXT');
+      // S4: mevcut v4 ship DB'lerine (migration'lı kurulum) para toplamı bayrak kolonları
+      this.ensureColumn('ship_pdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('ship_pdas', 'mixed_currency', 'mixed_currency INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('ship_fdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('ship_fdas', 'mixed_currency', 'mixed_currency INTEGER NOT NULL DEFAULT 0');
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

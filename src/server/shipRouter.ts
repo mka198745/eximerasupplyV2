@@ -1064,6 +1064,11 @@ shipRouter.get('/operations/:id', async (req, res) => {
     stages: opStagesFor(row.op_type as string | null),
     documents: docRows.map(mapDoc),
     docRequirements,
+    finance: {
+      pdas: (await db.db.prepare('SELECT id,pda_no,status,currency,revision_no,subtotal,submitted_at,reviewed_at,review_note FROM ship_pdas WHERE operation_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[]).map(mapPdaRow),
+      fdas: (await db.db.prepare('SELECT id,fda_no,pda_id,status,currency,subtotal,submitted_at,verified_at,reviewed_at,review_note FROM ship_fdas WHERE operation_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[]).map(mapFdaRow),
+      payments: (await db.db.prepare('SELECT id,payment_no,amount,currency,status,paid_at,method,reference,confirmed_at FROM ship_payments WHERE operation_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[]).map(mapPayRow),
+    },
   });
 });
 
@@ -1393,6 +1398,561 @@ shipRouter.delete('/operations/:id/requirements/:reqId', requireInternal, async 
   res.json({ ok: true });
 });
 
+/* ── S4: PDA/FDA + Finans + Kur kütüphanesi (§10) ────────────────────────── */
+const CAN_FIN = new Set(['ship_agency_admin', 'ship_agency_finance']);
+const PDA_ITEM_CATEGORIES: [string, string][] = [
+  ['port_dues', 'Liman Harç ve Vergileri'], ['pilotage', 'Kılavuzluk'],
+  ['towage', 'Römorkör'], ['mooring', 'İskele/Palamar Hizmetleri'],
+  ['launch_boat', 'Tekne Hizmeti'], ['customs_fees', 'Gümrük Masrafları'],
+  ['agency_fee', 'Acente Hizmet Bedeli'], ['crew_matters', 'Mürettebat Masrafları'],
+  ['supplies', 'Tedarik ve İkmal'], ['transport', 'Kara Ulaşımı'],
+  ['communication', 'Haberleşme'], ['survey', 'Denetim/Survey'],
+  ['cash_to_master', 'Master Avansı'], ['waste_disposal', 'Atık/Çöp Tahliyesi'],
+  ['others', 'Diğer Masraflar'],
+];
+const PDA_ITEM_CAT_LABELS: Record<string, string> = Object.fromEntries(PDA_ITEM_CATEGORIES);
+const PDA_ITEM_CAT_KEYS = new Set(PDA_ITEM_CATEGORIES.map(([k]) => k));
+const PAYMENT_METHODS = new Set(['bank_transfer', 'cash', 'cheque', 'other']);
+interface FinItemInput { pdaItemId: string | null; category: string; description: string | null; quantity: number; currency: string; unitPrice: number; amount: number; varianceNote: string | null; notes: string | null; sort: number }
+function parseFinItems(raw: unknown, defaultCurrency: string): { ok: true; items: FinItemInput[] } | { ok: false; error: string } {
+  const arr = Array.isArray(raw) ? raw : [];
+  if (arr.length === 0) return { ok: false, error: 'En az bir masraf kalemi gerekli.' };
+  if (arr.length > 60) return { ok: false, error: 'Maksimum 60 masraf kalemi.' };
+  const items: FinItemInput[] = [];
+  for (let i = 0; i < arr.length; i++) {
+    const it = arr[i] as Record<string, unknown>;
+    const category = String(it.category || '');
+    if (!PDA_ITEM_CAT_KEYS.has(category)) return { ok: false, error: `Kalem ${i + 1}: geçersiz masraf kategorisi.` };
+    const qty = num(it.quantity); if (qty === null || qty < 0) return { ok: false, error: `Kalem ${i + 1}: geçersiz adet.` };
+    const unitPrice = num(it.unitPrice); if (unitPrice === null || unitPrice < 0) return { ok: false, error: `Kalem ${i + 1}: geçersiz birim fiyat.` };
+    const currency = String(it.currency || defaultCurrency || 'USD').toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) return { ok: false, error: `Kalem ${i + 1}: geçersiz para birimi.` };
+    items.push({ pdaItemId: String(it.pdaItemId || '') || null, category, description: str(it.description, 500), quantity: qty, currency, unitPrice: money2(unitPrice), amount: money2(qty * unitPrice), varianceNote: str(it.varianceNote, 500), notes: str(it.notes, 500), sort: i });
+  }
+  return { ok: true, items };
+}
+function mapPdaRow(r: Record<string, unknown>) {
+  return { id: r.id, pdaNo: r.pda_no, operationId: r.operation_id, agencyId: r.agency_id, currency: r.currency,
+    revisionNo: r.revision_no, subtotal: r.subtotal, status: r.status, notes: r.notes, reviewNote: r.review_note,
+    missingRate: !!Number(r.missing_rate), mixedCurrency: !!Number(r.mixed_currency),
+    submittedBy: r.submitted_by, submittedAt: r.submitted_at, reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at,
+    createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at };
+}
+function mapFdaRow(r: Record<string, unknown>) {
+  return { id: r.id, fdaNo: r.fda_no, pdaId: r.pda_id, operationId: r.operation_id, agencyId: r.agency_id, currency: r.currency,
+    subtotal: r.subtotal, status: r.status, notes: r.notes, reviewNote: r.review_note,
+    missingRate: !!Number(r.missing_rate), mixedCurrency: !!Number(r.mixed_currency),
+    submittedBy: r.submitted_by, submittedAt: r.submitted_at, verifiedBy: r.verified_by, verifiedAt: r.verified_at,
+    reviewedBy: r.reviewed_by, reviewedAt: r.reviewed_at, createdBy: r.created_by, createdAt: r.created_at, updatedAt: r.updated_at };
+}
+function mapPayRow(r: Record<string, unknown>) {
+  return { id: r.id, paymentNo: r.payment_no, operationId: r.operation_id, agencyId: r.agency_id, pdaId: r.pda_id, fdaId: r.fda_id,
+    amount: r.amount, currency: r.currency, paidAt: r.paid_at, method: r.method, reference: r.reference,
+    status: r.status, recordedBy: r.recorded_by, confirmedBy: r.confirmed_by, confirmedAt: r.confirmed_at,
+    notes: r.notes, createdAt: r.created_at };
+}
+async function nextFinNo(db: ReturnType<typeof getShipStore>, table: string, col: string, prefix: string) {
+  const c = Number((await db.db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(${col},-6) AS INTEGER)),0) c FROM ${table} WHERE ${col} LIKE '${prefix}-%'`).get() as { c: number }).c) + 1;
+  return padNo(prefix, c);
+}
+async function finOpEvent(db: ReturnType<typeof getShipStore>, operationId: string, note: string, username: string, role: string) {
+  await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(String(randomUUID()), String(operationId), 'finans', String(note).slice(0, 200), username, role, new Date().toISOString());
+}
+async function latestRateMap(db: ReturnType<typeof getShipStore>): Promise<Record<string, { rate: number; date: string; source: string | null }>> {
+  const rows = await db.db.prepare(`SELECT currency, rate, date, source FROM ship_exchange_rates WHERE base='USD' AND date=(SELECT MAX(date) FROM ship_exchange_rates r2 WHERE r2.currency=ship_exchange_rates.currency AND r2.base='USD')`).all() as Record<string, unknown>[];
+  const map: Record<string, { rate: number; date: string; source: string | null }> = { USD: { rate: 1, date: '', source: 'baz' } };
+  for (const r of rows) map[String(r.currency)] = { rate: Number(r.rate), date: String(r.date), source: r.source === null ? null : String(r.source) };
+  return map;
+}
+/* Kur kaydı: "1 USD = rate yabancı para" (TCMB gösterimi). USD karşılığı = tutar / rate. */
+function toUsd(amount: unknown, currency: string, rates: Record<string, { rate: number }>): number | null {
+  const a = Number(amount) || 0;
+  if (currency === 'USD') return money2(a);
+  const r = rates[currency];
+  if (!r || !Number.isFinite(r.rate) || r.rate <= 0) return null;
+  return money2(a / r.rate);
+}
+/* Subtotal: kalemlerin USD bazında normalize toplamı (kur kütüphanesi, güncel kur).
+   Kur eksikse ham toplam yazılır ve missing_rate bayrağı kalkar — UI uyarı gösterir. */
+async function recalcPdaSubtotal(db: ReturnType<typeof getShipStore>, pdaId: string) {
+  const items = await db.db.prepare('SELECT amount,currency FROM ship_pda_items WHERE pda_id=?').all(pdaId) as { amount: number; currency: string }[];
+  const rates = await latestRateMap(db);
+  let usd = 0; let raw = 0; let missing = false; let mixed = false;
+  for (const it of items) {
+    raw += Number(it.amount) || 0;
+    if (String(it.currency) !== 'USD') mixed = true;
+    const u = toUsd(it.amount, String(it.currency), rates);
+    if (u === null) missing = true; else usd += u;
+  }
+  await db.db.prepare('UPDATE ship_pdas SET subtotal=?, missing_rate=?, mixed_currency=?, updated_at=? WHERE id=?')
+    .run(missing ? money2(raw) : money2(usd), missing ? 1 : 0, mixed ? 1 : 0, new Date().toISOString(), pdaId);
+}
+async function recalcFdaSubtotal(db: ReturnType<typeof getShipStore>, fdaId: string) {
+  const items = await db.db.prepare('SELECT amount,currency FROM ship_fda_items WHERE fda_id=?').all(fdaId) as { amount: number; currency: string }[];
+  const rates = await latestRateMap(db);
+  let usd = 0; let raw = 0; let missing = false; let mixed = false;
+  for (const it of items) {
+    raw += Number(it.amount) || 0;
+    if (String(it.currency) !== 'USD') mixed = true;
+    const u = toUsd(it.amount, String(it.currency), rates);
+    if (u === null) missing = true; else usd += u;
+  }
+  await db.db.prepare('UPDATE ship_fdas SET subtotal=?, missing_rate=?, mixed_currency=?, updated_at=? WHERE id=?')
+    .run(missing ? money2(raw) : money2(usd), missing ? 1 : 0, mixed ? 1 : 0, new Date().toISOString(), fdaId);
+}
+
+/* ── PDA: acente hazırlar → submit → iç review/approve ── */
+shipRouter.post('/pdas', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'PDA acente tarafından hazırlanır.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'PDA hazırlama yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const op = await db.db.prepare('SELECT id,op_no,agency_id,awarded_currency FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(b.operationId || '')) as Record<string, unknown> | undefined;
+  if (!op || op.agency_id !== s.agencyId) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const currency = String(b.currency || op.awarded_currency || 'USD').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) { res.status(400).json({ error: 'Geçersiz para birimi.' }); return; }
+  const parsed = parseFinItems(b.items, currency);
+  if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+  const id = String(randomUUID());
+  let pdaNo = '';
+  const now = new Date().toISOString();
+  await db.transaction(async () => {
+    pdaNo = await nextFinNo(db, 'ship_pdas', 'pda_no', 'EXM-PDA');
+    await db.db.prepare(`INSERT INTO ship_pdas(id,pda_no,operation_id,agency_id,currency,revision_no,subtotal,status,notes,created_by,created_at)
+        VALUES(?,?,?,?,'${currency}',1,0,'draft',?,?,?)`)
+      .run(id, pdaNo, String(op.id), s.agencyId, str(b.notes, 1000), s.username, now);
+    for (const it of parsed.items) {
+      await db.db.prepare('INSERT INTO ship_pda_items(id,pda_id,category,description,quantity,currency,unit_price,amount,notes,sort) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(String(randomUUID()), id, it.category, it.description, it.quantity, it.currency, it.unitPrice, it.amount, it.notes, it.sort);
+    }
+  });
+  await recalcPdaSubtotal(db, id);
+  audit('ship.pda.created', { pdaNo, opNo: op.op_no, currency, items: parsed.items.length, subtotal: (await db.db.prepare('SELECT subtotal t FROM ship_pdas WHERE id=?').get(id) as { t: number }).t }, { agencyId: s.agencyId, actor: s.username });
+  res.status(201).json({ id, pdaNo });
+});
+
+shipRouter.get('/pdas', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const { page, pageSize, offset, status } = pageParams(req);
+  const operationId = String(req.query.operationId || '');
+  const where: string[] = ['p.deleted_at IS NULL']; const params: unknown[] = [];
+  if (!s.internal && s.agencyId) { where.push('p.agency_id=?'); params.push(s.agencyId); }
+  else if (!s.internal) { res.status(403).json({ error: 'Yetkisiz.' }); return; }
+  if (status) { where.push('p.status=?'); params.push(status); }
+  if (operationId) { where.push('p.operation_id=?'); params.push(operationId); }
+  const W = where.join(' AND ');
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_pdas p WHERE ${W}`).get(...params as never[]) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT p.*, o.op_no, o.vessel_name, o.port_name, a.name AS agency_name FROM ship_pdas p JOIN ship_operations o ON o.id=p.operation_id JOIN ship_agencies a ON a.id=p.agency_id WHERE ${W} ORDER BY p.created_at DESC LIMIT ? OFFSET ?`).all(...params as never[], pageSize, offset) as Record<string, unknown>[];
+  res.json({ total, page, pageSize, pdas: rows.map(r => ({ ...mapPdaRow(r), opNo: r.op_no, vesselName: r.vessel_name, portName: r.port_name, agencyName: r.agency_name, agencyId: r.agency_id })) });
+});
+
+shipRouter.get('/pdas/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const p = await db.db.prepare('SELECT p.*, o.op_no, o.vessel_name, o.port_name, a.name AS agency_name FROM ship_pdas p JOIN ship_operations o ON o.id=p.operation_id JOIN ship_agencies a ON a.id=p.agency_id WHERE p.id=? AND p.deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!p || (!s.internal && p.agency_id !== s.agencyId)) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  const items = await db.db.prepare('SELECT * FROM ship_pda_items WHERE pda_id=? ORDER BY sort').all(String(p.id)) as Record<string, unknown>[];
+  res.json({ pda: { ...mapPdaRow(p), opNo: p.op_no, vesselName: p.vessel_name, portName: p.port_name, agencyName: p.agency_name, agencyId: p.agency_id },
+    items: items.map(i => ({ id: i.id, pdaItemId: i.pda_id, category: i.category, categoryLabel: PDA_ITEM_CAT_LABELS[String(i.category)] || i.category, description: i.description, quantity: i.quantity, currency: i.currency, unitPrice: i.unit_price, amount: i.amount, notes: i.notes, sort: i.sort })) });
+});
+
+shipRouter.patch('/pdas/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'PDA içeriği acente tarafından düzenlenir.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'PDA düzenleme yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const p = await db.db.prepare('SELECT id,pda_no,agency_id,status,currency FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!p || p.agency_id !== s.agencyId) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  if (!['draft', 'rejected'].includes(String(p.status))) { res.status(400).json({ error: 'Yalnız taslak veya reddedilen PDA düzenlenebilir.' }); return; }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const parsed = parseFinItems(b.items, String(p.currency));
+  if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+  await db.transaction(async () => {
+    await db.db.prepare('UPDATE ship_pdas SET notes=?, updated_at=? WHERE id=?').run(str(b.notes, 1000), new Date().toISOString(), String(p.id));
+    await db.db.prepare('DELETE FROM ship_pda_items WHERE pda_id=?').run(String(p.id));
+    for (const it of parsed.items) {
+      await db.db.prepare('INSERT INTO ship_pda_items(id,pda_id,category,description,quantity,currency,unit_price,amount,notes,sort) VALUES(?,?,?,?,?,?,?,?,?,?)')
+        .run(String(randomUUID()), String(p.id), it.category, it.description, it.quantity, it.currency, it.unitPrice, it.amount, it.notes, it.sort);
+    }
+  });
+  await recalcPdaSubtotal(db, String(p.id));
+  audit('ship.pda.updated', { pdaNo: p.pda_no, items: parsed.items.length }, { agencyId: s.agencyId, actor: s.username });
+  res.json({ ok: true });
+});
+
+shipRouter.post('/pdas/:id/submit', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'PDA gönderimi acenteye aittir.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'PDA gönderme yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const p = await db.db.prepare('SELECT id,pda_no,agency_id,status,revision_no,operation_id,currency,subtotal FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!p || p.agency_id !== s.agencyId) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  if (!['draft', 'rejected'].includes(String(p.status))) { res.status(400).json({ error: 'Yalnız taslak veya reddedilen PDA gönderilebilir.' }); return; }
+  const itemC = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_pda_items WHERE pda_id=?').get(String(p.id)) as { c: number }).c) || 0;
+  if (itemC === 0) { res.status(400).json({ error: 'Kalemsiz PDA gönderilemez.' }); return; }
+  const resubmit = String(p.status) === 'rejected';
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE ship_pdas SET status=?, revision_no=revision_no+?, submitted_by=?, submitted_at=?, updated_at=? WHERE id=?')
+    .run('submitted', resubmit ? 1 : 0, s.username, now, now, String(p.id));
+  audit('ship.pda.submitted', { pdaNo: p.pda_no, revision: Number(p.revision_no) + (resubmit ? 1 : 0), subtotal: p.subtotal }, { agencyId: s.agencyId, actor: s.username });
+  await finOpEvent(db, String(p.operation_id), `PDA ${p.pda_no} onaya gönderildi (USD ≈ ${p.subtotal})`, s.username, s.role);
+  res.json({ ok: true, status: 'submitted' });
+});
+
+shipRouter.post('/pdas/:id/approve', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const p = await db.db.prepare('SELECT id,pda_no,agency_id,status,operation_id FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!p) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  if (String(p.status) !== 'submitted') { res.status(400).json({ error: 'Yalnız onaya gönderilmiş PDA değerlendirilebilir.' }); return; }
+  const decision = String((req.body || {}).decision || '');
+  if (!['approved', 'rejected'].includes(decision)) { res.status(400).json({ error: 'Karar approved veya rejected olmalı.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE ship_pdas SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
+    .run(decision, s.username, now, str((req.body || {}).note, 500), now, String(p.id));
+  audit('ship.pda.approved', { pdaNo: p.pda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(p.agency_id), actor: s.username });
+  await finOpEvent(db, String(p.operation_id), decision === 'approved' ? `PDA ${p.pda_no} onaylandı` : `PDA ${p.pda_no} reddedildi — revize bekleniyor`, s.username, 'admin');
+  res.json({ ok: true, status: decision });
+});
+
+/* ── PDA ↔ FDA variance matrisi ── */
+shipRouter.get('/pdas/:id/compare', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const p = await db.db.prepare('SELECT * FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!p || (!s.internal && p.agency_id !== s.agencyId)) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  const pdaItems = await db.db.prepare('SELECT * FROM ship_pda_items WHERE pda_id=? ORDER BY sort').all(String(p.id)) as Record<string, unknown>[];
+  const fdas = await db.db.prepare('SELECT * FROM ship_fdas WHERE pda_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(p.id)) as Record<string, unknown>[];
+  const rates = await latestRateMap(db);
+  const usedCurrencies = new Set(['USD']);
+  for (const i of pdaItems) usedCurrencies.add(String(i.currency));
+  const comparisons: Record<string, unknown>[] = [];
+  for (const f of fdas) {
+    const fdaItems = await db.db.prepare('SELECT * FROM ship_fda_items WHERE fda_id=? ORDER BY sort').all(String(f.id)) as Record<string, unknown>[];
+    for (const i of fdaItems) usedCurrencies.add(String(i.currency));
+    const byPdaItem = new Map<string, Record<string, unknown>[]>();
+    const unmatchedFda: Record<string, unknown>[] = [];
+    for (const fi of fdaItems) {
+      const key = fi.pda_item_id ? String(fi.pda_item_id) : '';
+      if (key) { const list = byPdaItem.get(key) || []; list.push(fi); byPdaItem.set(key, list); }
+      else unmatchedFda.push(fi);
+    }
+    const rows: Record<string, unknown>[] = [];
+    let pdaUsd = 0; let fdaUsd = 0; let missingRate = false;
+    for (const pi of pdaItems) {
+      const matched = byPdaItem.get(String(pi.id)) || [];
+      const pdaAmountUsd = toUsd(pi.amount, String(pi.currency), rates);
+      if (pdaAmountUsd === null) missingRate = true; else pdaUsd += pdaAmountUsd;
+      let fdaTotal = 0; let fdaAmountUsd: number | null = 0; let sameCurrency = true;
+      for (const m of matched) {
+        fdaTotal += Number(m.amount) || 0;
+        if (String(m.currency) !== String(pi.currency)) sameCurrency = false;
+        const u = toUsd(m.amount, String(m.currency), rates);
+        if (u === null) { missingRate = true; fdaAmountUsd = null; } else if (fdaAmountUsd !== null) fdaAmountUsd += u;
+      }
+      if (fdaAmountUsd !== null) fdaUsd += fdaAmountUsd;
+      const variance = matched.length ? (sameCurrency ? money2(fdaTotal - Number(pi.amount)) : null) : money2(-Number(pi.amount));
+      rows.push({
+        pdaItem: { id: pi.id, category: pi.category, categoryLabel: PDA_ITEM_CAT_LABELS[String(pi.category)] || pi.category, description: pi.description, quantity: pi.quantity, currency: pi.currency, unitPrice: pi.unit_price, amount: pi.amount },
+        fdaItems: matched.map(m => ({ id: m.id, description: m.description, quantity: m.quantity, currency: m.currency, unitPrice: m.unit_price, amount: m.amount, varianceNote: m.variance_note })),
+        fdaTotal: money2(fdaTotal), variance, fdaAmountUsd, pdaAmountUsd, covered: matched.length > 0,
+      });
+    }
+    for (const fi of unmatchedFda) {
+      const u = toUsd(fi.amount, String(fi.currency), rates);
+      if (u === null) missingRate = true; else { fdaUsd += u; }
+      rows.push({ pdaItem: null, unmatchedFda: { id: fi.id, category: fi.category, categoryLabel: PDA_ITEM_CAT_LABELS[String(fi.category)] || fi.category, description: fi.description, quantity: fi.quantity, currency: fi.currency, unitPrice: fi.unit_price, amount: fi.amount, varianceNote: fi.variance_note }, fdaItems: [], fdaTotal: money2(Number(fi.amount) || 0), variance: null, fdaAmountUsd: u, pdaAmountUsd: 0, covered: true });
+    }
+    comparisons.push({
+      fda: mapFdaRow(f),
+      rows,
+      unmatchedFdaCount: unmatchedFda.length,
+      totals: { pdaUsd: money2(pdaUsd), fdaUsd: money2(fdaUsd), varianceUsd: missingRate ? null : money2(fdaUsd - pdaUsd), missingRate },
+    });
+  }
+  const rateMeta: Record<string, unknown> = {};
+  for (const c of usedCurrencies) rateMeta[c] = rates[c] || null;
+  res.json({ pda: mapPdaRow(p), base: 'USD', rates: rateMeta, comparisons, pdaItems: pdaItems.length });
+});
+
+/* ── FDA: PDA onaylı olmalı → acente submit → iç verify → approve ── */
+shipRouter.post('/fdas', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'FDA acente tarafından hazırlanır.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'FDA hazırlama yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const pda = await db.db.prepare('SELECT id,pda_no,operation_id,agency_id,currency,status FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(b.pdaId || '')) as Record<string, unknown> | undefined;
+  if (!pda || pda.agency_id !== s.agencyId) { res.status(404).json({ error: 'PDA bulunamadı.' }); return; }
+  if (String(pda.status) !== 'approved') { res.status(400).json({ error: 'FDA yalnız onaylanmış PDA üzerine açılır — önce PDA onaylanmalı.' }); return; }
+  const op = await db.db.prepare('SELECT id,op_no FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(pda.operation_id)) as Record<string, unknown> | undefined;
+  if (!op) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const id = String(randomUUID());
+  let fdaNo = '';
+  const now = new Date().toISOString();
+  await db.transaction(async () => {
+    fdaNo = await nextFinNo(db, 'ship_fdas', 'fda_no', 'EXM-FDA');
+    await db.db.prepare("INSERT INTO ship_fdas(id,fda_no,pda_id,operation_id,agency_id,currency,subtotal,status,notes,created_by,created_at) VALUES(?,?,?,?,?,?,(SELECT COALESCE(SUM(amount),0) FROM ship_pda_items WHERE pda_id=?),'draft',?,?,?)")
+      .run(id, fdaNo, String(pda.id), String(pda.operation_id), s.agencyId, String(pda.currency), String(pda.id), str(b.notes, 1000), s.username, now);
+    const src = await db.db.prepare('SELECT * FROM ship_pda_items WHERE pda_id=? ORDER BY sort').all(String(pda.id)) as Record<string, unknown>[];
+    for (let i = 0; i < src.length; i++) {
+      const pi = src[i];
+      await db.db.prepare('INSERT INTO ship_fda_items(id,fda_id,pda_item_id,category,description,quantity,currency,unit_price,amount,variance_note,notes,sort) VALUES(?,?,?,?,?,?,?,?,?,NULL,?,?)')
+        .run(String(randomUUID()), id, String(pi.id), String(pi.category), pi.description === null ? null : String(pi.description), Number(pi.quantity) || 0, String(pi.currency), Number(pi.unit_price) || 0, Number(pi.amount) || 0, pi.notes === null ? null : String(pi.notes), i);
+    }
+  });
+  await recalcFdaSubtotal(db, id);
+  await finOpEvent(db, String(pda.operation_id), `FDA ${fdaNo} açıldı (PDA ${pda.pda_no})`, s.username, s.role);
+  audit('ship.fda.created', { fdaNo, pdaNo: pda.pda_no, opNo: op.op_no }, { agencyId: s.agencyId, actor: s.username });
+  res.status(201).json({ id, fdaNo });
+});
+
+shipRouter.get('/fdas', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const { page, pageSize, offset, status } = pageParams(req);
+  const operationId = String(req.query.operationId || '');
+  const where: string[] = ['f.deleted_at IS NULL']; const params: unknown[] = [];
+  if (!s.internal && s.agencyId) { where.push('f.agency_id=?'); params.push(s.agencyId); }
+  else if (!s.internal) { res.status(403).json({ error: 'Yetkisiz.' }); return; }
+  if (status) { where.push('f.status=?'); params.push(status); }
+  if (operationId) { where.push('f.operation_id=?'); params.push(operationId); }
+  const W = where.join(' AND ');
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_fdas f WHERE ${W}`).get(...params as never[]) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT f.*, o.op_no, o.vessel_name, o.port_name, p.pda_no, a.name AS agency_name FROM ship_fdas f JOIN ship_operations o ON o.id=f.operation_id JOIN ship_pdas p ON p.id=f.pda_id JOIN ship_agencies a ON a.id=f.agency_id WHERE ${W} ORDER BY f.created_at DESC LIMIT ? OFFSET ?`).all(...params as never[], pageSize, offset) as Record<string, unknown>[];
+  res.json({ total, page, pageSize, fdas: rows.map(r => ({ ...mapFdaRow(r), opNo: r.op_no, vesselName: r.vessel_name, portName: r.port_name, pdaNo: r.pda_no, agencyName: r.agency_name, agencyId: r.agency_id })) });
+});
+
+shipRouter.get('/fdas/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const f = await db.db.prepare('SELECT f.*, o.op_no, o.vessel_name, o.port_name, p.pda_no, p.status AS pda_status, p.subtotal AS pda_subtotal, p.currency AS pda_currency, a.name AS agency_name FROM ship_fdas f JOIN ship_operations o ON o.id=f.operation_id JOIN ship_pdas p ON p.id=f.pda_id JOIN ship_agencies a ON a.id=f.agency_id WHERE f.id=? AND f.deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!f || (!s.internal && f.agency_id !== s.agencyId)) { res.status(404).json({ error: 'FDA bulunamadı.' }); return; }
+  const items = await db.db.prepare('SELECT * FROM ship_fda_items WHERE fda_id=? ORDER BY sort').all(String(f.id)) as Record<string, unknown>[];
+  res.json({ fda: { ...mapFdaRow(f), opNo: f.op_no, vesselName: f.vessel_name, portName: f.port_name, pdaNo: f.pda_no, pdaStatus: f.pda_status, pdaSubtotal: f.pda_subtotal, pdaCurrency: f.pda_currency, agencyName: f.agency_name, agencyId: f.agency_id },
+    items: items.map(i => ({ id: i.id, pdaItemId: i.pda_item_id ? String(i.pda_item_id) : null, category: i.category, categoryLabel: PDA_ITEM_CAT_LABELS[String(i.category)] || i.category, description: i.description, quantity: i.quantity, currency: i.currency, unitPrice: i.unit_price, amount: i.amount, varianceNote: i.variance_note, notes: i.notes, sort: i.sort })) });
+});
+
+shipRouter.patch('/fdas/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'FDA içeriği acente tarafından düzenlenir.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'FDA düzenleme yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const f = await db.db.prepare('SELECT id,fda_no,agency_id,status,pda_id,currency FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!f || f.agency_id !== s.agencyId) { res.status(404).json({ error: 'FDA bulunamadı.' }); return; }
+  if (!['draft', 'rejected'].includes(String(f.status))) { res.status(400).json({ error: 'Yalnız taslak veya reddedilen FDA düzenlenebilir.' }); return; }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const parsed = parseFinItems(b.items, String(f.currency));
+  if (!parsed.ok) { res.status(400).json({ error: parsed.error }); return; }
+  const validPdaItems = new Set((await db.db.prepare('SELECT id FROM ship_pda_items WHERE pda_id=?').all(String(f.pda_id)) as { id: string }[]).map(x => x.id));
+  await db.transaction(async () => {
+    await db.db.prepare('UPDATE ship_fdas SET notes=?, updated_at=? WHERE id=?').run(str(b.notes, 1000), new Date().toISOString(), String(f.id));
+    await db.db.prepare('DELETE FROM ship_fda_items WHERE fda_id=?').run(String(f.id));
+    for (const it of parsed.items) {
+      await db.db.prepare('INSERT INTO ship_fda_items(id,fda_id,pda_item_id,category,description,quantity,currency,unit_price,amount,variance_note,notes,sort) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
+        .run(String(randomUUID()), String(f.id), it.pdaItemId && validPdaItems.has(it.pdaItemId) ? it.pdaItemId : null, it.category, it.description, it.quantity, it.currency, it.unitPrice, it.amount, it.varianceNote, it.notes, it.sort);
+    }
+  });
+  await recalcFdaSubtotal(db, String(f.id));
+  audit('ship.fda.updated', { fdaNo: f.fda_no, items: parsed.items.length }, { agencyId: s.agencyId, actor: s.username });
+  res.json({ ok: true });
+});
+
+shipRouter.post('/fdas/:id/submit', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal) { res.status(403).json({ error: 'FDA gönderimi acenteye aittir.' }); return; }
+  if (!CAN_FIN.has(s.role)) { res.status(403).json({ error: 'FDA gönderme yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const f = await db.db.prepare('SELECT id,fda_no,agency_id,status,operation_id,currency,subtotal FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!f || f.agency_id !== s.agencyId) { res.status(404).json({ error: 'FDA bulunamadı.' }); return; }
+  if (!['draft', 'rejected'].includes(String(f.status))) { res.status(400).json({ error: 'Yalnız taslak veya reddedilen FDA gönderilebilir.' }); return; }
+  const itemC = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_fda_items WHERE fda_id=?').get(String(f.id)) as { c: number }).c) || 0;
+  if (itemC === 0) { res.status(400).json({ error: 'Kalemsiz FDA gönderilemez.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare("UPDATE ship_fdas SET status='submitted', submitted_by=?, submitted_at=?, updated_at=? WHERE id=?").run(s.username, now, now, String(f.id));
+  audit('ship.fda.submitted', { fdaNo: f.fda_no, subtotal: f.subtotal }, { agencyId: s.agencyId, actor: s.username });
+  await finOpEvent(db, String(f.operation_id), `FDA ${f.fda_no} doğrulamaya gönderildi (USD ≈ ${f.subtotal})`, s.username, s.role);
+  res.json({ ok: true, status: 'submitted' });
+});
+
+shipRouter.post('/fdas/:id/verify', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const f = await db.db.prepare('SELECT id,fda_no,agency_id,status,operation_id,subtotal,currency FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!f) { res.status(404).json({ error: 'FDA bulunamadı.' }); return; }
+  if (String(f.status) !== 'submitted') { res.status(400).json({ error: 'Yalnız gönderilmiş FDA doğrulanabilir.' }); return; }
+  const decision = String((req.body || {}).decision || 'verified');
+  if (!['verified', 'rejected'].includes(decision)) { res.status(400).json({ error: 'Karar verified veya rejected olmalı.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE ship_fdas SET status=?, verified_by=?, verified_at=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
+    .run(decision, s.username, now, s.username, now, str((req.body || {}).note, 500), now, String(f.id));
+  audit('ship.fda.verified', { fdaNo: f.fda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(f.agency_id), actor: s.username });
+  await finOpEvent(db, String(f.operation_id), decision === 'verified' ? `FDA ${f.fda_no} doğrulandı (USD ≈ ${f.subtotal})` : `FDA ${f.fda_no} doğrulamada reddedildi`, s.username, 'admin');
+  res.json({ ok: true, status: decision });
+});
+
+shipRouter.post('/fdas/:id/approve', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const f = await db.db.prepare('SELECT id,fda_no,agency_id,status,operation_id,subtotal,currency FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!f) { res.status(404).json({ error: 'FDA bulunamadı.' }); return; }
+  if (String(f.status) !== 'verified') { res.status(400).json({ error: 'Yalnız doğrulanmış FDA onaylanabilir.' }); return; }
+  const decision = String((req.body || {}).decision || '');
+  if (!['approved', 'rejected'].includes(decision)) { res.status(400).json({ error: 'Karar approved veya rejected olmalı.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE ship_fdas SET status=?, reviewed_by=?, reviewed_at=?, review_note=?, updated_at=? WHERE id=?')
+    .run(decision, s.username, now, str((req.body || {}).note, 500), now, String(f.id));
+  audit('ship.fda.approved', { fdaNo: f.fda_no, decision, note: str((req.body || {}).note, 200) }, { agencyId: String(f.agency_id), actor: s.username });
+  await finOpEvent(db, String(f.operation_id), decision === 'approved' ? `FDA ${f.fda_no} onaylandı (USD ≈ ${f.subtotal})` : `FDA ${f.fda_no} onayda reddedildi`, s.username, 'admin');
+  res.json({ ok: true, status: decision });
+});
+
+/* ── Ödeme kayıtları (kayıt + onay takibi — gerçek banka transferi YOK) ── */
+shipRouter.post('/payments', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (!s.internal && !CAN_FIN.has(s.role)) { res.status(403).json({ error: 'Ödeme kaydı yetkiniz yok.' }); return; }
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const op = await db.db.prepare('SELECT id,op_no,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(b.operationId || '')) as Record<string, unknown> | undefined;
+  if (!op || (!s.internal && op.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const amount = num(b.amount);
+  if (amount === null || amount <= 0) { res.status(400).json({ error: 'Tutar 0dan büyük olmalı.' }); return; }
+  const currency = String(b.currency || 'USD').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) { res.status(400).json({ error: 'Geçersiz para birimi.' }); return; }
+  const method = String(b.method || 'bank_transfer');
+  if (!PAYMENT_METHODS.has(method)) { res.status(400).json({ error: 'Geçersiz ödeme yöntemi.' }); return; }
+  let pdaId: string | null = null; let fdaId: string | null = null;
+  if (b.pdaId) {
+    const p = await db.db.prepare('SELECT id,operation_id,agency_id,pda_no FROM ship_pdas WHERE id=? AND deleted_at IS NULL').get(String(b.pdaId)) as Record<string, unknown> | undefined;
+    if (!p || p.operation_id !== op.id) { res.status(400).json({ error: 'PDA bu operasyona ait değil.' }); return; }
+    pdaId = String(p.id);
+  }
+  if (b.fdaId) {
+    const f = await db.db.prepare('SELECT id,operation_id,agency_id,fda_no FROM ship_fdas WHERE id=? AND deleted_at IS NULL').get(String(b.fdaId)) as Record<string, unknown> | undefined;
+    if (!f || f.operation_id !== op.id) { res.status(400).json({ error: 'FDA bu operasyona ait değil.' }); return; }
+    fdaId = String(f.id);
+  }
+  const id = String(randomUUID());
+  let payNo = '';
+  const now = new Date().toISOString();
+  const paidAt = str(b.paidAt, 30);
+  await db.transaction(async () => {
+    payNo = await nextFinNo(db, 'ship_payments', 'payment_no', 'EXM-PAY');
+    await db.db.prepare("INSERT INTO ship_payments(id,payment_no,operation_id,agency_id,pda_id,fda_id,amount,currency,paid_at,method,reference,status,recorded_by,notes,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'recorded',?,?,?)")
+      .run(id, payNo, String(op.id), String(op.agency_id), pdaId, fdaId, money2(amount), currency, paidAt, method, str(b.reference, 100), s.username, str(b.notes, 500), now);
+  });
+  audit('ship.payment.created', { payNo, opNo: op.op_no, amount: money2(amount), currency, method }, { agencyId: String(op.agency_id), actor: s.username });
+  await finOpEvent(db, String(op.id), `Ödeme kaydı ${payNo}: ${currency} ${money2(amount)}`, s.username, s.internal ? 'admin' : s.role);
+  res.status(201).json({ id, paymentNo: payNo });
+});
+
+shipRouter.get('/payments', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const { page, pageSize, offset, status } = pageParams(req);
+  const operationId = String(req.query.operationId || '');
+  const where: string[] = ['y.deleted_at IS NULL']; const params: unknown[] = [];
+  if (!s.internal && s.agencyId) { where.push('y.agency_id=?'); params.push(s.agencyId); }
+  else if (!s.internal) { res.status(403).json({ error: 'Yetkisiz.' }); return; }
+  if (status) { where.push('y.status=?'); params.push(status); }
+  if (operationId) { where.push('y.operation_id=?'); params.push(operationId); }
+  const W = where.join(' AND ');
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_payments y WHERE ${W}`).get(...params as never[]) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT y.*, o.op_no, o.vessel_name, p.pda_no, fd.fda_no FROM ship_payments y JOIN ship_operations o ON o.id=y.operation_id LEFT JOIN ship_pdas p ON p.id=y.pda_id LEFT JOIN ship_fdas fd ON fd.id=y.fda_id WHERE ${W} ORDER BY y.created_at DESC LIMIT ? OFFSET ?`).all(...params as never[], pageSize, offset) as Record<string, unknown>[];
+  res.json({ total, page, pageSize, payments: rows.map(r => ({ ...mapPayRow(r), opNo: r.op_no, vesselName: r.vessel_name, pdaNo: r.pda_no, fdaNo: r.fda_no, agencyId: r.agency_id })) });
+});
+
+shipRouter.patch('/payments/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const y = await db.db.prepare('SELECT id,payment_no,agency_id,status,recorded_by FROM ship_payments WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!y || (!s.internal && y.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Ödeme kaydı bulunamadı.' }); return; }
+  if (String(y.status) !== 'recorded') { res.status(400).json({ error: 'Yalnız kaydedilmiş (onaylanmamış) ödeme düzenlenebilir.' }); return; }
+  const b = (req.body || {}) as Record<string, unknown>;
+  const amount = b.amount !== undefined ? num(b.amount) : null;
+  if (b.amount !== undefined && (amount === null || amount <= 0)) { res.status(400).json({ error: 'Tutar 0dan büyük olmalı.' }); return; }
+  let currency: string | null = null;
+  if (b.currency !== undefined) { currency = String(b.currency).toUpperCase(); if (!/^[A-Z]{3}$/.test(currency)) { res.status(400).json({ error: 'Geçersiz para birimi.' }); return; } }
+  let method: string | null = null;
+  if (b.method !== undefined) { method = String(b.method); if (!PAYMENT_METHODS.has(method)) { res.status(400).json({ error: 'Geçersiz ödeme yöntemi.' }); return; } }
+  await db.db.prepare('UPDATE ship_payments SET amount=COALESCE(?,amount), currency=COALESCE(?,currency), paid_at=COALESCE(?,paid_at), method=COALESCE(?,method), reference=COALESCE(?,reference), notes=COALESCE(?,notes), updated_at=? WHERE id=?')
+    .run(amount === null ? null : money2(amount), currency, str(b.paidAt, 30), method, str(b.reference, 100), str(b.notes, 500), new Date().toISOString(), String(y.id));
+  audit('ship.payment.updated', { payNo: y.payment_no, by: s.username }, { agencyId: s.internal ? null : s.agencyId, actor: s.username });
+  res.json({ ok: true });
+});
+
+shipRouter.post('/payments/:id/confirm', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const y = await db.db.prepare('SELECT id,payment_no,agency_id,status,operation_id,amount,currency FROM ship_payments WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!y) { res.status(404).json({ error: 'Ödeme kaydı bulunamadı.' }); return; }
+  if (String(y.status) !== 'recorded') { res.status(400).json({ error: 'Yalnız kaydedilmiş ödeme onaylanabilir.' }); return; }
+  const now = new Date().toISOString();
+  await db.db.prepare("UPDATE ship_payments SET status='confirmed', confirmed_by=?, confirmed_at=?, updated_at=? WHERE id=?").run(s.username, now, now, String(y.id));
+  audit('ship.payment.confirmed', { payNo: y.payment_no, amount: y.amount, currency: y.currency }, { agencyId: String(y.agency_id), actor: s.username });
+  await finOpEvent(db, String(y.operation_id), `Ödeme ${y.payment_no} onaylandı (${y.currency} ${y.amount})`, s.username, 'admin');
+  res.json({ ok: true, status: 'confirmed' });
+});
+
+shipRouter.delete('/payments/:id', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const y = await db.db.prepare('SELECT id,payment_no FROM ship_payments WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!y) { res.status(404).json({ error: 'Ödeme kaydı bulunamadı.' }); return; }
+  await db.db.prepare('UPDATE ship_payments SET deleted_at=?, updated_at=? WHERE id=?').run(new Date().toISOString(), new Date().toISOString(), String(y.id));
+  audit('ship.payment.deleted', { payNo: y.payment_no }, { actor: s.username });
+  res.json({ ok: true });
+});
+
+/* ── Kur kütüphanesi (base USD) ── */
+shipRouter.get('/exchange-rates', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  if (String(req.query.mode) === 'latest') { res.json({ base: 'USD', rates: await latestRateMap(db) }); return; }
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  const currency = String(req.query.currency || '');
+  const rows = currency
+    ? await db.db.prepare("SELECT * FROM ship_exchange_rates WHERE base='USD' AND currency=? ORDER BY date DESC LIMIT ?").all(currency, limit) as Record<string, unknown>[]
+    : await db.db.prepare("SELECT * FROM ship_exchange_rates WHERE base='USD' ORDER BY date DESC, currency LIMIT ?").all(limit) as Record<string, unknown>[];
+  res.json({ base: 'USD', rates: rows.map(r => ({ id: r.id, currency: r.currency, date: r.date, rate: r.rate, source: r.source, createdBy: r.created_by, createdAt: r.created_at })) });
+});
+
+shipRouter.post('/exchange-rates', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const b = (req.body || {}) as Record<string, unknown>;
+  const currency = String(b.currency || '').toUpperCase();
+  if (!/^[A-Z]{3}$/.test(currency)) { res.status(400).json({ error: 'Para birimi 3 harf olmalı (USD, EUR, TRY…).' }); return; }
+  const date = String(b.date || new Date().toISOString().slice(0, 10));
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { res.status(400).json({ error: 'Tarih YYYY-MM-DD olmalı.' }); return; }
+  const rate = num(b.rate);
+  if (rate === null || rate <= 0) { res.status(400).json({ error: 'Kur 0dan büyük olmalı.' }); return; }
+  if (currency === 'USD' && Math.abs(rate - 1) > 0.000001) { res.status(400).json({ error: 'USD baz para birimidir; kuru 1 kabul edilir.' }); return; }
+  const r6 = Math.round(rate * 1000000) / 1000000;
+  const source = str(b.source, 40) || 'manuel';
+  await db.transaction(async () => {
+    const ex = await db.db.prepare("SELECT id FROM ship_exchange_rates WHERE base='USD' AND currency=? AND date=?").get(currency, date) as { id: string } | undefined;
+    if (ex) await db.db.prepare('UPDATE ship_exchange_rates SET rate=?, source=?, created_by=?, created_at=? WHERE id=?').run(r6, source, s.username, new Date().toISOString(), String(ex.id));
+    else await db.db.prepare("INSERT INTO ship_exchange_rates(id,currency,date,rate,base,source,created_by,created_at) VALUES(?,?,?,?,'USD',?,?,?)").run(String(randomUUID()), currency, date, r6, source, s.username, new Date().toISOString());
+  });
+  audit('ship.rate.created', { currency, date, rate: r6, source }, { actor: s.username });
+  res.status(201).json({ ok: true });
+});
+
+shipRouter.delete('/exchange-rates/:id', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const r0 = await db.db.prepare("SELECT id,currency,date,rate FROM ship_exchange_rates WHERE id=? AND base='USD'").get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!r0) { res.status(404).json({ error: 'Kur kaydı bulunamadı.' }); return; }
+  if (String(r0.currency) === 'USD') { res.status(400).json({ error: 'USD baz para birimidir; silinemez.' }); return; }
+  await db.db.prepare('DELETE FROM ship_exchange_rates WHERE id=?').run(String(r0.id));
+  audit('ship.rate.deleted', { currency: r0.currency, date: r0.date, rate: r0.rate }, { actor: s.username });
+  res.json({ ok: true });
+});
+
 /* ── Dashboard + profil + audit ──────────────────────────────────────────── */
 shipRouter.get('/dashboard', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
@@ -1413,6 +1973,8 @@ shipRouter.get('/dashboard', async (req, res) => {
       rfqsExpired: await g("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status='expired'"),
       rfqsDueSoon: Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status IN ('sent','viewed','in_preparation','quoted','partially_quoted') AND deadline IS NOT NULL AND deadline >= ? AND deadline <= ?").get(today, new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)) as { c: number }).c) || 0,
       docsAwaitingApproval: await g("SELECT COUNT(*) c FROM ship_documents WHERE deleted_at IS NULL AND status='uploaded'"),
+      pdasAwaiting: await g("SELECT COUNT(*) c FROM ship_pdas WHERE deleted_at IS NULL AND status='submitted'"),
+      fdasAwaiting: await g("SELECT COUNT(*) c FROM ship_fdas WHERE deleted_at IS NULL AND status IN ('submitted','verified')"),
     };
     const recentRfqs = await db.db.prepare('SELECT id,rfq_no,title,status,deadline,port_name,vessel_name,created_at FROM ship_rfqs WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 6').all() as Record<string, unknown>[];
     const recentOps = await db.db.prepare('SELECT o.id,o.op_no,o.status,o.vessel_name,o.port_name,o.eta,a.name AS agency_name FROM ship_operations o JOIN ship_agencies a ON a.id=o.agency_id WHERE o.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 6').all() as Record<string, unknown>[];
@@ -1430,6 +1992,8 @@ shipRouter.get('/dashboard', async (req, res) => {
     opsClosed: await g("SELECT COUNT(*) c FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status='closed'", aid),
     opsLate: await g(`SELECT COUNT(*) c FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled') AND eta IS NOT NULL AND eta < '${today}'`, aid),
     docsMissing: Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_document_requirements r WHERE r.operation_id IN (SELECT id FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled')) AND (SELECT COUNT(*) FROM ship_documents d WHERE d.scope='operation' AND d.operation_id=r.operation_id AND d.category=r.category AND d.deleted_at IS NULL)=0`).get(aid) as { c: number }).c) || 0,
+    pdasAwaiting: await g("SELECT COUNT(*) c FROM ship_pdas WHERE agency_id=? AND deleted_at IS NULL AND status IN ('draft','rejected')", aid),
+    fdasAwaiting: await g("SELECT COUNT(*) c FROM ship_fdas WHERE agency_id=? AND deleted_at IS NULL AND status IN ('draft','rejected')", aid),
   };
   const upcoming = await db.db.prepare("SELECT op_no,vessel_name,port_name,eta,status FROM ship_operations WHERE agency_id=? AND deleted_at IS NULL AND status NOT IN ('closed','cancelled') ORDER BY CASE WHEN eta IS NULL THEN 1 ELSE 0 END, eta LIMIT 5").all(aid) as Record<string, unknown>[];
   const recentRfqs = await db.db.prepare("SELECT r.id,r.rfq_no,r.title,r.status,r.deadline,m.status AS my_status FROM ship_rfqs r JOIN ship_rfq_agencies m ON m.rfq_id=r.id WHERE m.agency_id=? AND r.deleted_at IS NULL ORDER BY r.created_at DESC LIMIT 6").all(aid) as Record<string, unknown>[];

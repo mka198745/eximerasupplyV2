@@ -137,11 +137,37 @@ acente approve 403, yabancı operasyon 404 devam ediyor.
 **S3 sonrası uç sayısı: 45** (34 + 11 belge/gereksinim ucu) · **ship.sqlite tablo: 16
 (şema v3)** · dosya deposu: `data/uploads/ship/` (canlıda yedeklemeye dahil edilmeli).
 
+## 9. S4 PAKET DENETİMİ (v46 — PDA/FDA + Finans + Kur Kütüphanesi)
+
+| Master kararı | Durum | Kanıt (smoke 2026-12-19) |
+|---|---|---|
+| §10 PDA/FDA zinciri: PDA onayı olmadan FDA açılamaz | ✅ TAM | draft PDA → FDA **400** ("önce PDA onaylanmalı"); saigon yabancı PDA → **404** |
+| §10 15 masraf kategorisi + kalem bazlı para birimi | ✅ TAM | PDA 201 (4 kalem, USD+TRY karışık); geçersiz kategori 400; kalemsiz 400 |
+| §10 Satır bazlı variance + gerekçe | ✅ TAM | port +30 / pilotage 0 / gümrük +1980 TRY / agency_fee −750 (tasarruf) / yeni masraf +120; variance_note FDA editöründe |
+| §10 Variance hesap doğruluğu | ✅ TAM | PDA 2101.37 → FDA 1547.64 USD, variance **−553.73** (toUsd = tutar/kur; money2) |
+| §10 Ödeme kayıtları (gerçek banka transferi YOK) | ✅ TAM | EXM-PAY kayıt → acente confirm **403** → admin confirm **200**; confirmed PATCH **400** |
+| §10 Kur kütüphanesi (kur, kaynak, tarih) | ✅ TAM | TRY/EUR upsert; acente POST **403**; USD baz guard; compare'da kaynak+tarih görünür; eksik kur → hesap yok, uydurma yok |
+| Finans iş akışı status + timeline | ✅ TAM | PDA draft→submitted→approved/rejected(r→revize r2); FDA draft→submitted→verified→approved; op timeline'ında 'Finans' olayları; 16 audit eylemi |
+| İzolasyon: acente başkasının PDA/FDA'sı 404 | ✅ TAM | saigon: PDA/FDA/ödeme listesi **0**, detail/compare **404**; acente approve/verify **403** |
+| Marj/satış fiyatı alanları acente cevaplarında YOK | ✅ TAM | PDA/FDA/ödeme cevaplarında marj/satış alanı yok; internal_notes PDA cevaplarında yok |
+| Para 2 ondalık | ✅ TAM | money2 tüm tutarlarda; rate 6 hane; MySQL DECIMAL(18,2)/(18,3)/(18,6) |
+
+**S4'te yakalanan/düzeltilen 4 bulgu:** ① `ship_operations`'ta `currency` kolonu
+yoktu → PDA varsayılan para `awarded_currency`'den (run 1'de 500), ② karışık para
+birimli subtotal ham toplam çıkmıştı (TRY+USD karışımı) → USD-bazlı normalize +
+`missing_rate`/`mixed_currency` bayrak kolonları, ③ kur yönü — TCMB formatı kaydedilip
+çarpanla hesaplanıyordu → toUsd = tutar/kur, ④ `ON CONFLICT` upsert MySQL uyumsuz →
+transaction içinde SELECT+UPDATE/INSERT (S10 MySQL hazırlığı).
+
+**S4 sonrası uç sayısı: 67** (45 + 22 finans ucu) · **ship.sqlite tablo: 22 (şema v4,
+6 yeni)** · dosya deposu değişmedi · kur kütüphanesi canlıda boş açılır (ilk iş: kur
+girişi) · Finans akış event'leri operasyon timeline'ına 'Finans' etiketiyle düşer.
+
 ## 6. SÜRÜM
 
 | Alan | Değer |
 |---|---|
-| Paket | v45 (S3 — Doküman Yönetimi) |
-| ship.sqlite şema | v3 — 16 tablo (4 yeni belge tablosu) |
-| Uç sayısı | 45 (S2: 34 + S3: belge ×8, gereksinim ×3) |
-| Denetim tarihi | 2026-12-19 (S3 revizyonu) |
+| Paket | v46 (S4 — PDA/FDA + Finans + Kur) |
+| ship.sqlite şema | v4 — 22 tablo (6 yeni finans tablosu) |
+| Uç sayısı | 67 (S3: 45 + S4: PDA ×7, FDA ×7, ödeme ×5, kur ×3) |
+| Denetim tarihi | 2026-12-19 (S4 revizyonu) |

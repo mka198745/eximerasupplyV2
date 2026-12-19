@@ -6,6 +6,7 @@ import multer from 'multer';
 import { getMainStore, getPortalStore, hashPassword, tokenHash } from './database';
 import { registerPortalPasskeyEndpoints, isAdminMode, resolveAdminSession } from './adminAuth';
 import { isWorkPortalRole } from './workPortalRouter';
+import { SHIP_ROLES } from './shipRouter';
 import { sendCompanyMail, sendToEmails, normalizeEmail } from './mailer';
 import { PORTAL_ASSISTANTS, portalAssistantReply, assistantById, type PortalEngineContext } from './portalAssistant';
 import { getKnowledgeBase } from './ruleEngine';
@@ -42,10 +43,10 @@ async function portalSession(req: Request): Promise<PortalSession | null> {
     }
     return null;
   }
-  // Portal türü kilidi (Talep 28): üretici/hizmet rolleri alıcı portalı VERİ uçlarına giremez
-  // (kendi router'ları: /api/producer/*, /api/service/*). Kullanıcı-düzeyi paylaşılan uçlar
-  // (passkey, parola) aşağıdaki requireAnyPortalUser ile açık kalır.
-  if (isWorkPortalRole(session.role)) return null;
+  // Portal türü kilidi (Talep 28): üretici/hizmet/gemi acentesi rolleri alıcı portalı
+  // VERİ uçlarına giremez (kendi router'ları: /api/producer/*, /api/service/*, /api/shipagency/*).
+  // Kullanıcı-düzeyi paylaşılan uçlar (passkey, parola) aşağıdaki requireAnyPortalUser ile açık kalır.
+  if (isWorkPortalRole(session.role) || SHIP_ROLES.has(session.role)) return null;
   // EXIMERA iç birimi: company_id NULL olan admin — şirket izolasyonu olmadan iç panel.
   if (session.role === 'admin') return { ...session, companyId: null };
   const companyRow = await getMainStore().db.prepare('SELECT company_id FROM users WHERE id=?').get(session.id) as { company_id: string | null } | undefined;

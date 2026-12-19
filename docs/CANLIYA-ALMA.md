@@ -1,11 +1,12 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v42: admin paneli yüzeyi** (Teklif Talepleri
-> satırı → talep detayı + Fiyatlandır · Siparişler satırı → sipariş detayı + Gözetim &
-> Numune paneli — canlı test geri bildirimi) + **v41: alıcı portalı P3 Paket 4 (SON)** (P3.7
-> server PDF üretimi — pdfkit+Türkçe font; P3.8 gözetim/numune/lab ayrık tabloları; portal
-> şema v12) — P3.1–P3.8'nin TAMAMI + v38–v40 + üretici portalı P1.1–P1.9 + admin revizyonu dahil.
-> **sha256:** `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v43: Gemi Acentesi Portalı (S1 Paket 1)** —
+> çekirdek zincir RFQ → Teklif → Karşılaştırma → Onay/Award → Operasyon; acente yüzü
+> `/gemiacentesi` (aynı /giris Portal Girişi'nden otomatik yönlendirme), admin panelinde
+> **Gemi Acentesi** sekmesi (S1): Acenteler · RFQ Talepleri (23 hizmet) · Teklif
+> Karşılaştırma · Operasyonlar · Faaliyetler; yeni veri katmanı **ship.sqlite** (şema v1,
+> 9 tablo — canlıda ilk boot'ta otomatik oluşur) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
+> **sha256:** `51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -37,11 +38,12 @@ cd /home/eximeras/public_html/eximerasupply
 ### A-1) Canlı veritabanı YEDEĞİ (atlamadan)
 
 ```bash
-mkdir -p ~/eximera-yedek-v42-$(date +%F-%H%M)
-cp data/*.sqlite ~/eximera-yedek-v42-$(date +%F-%H%M)/
-cp -r data/uploads ~/eximera-yedek-v42-$(date +%F-%H%M)/uploads 2>/dev/null
-ls -la ~/eximera-yedek-v42-$(date +%F-%H%M)/
-# → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/) — hepsi burada olmalı
+mkdir -p ~/eximera-yedek-v43-$(date +%F-%H%M)
+cp data/*.sqlite ~/eximera-yedek-v43-$(date +%F-%H%M)/
+cp -r data/uploads ~/eximera-yedek-v43-$(date +%F-%H%M)/uploads 2>/dev/null
+ls -la ~/eximera-yedek-v43-$(date +%F-%H%M)/
+# → eximera.sqlite wxm.sqlite portal.sqlite (+ varsa ship.sqlite, uploads/) — hepsi burada olmalı
+#   (v42 canlıda ship.sqlite YOKTUR — v43 ilk boot'ta otomatik oluşur, kayıp değildir)
 ```
 
 ### A-2) Parçaları GitHub'dan indir + birleştir + sha DOĞRULA
@@ -65,7 +67,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e
+51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -75,7 +77,7 @@ Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelme
 ```bash
 find . -mindepth 1 -maxdepth 1 ! -name 'data' ! -name '.env' -exec rm -rf {} +
 ls -la          # → yalnız data/ (+ .env varsa) kalmalı
-ls data/        # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/)
+ls data/        # → eximera.sqlite wxm.sqlite portal.sqlite (+ uploads/) — ship.sqlite burada YOK (A-6'da oluşacak)
 ```
 
 ### A-4) Taze paketi aç — canlı veri korunur
@@ -126,6 +128,12 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 
 # Portal verisi korunmuş mu:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
+
+# v43 YENİ — ship.sqlite ilk boot'ta otomatik oluşmalı (şema v1, 9 tablo):
+ls data/ship.sqlite
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
+# → ship şema: 1
+# → ship tablolar: ship_agencies,ship_audit,ship_operation_events,ship_operations,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -158,7 +166,23 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
    - Alıcı hesabıyla girişte aynı sekmede gözetim + numune kayıtları
      **salt-okunur** görünür (kayıt yoksa uydurma gösterilmez); alıcıdan
      yazma isteği **403** döner.
-7. **v42 YENİ — Admin paneli yüzeyi (canlı test geri bildirimi):**
+7. **v43 YENİ — Gemi Acentesi Portalı (S1 Paket 1):**
+   - Admin panelinde (İç Birim) sidebar'da **"Gemi Acentesi"** satırı (S1 rozeti)
+     → **Özet** stat kartları; **Acenteler** sekmesinden "+ Yeni Acente" ile gerçek
+     acente açılır (owner kullanıcı adı + parola **tek seferlik** gösterilir),
+   - **RFQ Talepleri** → "+ Yeni RFQ": genel + gemi (IMO/MMSI/LOA/beam/draft/GT/DWT)
+     + liman (terminal/berth/ETA/ETD) + yük (DG/IMO class) + **23 hizmet**
+     seçimi (adet/birim) formu; **Acentelere Gönder** ile seçilen acentelere gider,
+   - Acente hesabıyla **`/giris`** üzerinden girince otomatik **`/gemiacentesi`**
+     portalı açılır: Gelen Talepler → Teklif oluştur/gönder/revize →
+     Operasyonlarım (durum, ETA/ETB/ETD, not, zaman çizelgesi),
+   - **Teklif Karşılaştırma** (admin): hizmet bazlı yan yana matris, en düşük
+     **otomatik işaretli**; "Bu Teklifi Seç" **yetkili kullanıcı kararıdır**
+     (otomatik atama yok) → operasyon `EXM-SHIP-…` açılır,
+   - İzolasyon canlı kontrolü: A acentesi hesabıyla B acentesinin
+     teklif/operasyonuna API erişimi **404** dönmeli; acente award/acenteler/
+     audit uçlarında **403** görmeli (backend zorlar, menü gizlemek yetmez).
+8. **v42 — Admin paneli yüzeyi (canlı test geri bildirimi):**
    - Admin paneli → Alıcı Portalı Yönetimi → **"Teklif Talepleri"**:
      satıra tıklayınca **talep detayı** penceresi açılır (tüm alanlar +
      mevcut teklifler) ve **"Fiyatlandır"** ile Teklif Oluştur formu
@@ -189,7 +213,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine 03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e (v42) olmalı (yeni indirme GEREKMEZ)
+# → yine 51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28 (v43) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -284,7 +308,11 @@ Numune"** sekmesi (gözetim + numune ekleme/düzeltme, admin-only yazım) ve
 Raporlar ekranında **PDF** butonları. **v42 yeni:** "Teklif Talepleri" satırı
 tık → talep detayı + **Fiyatlandır** (Teklif Oluştur) ve "Siparişler" satırı
 tık → sipariş detayı + **Gözetim & Numune** paneli — iki yüzey de aynı
-portalRouter uçlarına bağlıdır.
+portalRouter uçlarına bağlıdır. **v43 yeni:** sidebar'da **"Gemi Acentesi"**
+sekmesi (S1): acente açma/kullanıcı yönetimi, RFQ oluşturma + acentelere
+gönderme, teklif karşılaştırma (en düşük otomatik işaretli) + **Bu Teklifi
+Seç** ile operasyon açma, operasyon takibi + iç notlar, Faaliyetler
+(ship audit) — tüm yazmalar ship_audit'e.
 
 ---
 
@@ -296,7 +324,8 @@ portalRouter uçlarına bağlıdır.
 pkill -f start-standalone || true
 cp ~/eximera-yedek-v42-*/eximera.sqlite data/eximera.sqlite
 cp ~/eximera-yedek-v42-*/wxm.sqlite data/wxm.sqlite
-cp ~/eximera-yedek-v42-*/portal.sqlite data/portal.sqlite
+cp ~/eximera-yedek-v43-*/portal.sqlite data/portal.sqlite
+cp ~/eximera-yedek-v43-*/ship.sqlite data/ship.sqlite 2>/dev/null || true  # yoksa ilk boot'ta oluşur
 bash scripts/restart.sh
 ```
 
@@ -321,9 +350,12 @@ curl -s https://ALANADINIZ/api/health
 | Excel/CSV/PDF indirilmiyor | Oturum çerezi gerekir — panelde oturum açıkken `<a>` linkine tıkla |
 | PDF bozuk/karakterler bozuk | Tarayıcı PDF görüntüleyicisinde değil indirilen dosyada bak; sorun sürerse log'a bak (`logs/eximera.log`) |
 | Portal şema 12 çıkmıyor | Restart edilmedi — `bash scripts/restart.sh` sonrası tekrar bak; sürüm boot'ta otomatik yükselir |
+| ship.sqlite oluşmadı / ship tabloları yok | İlk boot'ta otomatik kurulur — restart sonrası `ls data/ship.sqlite`; hâlâ yoksa log: `logs/eximera.log` |
+| Acente girişi /gemiacentesi yerine /portal'a gidiyor | Kullanıcı rolü ship_* değil — admin paneli → Gemi Acentesi → Acenteler → kullanıcı rolünü kontrol et |
 | Rapor "—" gösteriyor | O firmada veri yok (uydurma yok ilkesi) — veri girildikçe dolar |
 
 ---
 
 **Kaynak rehberler:** `docs/DEPLOY-GUZELHOSTIN.md` · `guncelleme.md` (BÖLÜM 0–6
-standart adımlar, BÖLÜM 8 admin kurulumu, BÖLÜM 30 v38 notları).
+standart adımlar, BÖLÜM 8 admin kurulumu, BÖLÜM 35 v43 notları) ·
+`docs/GEMI-ACENTESI-DENETIM.md` (v43 denetim + smoke kanıtları).

@@ -64,7 +64,7 @@ export class MySQLStore {
   /** SQLite DatabaseSync uyumlu async wrapper — router'lar db.db.prepare() kullanabilir */
   db: MySQLDbWrapper;
 
-  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' }) {
+  constructor(public config: { host: string; port: number; user: string; password: string; database: string; role?: 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' }) {
     this.pool = createPool({
       host: config.host,
       port: config.port,
@@ -96,7 +96,116 @@ export class MySQLStore {
     if (this.config.role === 'wxm') await this.ensureWxmSchema();
     if (this.config.role === 'portal') await this.ensurePortalSchema();
     if (this.config.role === 'uretici' || this.config.role === 'hizmet') await this.ensureWorkSchema();
+    if (this.config.role === 'ship') await this.ensureShipSchema();
     await this.pool.query('SET FOREIGN_KEY_CHECKS=1');
+  }
+
+
+  /** Ship Agency Portal şeması (v43) — RFQ→Teklif→Karşılaştırma→Award→Operasyon. */
+  private async ensureShipSchema() {
+    await this.pool.query(`
+      CREATE TABLE IF NOT EXISTS ship_agencies(
+        id VARCHAR(64) PRIMARY KEY,
+        name VARCHAR(200) NOT NULL,
+        legal_name VARCHAR(200) NULL, country VARCHAR(80) NULL, city VARCHAR(80) NULL, address VARCHAR(300) NULL,
+        website VARCHAR(200) NULL, email VARCHAR(160) NULL, phone VARCHAR(60) NULL, contact_person VARCHAR(120) NULL,
+        tax_id VARCHAR(60) NULL, company_reg_no VARCHAR(60) NULL, bank_info TEXT NULL, swift VARCHAR(30) NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD', ports TEXT NULL, service_regions TEXT NULL,
+        operation_types TEXT NULL, certificates TEXT NULL, notes TEXT NULL, active INT NOT NULL DEFAULT 1,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_rfqs(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_no VARCHAR(40) NOT NULL UNIQUE,
+        title VARCHAR(200) NULL, priority VARCHAR(20) NOT NULL DEFAULT 'normal',
+        op_type VARCHAR(40) NULL, direction VARCHAR(20) NOT NULL DEFAULT 'export',
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD', deadline VARCHAR(30) NULL, description TEXT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft',
+        vessel_name VARCHAR(120) NULL, imo VARCHAR(20) NULL, mmsi VARCHAR(20) NULL, vessel_type VARCHAR(60) NULL, flag VARCHAR(60) NULL,
+        loa DOUBLE NULL, beam DOUBLE NULL, draft DOUBLE NULL, gt DOUBLE NULL, dwt DOUBLE NULL, call_sign VARCHAR(20) NULL,
+        port_country VARCHAR(80) NULL, port_name VARCHAR(120) NULL, terminal VARCHAR(120) NULL, berth VARCHAR(60) NULL,
+        eta VARCHAR(30) NULL, etd VARCHAR(30) NULL, prev_port VARCHAR(120) NULL, next_port VARCHAR(120) NULL,
+        cargo_desc TEXT NULL, commodity VARCHAR(120) NULL, hs_code VARCHAR(30) NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
+        weight DOUBLE NULL, volume DOUBLE NULL, package_type VARCHAR(60) NULL, dangerous_goods VARCHAR(5) NOT NULL DEFAULT '',
+        imo_class VARCHAR(60) NULL, special_handling TEXT NULL, attachments_note VARCHAR(300) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_rfqs_status (status, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_rfq_agencies(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'sent', viewed_at VARCHAR(30) NULL, quoted_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_rfq_agency (rfq_id, agency_id),
+        INDEX idx_rfq_agencies_agency (agency_id, status),
+        CONSTRAINT fk_rfq_agencies_rfq FOREIGN KEY (rfq_id) REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+        CONSTRAINT fk_rfq_agencies_agency FOREIGN KEY (agency_id) REFERENCES ship_agencies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_rfq_services(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        service_key VARCHAR(60) NOT NULL, description VARCHAR(500) NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
+        required INT NOT NULL DEFAULT 1,
+        INDEX idx_rfq_services_rfq (rfq_id),
+        CONSTRAINT fk_rfq_services_rfq FOREIGN KEY (rfq_id) REFERENCES ship_rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_quotations(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        quote_no VARCHAR(40) NOT NULL, revision INT NOT NULL DEFAULT 1,
+        status VARCHAR(30) NOT NULL DEFAULT 'draft', currency VARCHAR(10) NOT NULL DEFAULT 'USD',
+        subtotal DOUBLE NOT NULL DEFAULT 0, tax_amount DOUBLE NOT NULL DEFAULT 0,
+        extra_amount DOUBLE NOT NULL DEFAULT 0, total DOUBLE NOT NULL DEFAULT 0,
+        validity VARCHAR(30) NULL, payment_terms VARCHAR(500) NULL, included_services VARCHAR(1000) NULL,
+        excluded_services VARCHAR(1000) NULL, notes VARCHAR(2000) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_quotes_rfq (rfq_id, agency_id, revision),
+        CONSTRAINT fk_quotes_rfq FOREIGN KEY (rfq_id) REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+        CONSTRAINT fk_quotes_agency FOREIGN KEY (agency_id) REFERENCES ship_agencies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_quotation_items(
+        id VARCHAR(64) PRIMARY KEY,
+        quotation_id VARCHAR(64) NOT NULL,
+        service_key VARCHAR(60) NULL, description VARCHAR(300) NOT NULL,
+        quantity DOUBLE NOT NULL DEFAULT 1, unit VARCHAR(20) NULL,
+        unit_price DOUBLE NOT NULL DEFAULT 0, line_total DOUBLE NOT NULL DEFAULT 0,
+        INDEX idx_quote_items (quotation_id),
+        CONSTRAINT fk_quote_items_quote FOREIGN KEY (quotation_id) REFERENCES ship_quotations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_operations(
+        id VARCHAR(64) PRIMARY KEY,
+        op_no VARCHAR(40) NOT NULL UNIQUE,
+        rfq_id VARCHAR(64) NULL, quotation_id VARCHAR(64) NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'created', op_type VARCHAR(40) NULL, direction VARCHAR(20) NULL,
+        vessel_name VARCHAR(120) NULL, imo VARCHAR(20) NULL, port_name VARCHAR(120) NULL, port_country VARCHAR(80) NULL,
+        terminal VARCHAR(120) NULL, berth VARCHAR(60) NULL, cargo_desc TEXT NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
+        eta VARCHAR(30) NULL, etb VARCHAR(30) NULL, etd VARCHAR(30) NULL, ata VARCHAR(30) NULL, atb VARCHAR(30) NULL, atd VARCHAR(30) NULL,
+        responsible_officer VARCHAR(120) NULL, internal_notes TEXT NULL, agency_notes TEXT NULL,
+        awarded_total DOUBLE NULL, awarded_currency VARCHAR(10) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_ops_agency (agency_id, status),
+        CONSTRAINT fk_ops_agency FOREIGN KEY (agency_id) REFERENCES ship_agencies(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_operation_events(
+        id VARCHAR(64) PRIMARY KEY,
+        operation_id VARCHAR(64) NOT NULL,
+        event VARCHAR(40) NOT NULL, note VARCHAR(500) NULL, actor VARCHAR(64) NULL, actor_role VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_op_events (operation_id, created_at),
+        CONSTRAINT fk_op_events_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_audit(
+        id VARCHAR(64) PRIMARY KEY,
+        action VARCHAR(60) NOT NULL,
+        agency_id VARCHAR(64) NULL, agency_name VARCHAR(200) NULL, actor VARCHAR(64) NULL,
+        payload TEXT NOT NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ship_audit (created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
+    `);
   }
 
   /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */

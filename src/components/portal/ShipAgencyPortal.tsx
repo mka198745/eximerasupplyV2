@@ -1,0 +1,807 @@
+/**
+ * EXIMERA Ship Agency Portal — Acente yüzü (v43, S1 Paket 1)
+ *
+ * /gemiacentesi rotasında çalışır; birleşik giriş (/giris) ship_agency_* rollerini
+ * portal-resolve ile buraya yönlenir. Oturum + passkey altyapısı paylaşıktır
+ * (/api/storage/login). Veri uçları /api/shipagency/* — acente izolasyonu
+ * backend'de zorlanır; EXIMERA iç notları acente yüzeyinde asla görünmez.
+ * S1 kapsamı: Dashboard · RFQ Talepleri (+Teklif Hazırla/Revize) · Tekliflerim ·
+ * Operasyonlarım (durum/ETA-ETD/timeline) · Şirket Profili. Port Call event'leri,
+ * PDA/FDA, belge kasası ve mesajlar S1 Paket 2+ fazlarında eklenir.
+ */
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Anchor, Gauge, FileText, ReceiptText, Ship as ShipIcon, Building2, LogOut, Menu, X,
+  ChevronRight, Plus, Check, RefreshCw, Send,
+} from 'lucide-react';
+import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
+import { cn } from '../../utils/cn';
+
+interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
+interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
+interface RfqDetail {
+  id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; description: string | null; status: string;
+  vessel: { name: string | null; imo: string | null; mmsi: string | null; type: string | null; flag: string | null; loa: number | null; beam: number | null; draft: number | null; gt: number | null; dwt: number | null; callSign: string | null };
+  port: { country: string | null; name: string | null; terminal: string | null; berth: string | null; eta: string | null; etd: string | null; prevPort: string | null; nextPort: string | null };
+  cargo: { description: string | null; commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null; weight: number | null; volume: number | null; packageType: string | null; dangerousGoods: boolean; imoClass: string | null; specialHandling: string | null };
+  services: { serviceKey: string; description: string | null; quantity: number | null; unit: string | null; required: boolean }[];
+  attachmentsNote: string | null; createdAt: string;
+  myQuote?: QuoteRow | null;
+}
+interface QuoteRow { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
+interface QuoteItem { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }
+interface OpRow { id: string; opNo: string; status: string; opType: string | null; direction: string | null; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; eta: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; awardedTotal: number | null; awardedCurrency: string | null; responsibleOfficer: string | null; agencyNotes: string | null; createdAt: string; updatedAt?: string; agencyName?: string }
+interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[] }
+
+const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
+const QUOTE_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Gönderildi', under_evaluation: 'Değerlendiriliyor', awarded: 'Kazandı', rejected: 'Kazanamadı', expired: 'Süresi Doldu' };
+const OP_STATUS_LABELS: Record<string, string> = { created: 'Operasyon Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival Planlama', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamamlandı', arrival: 'Gemi Varışı', pilot_boarding: 'Rıhtım/Kılavuz', berthing: 'Yanaşma', cargo_started: 'Yük Operasyonu Başladı', cargo_completed: 'Yük Operasyonu Bitti', documentation_completed: 'Dokümantasyon Tamamlandı', unberthing: 'Sözme', departure: 'Gemi Ayrılışı', final_accounts: 'Final Hesaplar Bekleniyor', settlement: 'Finansal Mutabakat', closed: 'Operasyon Kapandı', cancelled: 'İptal Edildi' };
+const AGENCY_OP_STATUSES = Object.keys(OP_STATUS_LABELS).filter(s => s !== 'closed' && s !== 'cancelled');
+const MY_STATUS_LABELS: Record<string, string> = { sent: 'Yeni', viewed: 'Görüntülendi', in_preparation: 'Hazırlanıyor', quoted: 'Teklif Verildi', awarded: 'Kazandınız', declined: 'Vazgeçtiniz' };
+const SERVICE_LABELS: Record<string, string> = { port_agency: 'Port Agency', husbandry: 'Husbandry Services', berthing_assist: 'Berthing Assistance', pilotage: 'Pilotage Coordination', tugboat: 'Tugboat Coordination', mooring: 'Mooring / Unmooring', loading_super: 'Loading Supervision', discharging_super: 'Discharging Supervision', cargo_survey: 'Cargo Survey', customs: 'Customs Coordination', crew_change: 'Crew Change', crew_transport: 'Crew Transportation', crew_medical: 'Crew Medical Assistance', fresh_water: 'Fresh Water Supply', bunkering: 'Bunkering Coordination', ship_chandler: 'Ship Chandler', waste_disposal: 'Waste Disposal', launch_boat: 'Launch Boat', security: 'Security Services', transportation: 'Transportation', warehousing: 'Warehousing', stevedoring: 'Stevedoring', other: 'Other Services' };
+const CAN_QUOTE = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing']);
+const CAN_OPS = new Set(['ship_agency_admin', 'ship_agency_ops']);
+
+function fmtDay(iso: string | null | undefined) { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } }
+function fmtDateTime(iso: string | null | undefined) { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } }
+function fmtMoney(n: number | null | undefined, cur: string | null | undefined) {
+  const v = Number(n ?? 0);
+  return `${v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`.trim();
+}
+function statusTone(status: string): string {
+  if (['awarded', 'closed', 'cargo_completed', 'departure'].includes(status)) return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+  if (['cancelled', 'rejected'].includes(status)) return 'bg-red-50 text-red-700 border-red-200';
+  if (['sent', 'viewed', 'draft'].includes(status)) return 'bg-blue-50 text-blue-700 border-blue-200';
+  return 'bg-amber-50 text-amber-700 border-amber-200';
+}
+
+export function ShipAgencyPortal() {
+  const [checking, setChecking] = useState(true);
+  const [authed, setAuthed] = useState(false);
+  const [me, setMe] = useState<ShipMe | null>(null);
+  const [activeNav, setActiveNav] = useState('dashboard');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [flashMsg, setFlashMsg] = useState('');
+
+  const flash = useCallback((m: string, err = false) => {
+    setFlashMsg(err ? `⚠ ${m}` : m);
+    setTimeout(() => setFlashMsg(''), 4000);
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title = 'SHIP AGENCY PORTAL — EXIMERA SUPPLY CHAIN';
+    let meta = document.head.querySelector('meta[name="robots"]');
+    if (!meta) { meta = document.createElement('meta'); meta.setAttribute('name', 'robots'); document.head.appendChild(meta); }
+    meta.setAttribute('content', 'noindex, nofollow');
+    return () => { meta!.setAttribute('content', 'index, follow'); };
+  }, []);
+
+  const loadMe = useCallback(async (): Promise<boolean> => {
+    try { const data = await apiRequest('/api/shipagency/me'); setMe(data); setAuthed(true); return true; }
+    catch { setAuthed(false); setMe(null); return false; }
+  }, []);
+
+  useEffect(() => { (async () => { try { await loadMe(); } finally { setChecking(false); } })(); }, [loadMe]);
+
+  const handleLogin = async (e: React.FormEvent, username: string, password: string, setLoginError: (m: string) => void, setLoginBusy: (b: boolean) => void) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!username.trim() || !password) { setLoginError('Kullanıcı adı ve parola girin.'); return; }
+    setLoginBusy(true);
+    try {
+      const loginData = await apiRequest('/api/storage/login', { method: 'POST', body: JSON.stringify({ username: username.trim(), password }) });
+      if (loginData?.passkeyRequired && loginData.challengeId && loginData.options) {
+        const { startAuthentication } = await import('@simplewebauthn/browser');
+        const assertion = await startAuthentication({ optionsJSON: loginData.options });
+        const verifyData = await apiRequest('/api/storage/passkey/portal-verify', { method: 'POST', body: JSON.stringify({ challengeId: loginData.challengeId, assertion }) });
+        if (typeof verifyData?.token === 'string') setStoredAuthToken(verifyData.token);
+      } else if (typeof loginData?.token === 'string') {
+        setStoredAuthToken(loginData.token);
+      }
+      const ok = await loadMe();
+      if (!ok) setLoginError('Portal oturumu kurulamadı — bu hesap Gemi Acentesi Portalı kullanıcısı olmayabilir.');
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Giriş başarısız.');
+    } finally { setLoginBusy(false); }
+  };
+
+  const handleLogout = async () => {
+    try { await apiRequest('/api/storage/logout', { method: 'POST' }); } catch { /* ignore */ }
+    clearStoredAuthToken();
+    window.location.assign('/giris');
+  };
+
+  if (checking) {
+    return <div className="min-h-screen bg-slate-950 flex items-center justify-center"><div className="text-slate-400 text-sm font-mono">EXIMERA SUPPLY CHAIN — SHIP AGENCY PORTAL</div></div>;
+  }
+
+  if (authed && me?.internal) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-slate-800 bg-slate-900/70 p-6 text-center space-y-3">
+          <Anchor className="mx-auto text-blue-400" size={32} />
+          <h1 className="text-lg font-extrabold text-white">EXIMERA İç Birimi</h1>
+          <p className="text-sm text-slate-400">Gemi Acentesi yönetimi admin panelindeki <b className="text-slate-200">Gemi Acentesi</b> modülünden yapılır. Acente portalına acente kullanıcılarıyla giriş yapılır.</p>
+          <button onClick={handleLogout} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Çıkış</button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authed || !me) {
+    return <LoginScreen onLogin={handleLogin} />;
+  }
+
+  const canQuote = CAN_QUOTE.has(me.user.role);
+  const canOps = CAN_OPS.has(me.user.role);
+  const navItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: Gauge },
+    { id: 'rfqs', label: 'RFQ Talepleri', icon: FileText },
+    { id: 'quotes', label: 'Tekliflerim', icon: ReceiptText },
+    { id: 'operations', label: 'Operasyonlarım', icon: ShipIcon },
+    { id: 'profile', label: 'Şirket Profili', icon: Building2 },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-100 flex">
+      <aside className={cn('fixed lg:static inset-y-0 left-0 z-40 w-64 bg-[#0B1F3A] border-r border-white/5 flex flex-col transition-transform', sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0')}>
+        <div className="h-16 flex items-center gap-2.5 px-5 border-b border-white/5">
+          <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white"><Anchor size={18} /></div>
+          <div className="leading-tight">
+            <div className="text-white text-sm font-bold tracking-wide">EXIMERA</div>
+            <div className="text-[10px] text-blue-400 font-mono tracking-[0.15em] uppercase">Ship Agency Portal</div>
+          </div>
+          <button className="ml-auto lg:hidden text-slate-500" onClick={() => setSidebarOpen(false)} aria-label="Menüyü kapat"><X size={18} /></button>
+        </div>
+        <nav className="flex-1 p-3 space-y-1">
+          {navItems.map(item => {
+            const Icon = item.icon;
+            return (
+              <button key={item.id} onClick={() => { setActiveNav(item.id); setSidebarOpen(false); }}
+                className={cn('w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors', activeNav === item.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-white/5')}>
+                <Icon size={16} /> {item.label}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="p-3 border-t border-white/5">
+          <button onClick={handleLogout} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-400 hover:text-red-400 hover:bg-white/5 transition-colors"><LogOut size={16} /> Çıkış Yap</button>
+        </div>
+      </aside>
+
+      {sidebarOpen && <div className="fixed inset-0 bg-black/50 z-30 lg:hidden" onClick={() => setSidebarOpen(false)} />}
+
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="h-16 bg-white border-b border-slate-200 flex items-center gap-3 px-4 lg:px-6 sticky top-0 z-20">
+          <button className="lg:hidden text-slate-700" onClick={() => setSidebarOpen(true)} aria-label="Menüyü aç"><Menu size={20} /></button>
+          <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+            <Anchor size={16} className="text-blue-600" />
+            <span className="hidden sm:inline">EXIMERA SHIP AGENCY — {me.agencyName}</span>
+            <span className="sm:hidden">Ship Agency</span>
+          </div>
+          <div className="ml-auto flex items-center gap-3">
+            <div className="text-right hidden sm:block">
+              <div className="text-xs font-bold text-slate-800">{me.user.username}</div>
+              <div className="text-[11px] text-slate-500">{me.user.roleLabel}</div>
+            </div>
+            <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center uppercase">{me.user.username.slice(0, 2)}</div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 lg:p-6 max-w-[1200px] w-full mx-auto">
+          {flashMsg && <div className="mb-4 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">{flashMsg}</div>}
+          {activeNav === 'dashboard' && <AgencyDashboard canQuote={canQuote} onGo={setActiveNav} />}
+          {activeNav === 'rfqs' && <MyRfqs canQuote={canQuote} flash={flash} onChanged={() => {}} />}
+          {activeNav === 'quotes' && <MyQuotes flash={flash} />}
+          {activeNav === 'operations' && <MyOperations canOps={canOps} flash={flash} />}
+          {activeNav === 'profile' && <ProfileScreen />}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+/* ── Giriş ekranı ── */
+function LoginScreen({ onLogin }: { onLogin: (e: React.FormEvent, u: string, p: string, setErr: (m: string) => void, setBusy: (b: boolean) => void) => void }) {
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  return (
+    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-6 relative overflow-hidden">
+      <div className="absolute left-1/2 -translate-x-1/2 top-0 w-[700px] h-[350px] rounded-full blur-[120px] pointer-events-none" style={{ background: 'rgba(31,94,255,0.12)' }} />
+      <div className="relative w-full max-w-md">
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-400 text-xs font-bold tracking-[0.2em] uppercase mb-4">
+            <Anchor size={16} /> EXIMERA SUPPLY CHAIN
+          </div>
+          <h1 className="text-2xl font-extrabold text-white tracking-tight">Gemi Acentesi Portalı</h1>
+          <p className="text-sm text-slate-400 mt-2">RFQ · Teklif · Operasyon — tek merkezden yönetilir.</p>
+        </div>
+        <form onSubmit={e => onLogin(e, username, password, setLoginError, setLoginBusy)} className="rounded-2xl border border-slate-800 bg-slate-900/70 backdrop-blur p-6 space-y-4">
+          {loginError && <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">{loginError}</div>}
+          <label className="block"><span className="block text-xs font-bold text-slate-400 mb-1">Kullanıcı Adı</span>
+            <input value={username} onChange={e => setUsername(e.target.value)} autoFocus className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+          <label className="block"><span className="block text-xs font-bold text-slate-400 mb-1">Parola</span>
+            <input type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" /></label>
+          <button type="submit" disabled={loginBusy} className="w-full px-4 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-60">{loginBusy ? 'Giriş yapılıyor…' : 'Giriş Yap'}</button>
+          <p className="text-xs text-slate-500 text-center">Hesabınız yok mu? EXIMERA iç birimi acente kaydınızı açar. Passkey kayıtlı hesaplarda güvenlik anahtarı doğrulaması istenir.</p>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* ── Dashboard ── */
+function AgencyDashboard({ canQuote, onGo }: { canQuote: boolean; onGo: (nav: string) => void }) {
+  const [data, setData] = useState<{ stats: Record<string, number>; upcoming: Record<string, unknown>[]; recentRfqs: Record<string, unknown>[] } | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    try { setData(await apiRequest('/api/shipagency/dashboard')); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Dashboard alınamadı.'); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>;
+  if (!data) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const s = data.stats;
+  const cards: [string, number | string, string][] = [
+    ['Yeni RFQ', s.rfqsNew ?? 0, 'text-blue-600'],
+    ['Teklif Bekleyen', s.rfqsAwaiting ?? 0, 'text-amber-600'],
+    ['Gönderilen Teklif', s.quotesSubmitted ?? 0, 'text-slate-700'],
+    ['Kazanılan Teklif', s.quotesAwarded ?? 0, 'text-emerald-600'],
+    ['Aktif Operasyon', s.opsActive ?? 0, 'text-sky-600'],
+    ['Geciken Operasyon', s.opsLate ?? 0, 'text-red-600'],
+  ];
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Acente Dashboard</h1>
+        <p className="mt-1 text-sm text-slate-500">Kendi şirket verileriniz — başka acentelerin kayıtları görünmez.</p>
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+        {cards.map(([label, value, tone]) => (
+          <div key={label} className="rounded-2xl border border-slate-200 bg-white p-5">
+            <div className="text-xs font-bold uppercase tracking-wider text-slate-500">{label}</div>
+            <div className={cn('mt-1 text-3xl font-extrabold', tone)}>{value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Yaklaşan ETA</h2>
+            <button onClick={() => onGo('operations')} className="text-xs font-bold text-blue-600 hover:text-blue-700">Operasyonlarım →</button>
+          </div>
+          {data.upcoming.length === 0 ? <p className="px-5 py-6 text-sm text-slate-400">Aktif operasyon yok.</p> : (
+            <ul className="divide-y divide-slate-100">
+              {data.upcoming.map((o, i) => (
+                <li key={i} className="px-5 py-3 flex items-center gap-3">
+                  <ShipIcon size={15} className="text-slate-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-slate-900">{String(o.op_no)}</div>
+                    <div className="text-xs text-slate-500">{String(o.vessel_name || '—')} · {String(o.port_name || '—')}</div>
+                  </div>
+                  <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', statusTone(String(o.status)))}>{OP_STATUS_LABELS[String(o.status)] || String(o.status)}</span>
+                  <span className="text-xs text-slate-500">ETA {fmtDay(String(o.eta || ''))}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Son RFQ Talepleri</h2>
+            <button onClick={() => onGo('rfqs')} className="text-xs font-bold text-blue-600 hover:text-blue-700">RFQ Talepleri →</button>
+          </div>
+          {data.recentRfqs.length === 0 ? <p className="px-5 py-6 text-sm text-slate-400">Henüz size gönderilen talep yok.</p> : (
+            <ul className="divide-y divide-slate-100">
+              {data.recentRfqs.map((r, i) => (
+                <li key={i} className="px-5 py-3 flex items-center gap-3">
+                  <FileText size={15} className="text-slate-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold text-slate-900">{String(r.rfq_no)}</div>
+                    <div className="text-xs text-slate-500">{String(r.title || '')}</div>
+                  </div>
+                  {canQuote && <span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', MY_STATUS_LABELS[String(r.my_status)] ? statusTone(String(r.my_status) === 'sent' ? 'sent' : 'in_preparation') : '')}>{MY_STATUS_LABELS[String(r.my_status)] || String(r.status)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── RFQ Talepleri + Teklif Hazırla ── */
+function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: string, err?: boolean) => void; onChanged: () => void }) {
+  const [rows, setRows] = useState<RfqRow[] | null>(null);
+  const [listQ, setListQ] = useState('');
+  const [detail, setDetail] = useState<RfqDetail | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [quoteFormOpen, setQuoteFormOpen] = useState(false);
+  const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
+    items: [{ serviceKey: 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
+  });
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const sp = new URLSearchParams({ page: '1', pageSize: '20' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      const r = await apiRequest('/api/shipagency/rfqs?' + sp.toString());
+      setRows(r.rfqs || []);
+    } catch { setRows([]); }
+  }, [listQ]);
+  useEffect(() => { const t = setTimeout(() => { void load(); }, listQ ? 300 : 0); return () => clearTimeout(t); }, [listQ]);
+
+  const openDetail = async (id: string) => {
+    setDetailBusy(true);
+    try { const r = await apiRequest(`/api/shipagency/rfqs/${id}`); setDetail(r); setQuoteFormOpen(false); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Talep açılamadı.', true); }
+    finally { setDetailBusy(false); }
+  };
+
+  const fillFromQuote = (q: QuoteRow | null) => {
+    if (q?.items?.length) {
+      setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: String(it.quantity), unit: it.unit || '', unitPrice: String(it.unitPrice) })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
+    } else {
+      setForm({ items: [{ serviceKey: detail?.services[0]?.serviceKey || 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '' });
+    }
+  };
+
+  const startQuote = (revision = false) => {
+    fillFromQuote(revision ? (detail?.myQuote || null) : null);
+    if (revision && detail?.myQuote) {
+      // revizyon: eski teklifin kalemleriyle YENİ taslak (eski silinmez)
+      void (async () => {
+        setBusy(true);
+        try {
+          const r = await apiRequest(`/api/shipagency/quotations/${detail.myQuote!.id}/revise`, { method: 'POST', body: JSON.stringify({}) });
+          flash(`Revizyon taslağı açıldı (rev ${r.revision}).`);
+          await openDetail(detail.id);
+          await load(); onChanged();
+          setQuoteFormOpen(true);
+        } catch (e) { flash(e instanceof Error ? e.message : 'Revizyon açılamadı.', true); }
+        finally { setBusy(false); }
+      })();
+    } else {
+      setQuoteFormOpen(true);
+    }
+  };
+
+  const saveQuote = async (submit: boolean) => {
+    if (!detail) return;
+    const items = form.items.filter(it => it.description.trim()).map(it => ({ serviceKey: it.serviceKey, description: it.description.trim(), quantity: Number(it.quantity) || 1, unit: it.unit || undefined, unitPrice: Number(it.unitPrice) || 0 }));
+    if (submit && items.length === 0) { flash('En az bir teklif kalemi girin.', true); return; }
+    setBusy(true);
+    try {
+      if (detail.myQuote && detail.myQuote.status === 'draft') {
+        await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, items }) });
+        if (submit) await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}/submit`, { method: 'POST', body: JSON.stringify({}) });
+        flash(submit ? 'Teklif gönderildi — EXIMERA değerlendirmeye aldı.' : 'Taslak güncellendi.');
+      } else {
+        const r = await apiRequest('/api/shipagency/quotations', { method: 'POST', body: JSON.stringify({ rfqId: detail.id, ...form, items, status: submit ? 'submitted' : 'draft' }) });
+        flash(submit ? `Teklif gönderildi: ${r.quoteNo}` : `Taslak kaydedildi: ${r.quoteNo}`);
+      }
+      setQuoteFormOpen(false);
+      await openDetail(detail.id);
+      await load(); onChanged();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Teklif kaydedilemedi.', true); }
+    finally { setBusy(false); }
+  };
+
+  const subtotal = form.items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+  const grand = subtotal + (Number(form.taxAmount) || 0) + (Number(form.extraAmount) || 0);
+
+  if (detail) {
+    const q = detail.myQuote;
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">← Geri</button>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{detail.rfqNo}</h1>
+          <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span>
+        </div>
+        {detailBusy && <p className="text-sm text-slate-500">Yükleniyor…</p>}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6 space-y-4">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">{detail.title}</h2>
+          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-8 gap-y-3 text-sm">
+            <div><dt className="text-slate-500">Operasyon Tipi</dt><dd className="font-semibold text-slate-900">{detail.opType || '—'}</dd></div>
+            <div><dt className="text-slate-500">Yön</dt><dd className="font-semibold text-slate-900">{detail.direction === 'import' ? 'İthalat' : detail.direction === 'transit' ? 'Transit' : 'İhracat'}</dd></div>
+            <div><dt className="text-slate-500">Son Teklif</dt><dd className="font-semibold text-slate-900">{fmtDay(detail.deadline)}</dd></div>
+            <div><dt className="text-slate-500">Para Birimi</dt><dd className="font-semibold text-slate-900">{detail.currency}</dd></div>
+            <div><dt className="text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900">{detail.vessel.name || '—'} {detail.vessel.imo ? `(IMO ${detail.vessel.imo})` : ''}</dd></div>
+            <div><dt className="text-slate-500">Tip/Bayrak</dt><dd className="font-semibold text-slate-900">{detail.vessel.type || '—'} / {detail.vessel.flag || '—'}</dd></div>
+            <div><dt className="text-slate-500">LOA / Beam / Draft</dt><dd className="font-semibold text-slate-900">{detail.vessel.loa ?? '—'} / {detail.vessel.beam ?? '—'} / {detail.vessel.draft ?? '—'}</dd></div>
+            <div><dt className="text-slate-500">GT / DWT</dt><dd className="font-semibold text-slate-900">{detail.vessel.gt ?? '—'} / {detail.vessel.dwt ?? '—'}</dd></div>
+            <div><dt className="text-slate-500">Liman</dt><dd className="font-semibold text-slate-900">{detail.port.name || '—'}, {detail.port.country || '—'}</dd></div>
+            <div><dt className="text-slate-500">Terminal / Berth</dt><dd className="font-semibold text-slate-900">{detail.port.terminal || '—'} / {detail.port.berth || '—'}</dd></div>
+            <div><dt className="text-slate-500">ETA / ETD</dt><dd className="font-semibold text-slate-900">{detail.port.eta || '—'} / {detail.port.etd || '—'}</dd></div>
+            <div><dt className="text-slate-500">Önceki/Sonraki Liman</dt><dd className="font-semibold text-slate-900">{detail.port.prevPort || '—'} → {detail.port.nextPort || '—'}</dd></div>
+            <div><dt className="text-slate-500">Yük</dt><dd className="font-semibold text-slate-900">{detail.cargo.description || '—'}</dd></div>
+            <div><dt className="text-slate-500">Miktar</dt><dd className="font-semibold text-slate-900">{detail.cargo.quantity ?? '—'} {detail.cargo.unit || ''}</dd></div>
+            <div><dt className="text-slate-500">Tehlikeli Yük</dt><dd className="font-semibold text-slate-900">{detail.cargo.dangerousGoods ? `Evet (IMO ${detail.cargo.imoClass || '?'})` : 'Hayır'}</dd></div>
+          </dl>
+          {detail.description && <p className="text-sm text-slate-600 whitespace-pre-wrap"><span className="font-bold">EXIMERA açıklaması:</span> {detail.description}</p>}
+          {detail.attachmentsNote && <p className="text-xs text-slate-500"><span className="font-bold">Ekler:</span> {detail.attachmentsNote}</p>}
+          <div className="rounded-xl border border-slate-200 overflow-hidden">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-2">Hizmet</th><th className="px-4 py-2">Açıklama</th><th className="px-4 py-2">Miktar</th><th className="px-4 py-2">Zorunlu</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {detail.services.length === 0 ? <tr><td colSpan={4} className="px-4 py-3 text-slate-400">Talep edilen hizmet listesi girilmemiş.</td></tr> :
+                  detail.services.map((sv, i) => (
+                    <tr key={i}><td className="px-4 py-2 font-semibold text-slate-900">{SERVICE_LABELS[sv.serviceKey] || sv.serviceKey}</td><td className="px-4 py-2 text-slate-600">{sv.description || '—'}</td><td className="px-4 py-2 text-slate-600">{sv.quantity ?? '—'} {sv.unit || ''}</td><td className="px-4 py-2">{sv.required ? <Check size={14} className="text-emerald-600" /> : <span className="text-slate-400 text-xs">opsiyonel</span>}</td></tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {canQuote && !['awarded', 'cancelled', 'rejected'].includes(detail.status) && (
+          <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
+            <div className="flex items-center justify-between mb-2">
+              <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Teklifim</h2>
+              {q?.status === 'draft' && <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-700">TASLAK — henüz gönderilmedi</span>}
+              {q && q.status !== 'draft' && <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', statusTone(q.status))}>{QUOTE_STATUS_LABELS[q.status] || q.status} · rev {q.revision}</span>}
+              <div className="flex gap-2">
+                {(!q || q.status === 'draft') && (
+                  <button onClick={() => { fillFromQuote(q || null); setQuoteFormOpen(o => !o); }} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1">
+                    <Plus size={14} /> {q?.status === 'draft' ? 'Taslağı Düzenle' : 'Teklif Hazırla'}
+                  </button>
+                )}
+                {q?.status === 'submitted' && (
+                  <button disabled={busy} onClick={() => startQuote(true)} className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold flex items-center gap-1">
+                    <RefreshCw size={14} /> Revize Et
+                  </button>
+                )}
+              </div>
+            </div>
+            {q && q.status !== 'draft' && (
+              <div className="text-sm text-slate-700">
+                Gönderilen: <b>{fmtMoney(q.total, q.currency)}</b> · Geçerlilik: {q.validity || '—'} · Ödeme: {q.paymentTerms || '—'}
+              </div>
+            )}
+            {quoteFormOpen && (
+              <div className="mt-3 space-y-3">
+                {form.items.map((it, idx) => (
+                  <div key={idx} className="rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+                    <label className="text-[11px] text-slate-500 col-span-2">Hizmet
+                      <select value={it.serviceKey} onChange={e => { const items = [...form.items]; items[idx].serviceKey = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5">
+                        {Object.entries(SERVICE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                      </select></label>
+                    <label className="text-[11px] text-slate-500 col-span-2">Açıklama
+                      <input value={it.description} onChange={e => { const items = [...form.items]; items[idx].description = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="hizmet detayı" /></label>
+                    <label className="text-[11px] text-slate-500">Miktar
+                      <input type="number" min="0" step="any" value={it.quantity} onChange={e => { const items = [...form.items]; items[idx].quantity = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                    <label className="text-[11px] text-slate-500">Birim
+                      <input value={it.unit} onChange={e => { const items = [...form.items]; items[idx].unit = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="adet/saat/gün" /></label>
+                    <label className="text-[11px] text-slate-500">Birim Fiyat
+                      <input type="number" min="0" step="any" value={it.unitPrice} onChange={e => { const items = [...form.items]; items[idx].unitPrice = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                    <div className="text-[11px] text-slate-500 col-span-2">Kalem Toplamı: <b className="text-slate-800">{fmtMoney((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), form.currency)}</b></div>
+                    {form.items.length > 1 && <button onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })} className="text-[11px] font-bold text-red-600 hover:underline justify-self-end">Kalemi Sil</button>}
+                  </div>
+                ))}
+                <button onClick={() => setForm({ ...form, items: [...form.items, { serviceKey: 'other', description: '', quantity: '1', unit: '', unitPrice: '' }] })} className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"><Plus size={13} /> Kalem Ekle</button>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <label className="text-[11px] text-slate-500">Vergi<input type="number" min="0" step="any" value={form.taxAmount} onChange={e => setForm({ ...form, taxAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                  <label className="text-[11px] text-slate-500">Ek Masraf<input type="number" min="0" step="any" value={form.extraAmount} onChange={e => setForm({ ...form, extraAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                  <label className="text-[11px] text-slate-500">Geçerlilik<input value={form.validity} onChange={e => setForm({ ...form, validity: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="2026-02-28" /></label>
+                  <label className="text-[11px] text-slate-500">Para Birimi<select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5"><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+                  <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-4">Ödeme Koşulları<input value={form.paymentTerms} onChange={e => setForm({ ...form, paymentTerms: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="%50 avans / %50 teslimde" /></label>
+                  <label className="text-[11px] text-slate-500 col-span-2">Dahil Olan Hizmetler<textarea value={form.includedServices} onChange={e => setForm({ ...form, includedServices: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                  <label className="text-[11px] text-slate-500 col-span-2">Hariç Tutulan Hizmetler<textarea value={form.excludedServices} onChange={e => setForm({ ...form, excludedServices: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                  <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-4">Açıklama<textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="text-sm font-bold text-slate-900">Ara Toplam {fmtMoney(subtotal, form.currency)} · Genel Toplam <span className="text-blue-700">{fmtMoney(grand, form.currency)}</span></div>
+                  <div className="flex gap-2">
+                    <button onClick={() => setQuoteFormOpen(false)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-600 text-xs font-bold">Vazgeç</button>
+                    {!q || q.status === 'draft' ? (
+                      <>
+                        <button disabled={busy} onClick={() => saveQuote(false)} className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold disabled:opacity-50">Taslak Kaydet</button>
+                        <button disabled={busy} onClick={() => saveQuote(true)} className="px-4 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50 flex items-center gap-1"><Send size={13} /> {busy ? 'Gönderiliyor…' : 'Teklifi Gönder'}</button>
+                      </>
+                    ) : (
+                      <button disabled={busy} onClick={() => saveQuote(false)} className="px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold disabled:opacity-50">Taslağı Kaydet</button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+        {!canQuote && <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-500">Teklif hazırlama rolünüzde değil — görüşmek için acente yöneticinizle iletişime geçin.</div>}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">RFQ Talepleri</h1>
+        <p className="mt-1 text-sm text-slate-500">EXIMERA'nın size gönderdiği fiyat talepleri — detaya girip teklif hazırlayın.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={listQ} onChange={e => setListQ(e.target.value)} placeholder="Talep no / gemi / liman ara…" className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Henüz size gönderilen fiyat talebi yok — EXIMERA talep gönderdikçe burada görünür.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-3">Talep</th><th className="px-5 py-3">Gemi / Liman</th><th className="px-5 py-3">Miktar</th><th className="px-5 py-3">Son Tarih</th><th className="px-5 py-3">Durumum</th><th className="px-5 py-3"></th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(r => (
+                  <tr key={r.id} className="bg-white hover:bg-slate-50 cursor-pointer" onClick={() => openDetail(r.id)}>
+                    <td className="px-5 py-3"><div className="font-mono font-bold text-slate-900">{r.rfqNo}</div><div className="text-xs text-slate-500">{r.title}</div></td>
+                    <td className="px-5 py-3 text-slate-600">{r.vesselName || '—'}<div className="text-xs text-slate-400">{r.portName || '—'}, {r.portCountry || ''}</div></td>
+                    <td className="px-5 py-3 text-slate-600">{r.quantity ?? '—'} {r.unit || ''}</td>
+                    <td className="px-5 py-3 text-slate-500">{fmtDay(r.deadline)}</td>
+                    <td className="px-5 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', statusTone(r.myStatus === 'sent' ? 'sent' : r.myStatus === 'quoted' ? 'cargo_completed' : r.myStatus === 'awarded' ? 'awarded' : r.status))}>{MY_STATUS_LABELS[r.myStatus || ''] || RFQ_STATUS_LABELS[r.status] || r.status}</span></td>
+                    <td className="px-5 py-3 text-right"><ChevronRight size={16} className="inline text-slate-400" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Tekliflerim ── */
+function MyQuotes({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<QuoteRow[] | null>(null);
+  const load = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/quotations?page=1&pageSize=30'); setRows(r.quotations || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Teklifler alınamadı.', true); setRows([]); }
+  }, [flash]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Tekliflerim</h1>
+        <p className="mt-1 text-sm text-slate-500">Gönderdiğiniz teklifler ve durumları — kalemler RFQ detayından görüntülenir.</p>
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Henüz teklif vermediniz — RFQ Talepleri'nden başlayın.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-3">Teklif</th><th className="px-5 py-3">RFQ</th><th className="px-5 py-3">Toplam</th><th className="px-5 py-3">Rev</th><th className="px-5 py-3">Durum</th><th className="px-5 py-3">Güncelleme</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(r => (
+                  <tr key={r.id} className="bg-white hover:bg-slate-50">
+                    <td className="px-5 py-3 font-mono font-bold text-slate-900">{r.quoteNo}</td>
+                    <td className="px-5 py-3 text-slate-600">{r.rfqNo || '—'}<div className="text-xs text-slate-400">{r.rfqTitle || ''}</div></td>
+                    <td className="px-5 py-3 font-bold text-slate-900">{fmtMoney(r.total, r.currency)}</td>
+                    <td className="px-5 py-3 text-slate-500">{r.revision}</td>
+                    <td className="px-5 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', statusTone(r.status))}>{QUOTE_STATUS_LABELS[r.status] || r.status}</span></td>
+                    <td className="px-5 py-3 text-slate-500">{fmtDateTime(r.updatedAt || r.createdAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Operasyonlarım ── */
+function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<OpRow[] | null>(null);
+  const [listQ, setListQ] = useState('');
+  const [detail, setDetail] = useState<OpDetail | null>(null);
+  const [detailBusy, setDetailBusy] = useState(false);
+  const [newStatus, setNewStatus] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+  const [sched, setSched] = useState({ eta: '', etb: '', etd: '' });
+  const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const sp = new URLSearchParams({ page: '1', pageSize: '20' });
+      if (listQ.trim()) sp.set('q', listQ.trim());
+      const r = await apiRequest('/api/shipagency/operations?' + sp.toString());
+      setRows(r.operations || []);
+    } catch { setRows([]); }
+  }, [listQ]);
+  useEffect(() => { const t = setTimeout(() => { void load(); }, listQ ? 300 : 0); return () => clearTimeout(t); }, [listQ]);
+
+  const openDetail = async (id: string) => {
+    setDetailBusy(true);
+    try {
+      const r = await apiRequest(`/api/shipagency/operations/${id}`);
+      setDetail(r); setNewStatus(r.status); setSched({ eta: r.eta || '', etb: r.etb || '', etd: r.etd || '' }); setNotes(r.agencyNotes || '');
+    } catch (e) { flash(e instanceof Error ? e.message : 'Operasyon açılamadı.', true); }
+    finally { setDetailBusy(false); }
+  };
+
+  const updateStatus = async () => {
+    if (!detail || !newStatus) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/shipagency/operations/${detail.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: newStatus, note: statusNote }) });
+      flash(`Operasyon durumu: ${OP_STATUS_LABELS[newStatus] || newStatus}`);
+      setStatusNote('');
+      await openDetail(detail.id); await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Durum güncellenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const saveSchedule = async () => {
+    if (!detail) return;
+    setBusy(true);
+    try {
+      const r = await apiRequest(`/api/shipagency/operations/${detail.id}/schedule`, { method: 'PATCH', body: JSON.stringify(sched) });
+      flash(`Tarihler güncellendi${r.fields?.length ? `: ${r.fields.join(', ')}` : ''}.`);
+      await openDetail(detail.id); await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Tarih güncellenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const saveNotes = async () => {
+    if (!detail) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/shipagency/operations/${detail.id}/notes`, { method: 'PATCH', body: JSON.stringify({ agencyNotes: notes }) });
+      flash('Acente notları kaydedildi.');
+      await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Notlar kaydedilemedi.', true); }
+    finally { setBusy(false); }
+  };
+
+  if (detail) {
+    return (
+      <div className="space-y-5">
+        <div className="flex items-center gap-3">
+          <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">← Geri</button>
+          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{detail.opNo}</h1>
+          <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
+        </div>
+        {detailBusy && <p className="text-sm text-slate-500">Yükleniyor…</p>}
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-8 gap-y-3 text-sm">
+            <div><dt className="text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900">{detail.vesselName || '—'} {detail.imo ? `(IMO ${detail.imo})` : ''}</dd></div>
+            <div><dt className="text-slate-500">Liman</dt><dd className="font-semibold text-slate-900">{detail.portName || '—'}, {detail.portCountry || ''}</dd></div>
+            <div><dt className="text-slate-500">Terminal/Berth</dt><dd className="font-semibold text-slate-900">{detail.terminal || '—'} / {detail.berth || '—'}</dd></div>
+            <div><dt className="text-slate-500">Yük</dt><dd className="font-semibold text-slate-900">{detail.cargoDesc || '—'}</dd></div>
+            <div><dt className="text-slate-500">Miktar</dt><dd className="font-semibold text-slate-900">{detail.quantity ?? '—'} {detail.unit || ''}</dd></div>
+            <div><dt className="text-slate-500">Seçilen Teklif Tutarı</dt><dd className="font-semibold text-slate-900">{fmtMoney(detail.awardedTotal, detail.awardedCurrency)}</dd></div>
+            <div><dt className="text-slate-500">Sorumlu (EXIMERA)</dt><dd className="font-semibold text-slate-900">{detail.responsibleOfficer || '—'}</dd></div>
+            <div><dt className="text-slate-500">Operasyon Tipi</dt><dd className="font-semibold text-slate-900">{detail.opType || '—'}</dd></div>
+          </dl>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Tarihler (ETA/ETB/ETD)</h2>
+          {canOps ? (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <label className="text-xs text-slate-500">ETA<input value={sched.eta} onChange={e => setSched({ ...sched, eta: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="2026-01-20T08:00" /></label>
+                <label className="text-xs text-slate-500">ETB<input value={sched.etb} onChange={e => setSched({ ...sched, etb: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                <label className="text-xs text-slate-500">ETD<input value={sched.etd} onChange={e => setSched({ ...sched, etd: e.target.value })} className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
+                <div className="flex items-end"><button disabled={busy} onClick={saveSchedule} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Tarihleri Kaydet</button></div>
+              </div>
+              <div className="mt-4 border-t border-slate-100 pt-4">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Durum Güncelle</h3>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select value={newStatus} onChange={e => setNewStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs">
+                    {AGENCY_OP_STATUSES.map(k => <option key={k} value={k}>{OP_STATUS_LABELS[k]}</option>)}
+                  </select>
+                  <input value={statusNote} onChange={e => setStatusNote(e.target.value)} placeholder="not (opsiyonel)" className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
+                  <button disabled={busy} onClick={updateStatus} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Durumu Güncelle</button>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1.5">Kapatma/iptal EXIMERA iç birımı içindir.</p>
+              </div>
+            </>
+          ) : <p className="text-sm text-slate-500">Operasyon güncelleme rolünüzde değil — salt-okunur görüntülüyorsunuz.</p>}
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Operasyon Timeline</h2>
+          {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
+            <ol className="relative border-l-2 border-slate-200 ml-2 space-y-4">
+              {detail.timeline.map((t, i) => (
+                <li key={i} className="ml-4">
+                  <span className="absolute -left-[9px] w-3.5 h-3.5 rounded-full bg-blue-600 ring-2 ring-white" />
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{OP_STATUS_LABELS[t.event] || t.event}</span>
+                    <span className="text-xs text-slate-400">{fmtDateTime(t.createdAt)}</span>
+                    <span className="text-[11px] text-slate-400">({t.actor}{t.role === 'admin' ? ' · EXIMERA' : ''})</span>
+                  </div>
+                  {t.note && <p className="text-sm text-slate-700 mt-1">{t.note}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+
+        {canOps && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">Acente Notları</h2>
+            <textarea value={notes} onChange={e => setNotes(e.target.value)} rows={3} className="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" placeholder="operasyon notlarınız…" />
+            <button disabled={busy} onClick={saveNotes} className="mt-2 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Notları Kaydet</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Operasyonlarım</h1>
+        <p className="mt-1 text-sm text-slate-500">EXIMERA'nın size atadığı operasyonlar — durum ve tarih güncellemelerini sisteme girin.</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={listQ} onChange={e => setListQ(e.target.value)} placeholder="Operasyon no / gemi / liman ara…" className="flex-1 min-w-[220px] px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500" />
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+        {rows === null ? <p className="px-5 py-8 text-center text-sm text-slate-400">Yükleniyor…</p> : rows.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-slate-400">Size atanmış operasyon yok — teklifiniz seçildiğinde operasyon otomatik açılır.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-3">Operasyon</th><th className="px-5 py-3">Gemi / Liman</th><th className="px-5 py-3">ETA</th><th className="px-5 py-3">Tutar</th><th className="px-5 py-3">Durum</th><th className="px-5 py-3"></th></tr></thead>
+              <tbody className="divide-y divide-slate-100">
+                {rows.map(r => (
+                  <tr key={r.id} className="bg-white hover:bg-slate-50 cursor-pointer" onClick={() => openDetail(r.id)}>
+                    <td className="px-5 py-3 font-mono font-bold text-slate-900">{r.opNo}</td>
+                    <td className="px-5 py-3 text-slate-600">{r.vesselName || '—'}<div className="text-xs text-slate-400">{r.portName || '—'}, {r.portCountry || ''}</div></td>
+                    <td className="px-5 py-3 text-slate-500">{fmtDay(r.eta)}</td>
+                    <td className="px-5 py-3 font-bold text-slate-900">{fmtMoney(r.awardedTotal, r.awardedCurrency)}</td>
+                    <td className="px-5 py-3"><span className={cn('text-[11px] font-bold px-2 py-0.5 rounded-full border', statusTone(r.status))}>{OP_STATUS_LABELS[r.status] || r.status}</span></td>
+                    <td className="px-5 py-3 text-right"><ChevronRight size={16} className="inline text-slate-400" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/* ── Şirket Profili ── */
+function ProfileScreen() {
+  const [data, setData] = useState<{ agency: Record<string, string | null> } | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    (async () => {
+      try { setData(await apiRequest('/api/shipagency/profile')); }
+      catch (e) { setError(e instanceof Error ? e.message : 'Profil alınamadı.'); }
+    })();
+  }, []);
+  if (error) return <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>;
+  if (!data) return <p className="text-sm text-slate-400">Yükleniyor…</p>;
+  const a = data.agency;
+  const rows: [string, string | null][] = [
+    ['Acente Adı', a.name], ['Ticari Unvan', a.legal_name], ['Ülke/Şehir', `${a.country || '—'} / ${a.city || '—'}`],
+    ['Adres', a.address], ['Web', a.website], ['E-posta', a.email], ['Telefon', a.phone],
+    ['Yetkili', a.contact_person], ['Vergi No', a.tax_id], ['Para Birimi', a.currency],
+    ['Hizmet Verdiği Limanlar', a.ports], ['Hizmet Bölgeleri', a.service_regions], ['Operasyon Türleri', a.operation_types],
+    ['Sertifikalar', a.certificates], ['Banka / SWIFT', `${a.bank_info || '—'} ${a.swift ? `(${a.swift})` : ''}`],
+  ];
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-xl lg:text-2xl font-extrabold text-slate-900 tracking-tight">Şirket Profili</h1>
+        <p className="mt-1 text-sm text-slate-500">Acente kayıt bilgileriniz — güncelleme taleplerini EXIMERA iç birımına iletin.</p>
+      </div>
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
+          {rows.map(([k, v]) => <div key={k}><dt className="text-slate-500">{k}</dt><dd className="font-semibold text-slate-900 whitespace-pre-wrap">{v || '—'}</dd></div>)}
+        </dl>
+      </div>
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import { passwordlessAdminConfig } from './passwordlessAccess';
 import { ADMIN_KEYS, PUBLIC_KEYS, PREF_KEYS, ConflictError, getMainStore, getWxmStore, getPortalStore, getWorkStore } from './database';
 import { LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MINUTES, LOGIN_IP_PER_MINUTE } from './portalRouter';
 import { WORK_ROLE_LABELS, WORK_SECTORS } from './workPortalRouter';
+import { SHIP_ROLE_LABELS } from './shipRouter';
 import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints, hasUserPasskeys, startLoginChallenge, takeChallenge, verifyPasskeyAssertion } from './adminAuth';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 
@@ -243,6 +244,11 @@ storageRouter.get('/portal-resolve', async (req,res) => {
       : undefined;
     const sector = company?.sector && WORK_SECTORS.hizmet.has(company.sector) ? company.sector : null;
     res.json({ portal:'hizmet', sector, redirect: sector ? `/hizmet/${sector}` : '/hizmet', label:'Hizmet Sağlayıcı Portalı' });
+    return;
+  }
+  // Gemi Acentesi Portalı (v43 — S1): ship_agency_* rolleri /gemiacentesi'ne yönlenir.
+  if (role in SHIP_ROLE_LABELS) {
+    res.json({ portal:'shipagency', redirect:'/gemiacentesi', label:'Gemi Acentesi Portalı' });
     return;
   }
   // Alıcı portalı: work rolleri ve admin dışındaki tüm roller alıcı portal oturumu açar

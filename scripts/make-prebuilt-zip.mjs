@@ -11,7 +11,7 @@ import { createHash } from "node:crypto";
  *   - app/, src/, public/, scripts/, docs/
  *   - server.ts, next.config.ts, tsconfig.json
  *   - package.json, package-lock.json, .env.example, README.md, KURULUM.txt
- *   - data/eximera.sqlite  → içeriği hazır CMS veritabanı (WAL/SHM hariç)
+ *   - data/*.sqlite        → hazır CMS + portal + ship (Gemi Acentesi) DB seti (WAL/SHM hariç)
  *
  * Hariç: .env*, .git, .next/cache, tmp/, sqlite_/ (legacy), data/backups,
  *        *.sqlite-wal / *.sqlite-shm (çalışma zamanı dosyaları)
@@ -66,7 +66,7 @@ cpSync(path.join(root, ".next"), path.join(staging, ".next"), {
 
 // data/ → modüler SQLite seti (ANA çekirdek + WXM vitrin + PORTAL portal)
 mkdirSync(path.join(staging, "data"), { recursive: true });
-for (const dbFile of ["eximera.sqlite", "wxm.sqlite", "portal.sqlite"]) {
+for (const dbFile of ["eximera.sqlite", "wxm.sqlite", "portal.sqlite", "ship.sqlite"]) {
   const srcDb = path.join(root, "data", dbFile);
   if (existsSync(srcDb)) cpSync(srcDb, path.join(staging, "data", dbFile));
 }
@@ -129,7 +129,7 @@ sh(`zip -rq9 ${path.join(root, zipName)} . -x "eximerasupply-prebuilt.zip"`, { c
 const sizeMB = (statSync(path.join(root, zipName)).size / 1024 / 1024).toFixed(1);
 const nmMB = (execSync(`du -sm ${path.join(staging, "node_modules")}`).toString().trim().split("\t")[0]);
 console.log(`\n✓ ${zipName} üretildi (${sizeMB} MB)`);
-console.log(`  node_modules (prod): ${nmMB} MB · .next cache'siz · data/eximera.sqlite dahil`);
+console.log(`  node_modules (prod): ${nmMB} MB · .next cache'siz · data/*.sqlite dahil`);
 console.log(`  Staging: ${staging} (temizlemek için: rm -rf .build-staging)`);
 
 // 6) parçalara böl (GitHub 100MB blob limiti — hosting/parts/)

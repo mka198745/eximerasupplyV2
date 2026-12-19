@@ -32,7 +32,7 @@ import { ALL_SYSTEM_PAGES } from '../wxm/data/allSystemPages';
 import { DEFAULT_BLOG_POSTS, DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOG_TAGS } from '../wxm/data/defaultBlog';
 import { DEFAULT_ICON_LIBRARY } from '../wxm/data/defaultIconLibrary';
 
-export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet';
+export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship';
 
 export const PUBLIC_KEYS = new Set(['wxm_header','wxm_footer','wxm_themes','wxm_active_theme_id','wxm_pages','wxm_media','wxm_icon_library','wxm_blog_posts','wxm_blog_categories','wxm_blog_tags','wxm_blog_comments','wxm_blog_enabled']);
 export const PREF_KEYS = new Set(['eximera_theme','eximera_lang']);
@@ -58,6 +58,7 @@ export function sqlitePathFor(role: StoreRole): string {
   if (role === 'wxm') return process.env.SQLITE_WXM_PATH || path.join(dir, 'wxm.sqlite');
   if (role === 'uretici') return process.env.SQLITE_URETICI_PATH || path.join(dir, 'uretici.sqlite');
   if (role === 'hizmet') return process.env.SQLITE_HIZMET_PATH || path.join(dir, 'hizmet.sqlite');
+  if (role === 'ship') return process.env.SQLITE_SHIP_PATH || path.join(dir, 'ship.sqlite');
   return process.env.SQLITE_PORTAL_PATH || path.join(dir, 'portal.sqlite');
 }
 
@@ -67,6 +68,7 @@ export function mysqlDatabaseFor(role: StoreRole): string {
   if (role === 'wxm') return process.env.MYSQL_DATABASE_WXM || `${base}_wxm`;
   if (role === 'uretici') return process.env.MYSQL_DATABASE_URETICI || `${base}_uretici`;
   if (role === 'hizmet') return process.env.MYSQL_DATABASE_HIZMET || `${base}_hizmet`;
+  if (role === 'ship') return process.env.MYSQL_DATABASE_SHIP || `${base}_ship`;
   return process.env.MYSQL_DATABASE_PORTAL || `${base}_portal`;
 }
 
@@ -81,7 +83,7 @@ export class SQLiteStore {
     this.db = new DatabaseSync(filename);
     // main: users.company_id portal DB'deki companies'e işaret eder (çapraz-DB FK uygulanamaz)
     // → ana DB'de FK zorlaması kapalı; portal DB kendi iç FK'larını uygular.
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet'].includes(this.role) ? 'ON' : 'OFF'};`);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet', 'ship'].includes(this.role) ? 'ON' : 'OFF'};`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`);
     if (this.role === 'main') {
       this.db.exec(`
@@ -111,6 +113,74 @@ export class SQLiteStore {
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS app_state(scope TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL, PRIMARY KEY(scope,key));
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
+      `);
+    }
+    if (this.role === 'ship') {
+      // Ship Agency Portal — S1 Paket 1 (v43): çekirdek zincir RFQ → Teklif → Karşılaştırma
+      // → Award → Operasyon + acente kayıtları + audit. Para alanları 2 ondalığa yuvarlanır
+      // (MySQL göçünde DECIMAL(18,2)); tarihler UTC ISO saklanır. Soft delete: deleted_at.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS ship_agencies(
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, legal_name TEXT, country TEXT, city TEXT, address TEXT,
+          website TEXT, email TEXT, phone TEXT, contact_person TEXT, tax_id TEXT, company_reg_no TEXT,
+          bank_info TEXT, swift TEXT, currency TEXT NOT NULL DEFAULT 'USD', ports TEXT, service_regions TEXT,
+          operation_types TEXT, certificates TEXT, notes TEXT, active INTEGER NOT NULL DEFAULT 1,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE TABLE IF NOT EXISTS ship_rfqs(
+          id TEXT PRIMARY KEY, rfq_no TEXT UNIQUE NOT NULL, title TEXT, priority TEXT NOT NULL DEFAULT 'normal',
+          op_type TEXT, direction TEXT NOT NULL DEFAULT 'export', currency TEXT NOT NULL DEFAULT 'USD',
+          deadline TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'draft',
+          vessel_name TEXT, imo TEXT, mmsi TEXT, vessel_type TEXT, flag TEXT,
+          loa REAL, beam REAL, draft REAL, gt REAL, dwt REAL, call_sign TEXT,
+          port_country TEXT, port_name TEXT, terminal TEXT, berth TEXT, eta TEXT, etd TEXT, prev_port TEXT, next_port TEXT,
+          cargo_desc TEXT, commodity TEXT, hs_code TEXT, quantity REAL, unit TEXT, weight REAL, volume REAL,
+          package_type TEXT, dangerous_goods TEXT NOT NULL DEFAULT '', imo_class TEXT, special_handling TEXT,
+          attachments_note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_rfqs_status ON ship_rfqs(status, created_at);
+        CREATE TABLE IF NOT EXISTS ship_rfq_agencies(
+          id TEXT PRIMARY KEY, rfq_id TEXT NOT NULL REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL REFERENCES ship_agencies(id) ON DELETE CASCADE,
+          status TEXT NOT NULL DEFAULT 'sent', viewed_at TEXT, quoted_at TEXT,
+          created_at TEXT NOT NULL, UNIQUE(rfq_id, agency_id));
+        CREATE INDEX IF NOT EXISTS idx_rfq_agencies_agency ON ship_rfq_agencies(agency_id, status);
+        CREATE TABLE IF NOT EXISTS ship_rfq_services(
+          id TEXT PRIMARY KEY, rfq_id TEXT NOT NULL REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+          service_key TEXT NOT NULL, description TEXT, quantity REAL, unit TEXT, required INTEGER NOT NULL DEFAULT 1);
+        CREATE INDEX IF NOT EXISTS idx_rfq_services_rfq ON ship_rfq_services(rfq_id);
+        CREATE TABLE IF NOT EXISTS ship_quotations(
+          id TEXT PRIMARY KEY, rfq_id TEXT NOT NULL REFERENCES ship_rfqs(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL REFERENCES ship_agencies(id) ON DELETE CASCADE,
+          quote_no TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'draft', currency TEXT NOT NULL DEFAULT 'USD',
+          subtotal REAL NOT NULL DEFAULT 0, tax_amount REAL NOT NULL DEFAULT 0, extra_amount REAL NOT NULL DEFAULT 0, total REAL NOT NULL DEFAULT 0,
+          validity TEXT, payment_terms TEXT, included_services TEXT, excluded_services TEXT, notes TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_quotes_rfq ON ship_quotations(rfq_id, agency_id, revision);
+        CREATE TABLE IF NOT EXISTS ship_quotation_items(
+          id TEXT PRIMARY KEY, quotation_id TEXT NOT NULL REFERENCES ship_quotations(id) ON DELETE CASCADE,
+          service_key TEXT, description TEXT NOT NULL, quantity REAL NOT NULL DEFAULT 1, unit TEXT,
+          unit_price REAL NOT NULL DEFAULT 0, line_total REAL NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_quote_items ON ship_quotation_items(quotation_id);
+        CREATE TABLE IF NOT EXISTS ship_operations(
+          id TEXT PRIMARY KEY, op_no TEXT UNIQUE NOT NULL, rfq_id TEXT, quotation_id TEXT,
+          agency_id TEXT NOT NULL REFERENCES ship_agencies(id),
+          status TEXT NOT NULL DEFAULT 'created', op_type TEXT, direction TEXT,
+          vessel_name TEXT, imo TEXT, port_name TEXT, port_country TEXT, terminal TEXT, berth TEXT,
+          cargo_desc TEXT, quantity REAL, unit TEXT,
+          eta TEXT, etb TEXT, etd TEXT, ata TEXT, atb TEXT, atd TEXT,
+          responsible_officer TEXT, internal_notes TEXT, agency_notes TEXT,
+          awarded_total REAL, awarded_currency TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ops_agency ON ship_operations(agency_id, status);
+        CREATE TABLE IF NOT EXISTS ship_operation_events(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, note TEXT, actor TEXT, actor_role TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_op_events ON ship_operation_events(operation_id, created_at);
+        CREATE TABLE IF NOT EXISTS ship_audit(
+          id TEXT PRIMARY KEY, action TEXT NOT NULL, agency_id TEXT, agency_name TEXT,
+          actor TEXT, payload TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ship_audit ON ship_audit(created_at);
+        INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
       `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
@@ -895,6 +965,8 @@ export function getWxmStore(): DBStore { return getStoreSync('wxm'); }
 export function getPortalStore(): DBStore { return getStoreSync('portal'); }
 /** İş portalı depoları (Talep 28 P0): getWorkStore('uretici') → uretici.sqlite, ('hizmet') → hizmet.sqlite */
 export function getWorkStore(kind: 'uretici' | 'hizmet'): DBStore { return getStoreSync(kind); }
+/** Ship Agency Portal deposu (v43 — S1): getShipStore() → ship.sqlite */
+export function getShipStore(): DBStore { return getStoreSync('ship'); }
 /** Geriye dönük uyumluluk: getStore() = ana depo (users/sessions/audit/ürünler). */
 export function getStore(): DBStore { return getStoreSync('main'); }
 
@@ -905,7 +977,7 @@ export function recordsStoreFor(collection: string): DBStore {
 
 /** MySQL için async initialization — server.ts boot aşamasında çağrılır. Üç modülü de başlatır. */
 export async function initStore(): Promise<DBStore> {
-  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet'] as StoreRole[]) {
+  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet', 'ship'] as StoreRole[]) {
     if (initDone.has(role)) continue;
     if (isMySQL()) {
       const { MySQLStore } = await import('./mysqlStore');

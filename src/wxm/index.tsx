@@ -14,6 +14,7 @@ import { SecurityLogsView } from './views/SecurityLogsView';
 import { CustomScriptsView } from './views/CustomScriptsView';
 import { DatabaseModuleView } from './views/DatabaseModuleView';
 import { BuyerPortalView } from './views/BuyerPortalView';
+import { ShipAgencyView } from './views/ShipAgencyView';
 import { ProducerPortalView, ServicePortalView } from './views/WorkPortalAdminView';
 import { ApiZeroTrustView } from './views/ApiZeroTrustView';
 import { IconLibraryView } from './views/IconLibraryView';
@@ -366,6 +367,9 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
           )}
           {activeView === 'service_portal' && (
             <ServicePortalView />
+          )}
+          {activeView === 'shipagency_portal' && (
+            <ShipAgencyView />
           )}
           {activeView === 'performance' && (
             <PerformanceDashboardView pages={pages} />

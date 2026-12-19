@@ -12,9 +12,10 @@ import express, { type Express, type Request, type Response, type NextFunction }
 import path from "path";
 import fs from "fs";
 import { randomUUID } from "node:crypto";
-import { getMainStore, getWxmStore, getPortalStore } from "./database";
+import { getMainStore, getWxmStore, getPortalStore, getShipStore } from "./database";
 import { storageRouter, requireAdmin, adminSession, cookie } from "./storageRouter";
 import { portalRouter } from "./portalRouter";
+import { shipRouter } from "./shipRouter";
 import { createWorkPortalRouter } from "./workPortalRouter";
 import { apiV1Router } from "../api/v1/router";
 import {
@@ -41,13 +42,14 @@ export function createApiApp(): Express {
   app.use(express.json({ limit: "20mb" }));
 
   // ── Veritabanı & bilgi havuzu başlat ──────────────────────────────
-  getMainStore(); getWxmStore(); getPortalStore();
+  getMainStore(); getWxmStore(); getPortalStore(); getShipStore();
   void ensureKnowledgeSeeded();
 
   // ── Router mount'lar ───────────────────────────────────────────────
   app.use("/api/storage", storageRouter);
   app.use("/api/producer", createWorkPortalRouter("uretici"));
   app.use("/api/service", createWorkPortalRouter("hizmet"));
+  app.use("/api/shipagency", shipRouter);
   app.use("/api/portal", portalRouter);
   app.use("/api/v1", apiV1Router);
 

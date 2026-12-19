@@ -1722,11 +1722,116 @@ YOK (v12 yerinde) — yalnız uygulama dosyaları yenilenir.
 
 ---
 
+---
+
+## BÖLÜM 35 — v43: Gemi Acentesi Portalı (S1 Paket 1 — çekirdek zincir)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28`
+> **Kapsam:** Ship Agency Portal çekirdek zincir uçtan uca: RFQ → Teklif →
+> Karşılaştırma → Onay/Award → Operasyon + acente yönetimi + audit. AI kural
+> tabanlıdır (harici LLM bağımlılığı yok — sonraki paket).
+> **Yeni veri katmanı:** `ship.sqlite` (şema v1, 9 tablo) + MySQL modda
+> `eximera_ship` DB (mysqlStore.ensureShipSchema — ilk boot'ta otomatik kurulur).
+
+### 35.0) Ne ekledi? (kullanıcı dili)
+
+- **Yeni portal yüzü `/gemiacentesi`:** Acente hesapları artık **aynı Portal
+  Girişi** (`/giris`) üzerinden girer; sistem rolünü çözümler ve acente
+  hesabını otomatik **Gemi Acentesi Portalı**'na yönlendirir (portal-resolve
+  artık `shipagency` portalını da tanır). Acente yüzü: Özet (dashboard),
+  Gelen Talepler (RFQ), Tekliflerim (taslak/gönder/revize), Operasyonlarım
+  (durum güncelleme, ETA/ETB/ETD, notlar, zaman çizelgesi), Profilim.
+- **Admin paneli — "Gemi Acentesi" sekmesi (S1):** 6 sekme: Özet stat
+  kartları, Acenteler (yeni acente açma: owner hesabı + parola tek gösterim),
+  RFQ Talepleri (genel + gemi IMO/MMSI/LOA… + liman + yük/DG + **23 hizmet**
+  seçimi + acentelere gönderme), Teklif Karşılaştırma (hizmet bazlı yan yana
+  matris, en düşük otomatik işaretli — **seçim yetkili kullanıcı kararır**,
+  otomatik atama yok), Operasyonlar (detay + durum + iç notlar + timeline),
+  Faaliyetler (audit, Türkçe etiketler).
+- **Roller (ship_* önekli, 8 rol):** `ship_agency_admin` (Acente Yöneticisi),
+  `ship_ops`, `ship_pricing`, `ship_docs`, `ship_finance`, `ship_cs`,
+  `ship_viewer` — hepsi acente tarafı; EXIMERA iç birimi `admin`/ADMIN_MODE.
+  Teklif yazma: admin+ops+pricing; operasyon güncelleme: admin+ops.
+- **Numara serileri:** `SHIP-RFQ-2026-000NNN`, `QT-SHIP-2026-000NNN` (revizyon
+  aynı no, revision artar), `EXM-SHIP-2026-000NNN` (operasyon). Numara üretimi
+  transaction İÇİNDE maksimum sondan+türetilir (silinen kayıtlarda çakışma yok).
+
+### 35.1) Teknik özet
+
+- **Sunucu:** `src/server/shipRouter.ts` (yeni) — `/api/shipagency` altında
+  mount (apiApp.ts). Uçlar: `/agencies` (CRUD; deactivate→acente oturumları
+  kapanır), `/agency-users` (iç birim; kullanıcı açma/rol/şifre reset/pasif),
+  `/rfqs` (list/create/send/cancel/detail — acente ilk detay açışında
+  sent→viewed işaretlenir), `/quotations` (POST draft|submitted, PATCH
+  yalnız draft, `/:id/submit`, `/:id/revise` — yalnız submitted, awarded RFQ'da
+  kapalı, `/:id/award` — yalnız iç birim), `/operations` (list/detail/status/
+  schedule/notes), `/dashboard`, `/profile`, `/audit`, `/meta`, `/me`.
+- **Veri modeli (ship.sqlite v1, 9 tablo):** ship_agencies, ship_rfqs (genel +
+  vessel IMO/MMSI/LOA/beam/draft/GT/DWT + liman terminal/berth/ETA/ETD +
+  cargo DG/IMO class + attachments_note), ship_rfq_agencies (UNIQUE
+  rfq×acente; sent→viewed→in_preparation→quoted→awarded/declined),
+  ship_rfq_services (23 hizmet; qty+unit+required), ship_quotations (revizyon =
+  yeni kayıt), ship_quotation_items, ship_operations (internal_notes +
+  agency_notes ayrı), ship_operation_events (timeline), ship_audit.
+- **Durum makineleri:** RFQ draft→published→sent→viewed→in_preparation→
+  quoted→partially_quoted→expired→under_evaluation→awarded→rejected→cancelled;
+  Operasyon 17 durum (`created`…`closed`), timeline event kayıtları;
+  teklif draft→submitted→awarded/rejected (+revizyon döngüsü).
+- **İzolasyon backend'de zorunlu:** her sorgu oturumdaki agency_id ile
+  filtrelenir; ihlal **404** (varlığı sızdırmaz). Acente EXIMERA kâr
+  marjını/satış fiyatını/diğer acente tekliflerini göremez (karşılaştırma
+  uçları `requireInternal`); **acente kendi teklifini award edemez**;
+  `closed`/`cancelled` operasyon durumunu acente set edemez;
+  `internal_notes` acente cevaplarında ASLA dönmez; tüm yazmalar ship_audit'e.
+- **MySQL:** `mysqlStore.ts` constructor role birliğine `'ship'` +
+  `ensureShipSchema()` (9 tablo, utf8mb4, FK CASCADE, `${base}_ship` DB —
+  `MYSQL_DATABASE_SHIP` ile override). Prod MySQL'e geçişte şema otomatik.
+
+### 35.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/shipRouter.ts` | YENİ — tüm uçlar + RBAC + audit |
+| `src/server/database.ts` | StoreRole 'ship' + ship.sqlite şema v1 (9 tablo) + getShipStore() |
+| `src/server/mysqlStore.ts` | 'ship' rolü + ensureShipSchema() (MySQL DDL) |
+| `src/server/apiApp.ts` | `/api/shipagency` mount |
+| `src/server/portalRouter.ts` | SHIP_ROLES rol kilidi (ship_* rolleri portal uçlarına giremez) |
+| `src/server/storageRouter.ts` | portal-resolve shipagency dalı → `/gemiacentesi` |
+| `src/components/portal/ShipAgencyPortal.tsx` | YENİ — acente yüzü SPA |
+| `src/wxm/views/ShipAgencyView.tsx` | YENİ — admin paneli 6 sekme + modallar |
+| `src/wxm/components/Sidebar.tsx` | 'Gemi Acentesi' (S1 rozeti, Anchor ikonu) |
+| `src/wxm/index.tsx` | activeView === 'shipagency_portal' dalı |
+| `src/App.tsx` | `/gemiacentesi` route |
+| `scripts/make-prebuilt-zip.mjs` | data setine ship.sqlite eklendi |
+
+### 35.3) Test (sandbox smoke — tamamı geçti)
+
+Acente A (Saigon) ↔ Acente B (Mersin) ile uçtan uca:
+RFQ 201 (`SHIP-RFQ-2026-000004`) → 2 acenteye send → acente detay
+sent→viewed → iki submitted teklif (`QT-SHIP-2026-000004` rev1+rev2 revizyon
+akışı) → admin karşılaştırma (acente **403**) → **acente award denemesi 403** →
+admin award 201 → `EXM-SHIP-2026-000001` + 4 timeline olayı → kaybeden teklif
+`rejected` → acente operasyon `pre_arrival` + ETA/ETB güncelleme ✓,
+`closed` denemesi **403** ✓ → Saigon Mersin'in operasyonu **404** ✓ →
+operasyon detayında `internal_notes` yok ✓ → awarded RFQ'ya yeni teklif
+**400** ✓ → iptal edilen RFQ acentede `cancelled` görünürlüğü ✓ → ship rolü
+alıcı portalı ucunda **401** ✓ → audit 23 olay ✓. Dashboard istatistikleri iki
+yüzde de gerçek sayılardan.
+
+### 35.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (güncel zip v43). `ship.sqlite` canlıda
+**ilk boot'ta otomatik oluşur** (boş şema; canlı acenteler admin panelinden
+açılır). Yükseltme v42→v43 şema göçü gerektirmez (yeni DB).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v42 (güncel)** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e` |
+| **v43 (güncel)** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `51d44758a5d1` |
+| **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e` |
 | **v41** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `f4298addbd73` |
 | **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
 | **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |

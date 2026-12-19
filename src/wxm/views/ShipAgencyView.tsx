@@ -1,0 +1,845 @@
+/**
+ * EXIMERA Admin — Gemi Acentesi Portalı Yönetimi (v43, S1 Paket 1)
+ *
+ * Admin panel oturumu shipSession köprüsüyle /api/shipagency/* uçlarına İÇ BİRİM
+ * olarak yetkilidir: acente kaydı + kullanıcıları, RFQ oluşturma/dağıtım, teklif
+ * karşılaştırma + Award (→ operasyon), operasyon takibi (kapatma/iptal + iç notlar)
+ * ve faaliyet günlüğü. Acente izolasyonu backend'de zorlanır — bu yüzey tüm
+ * acenteleri görür; acente yüzeyi (ShipAgencyPortal) yalnız kendi verisini.
+ */
+import { useState, useEffect, useCallback } from 'react';
+import {
+  Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
+  X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
+} from 'lucide-react';
+import { apiRequest } from '../../utils/databaseState';
+import { cn } from '../../utils/cn';
+
+interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
+interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
+interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number }
+interface QuoteCompare { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; agencyName: string; agencyId: string; items: { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }[] }
+interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { name: string; status: string }[]; quotations?: QuoteCompare[] }
+interface OpRow { id: string; opNo: string; status: string; vesselName: string | null; portName: string | null; eta: string | null; awardedTotal: number | null; awardedCurrency: string | null; agencyName?: string; internalNotes?: string | null; agencyNotes: string | null; createdAt: string }
+interface OpDetail extends OpRow { opType: string | null; direction: string | null; imo: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; responsibleOfficer: string | null; timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[] }
+interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
+
+const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
+const OP_STATUS_LABELS: Record<string, string> = { created: 'Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamam', arrival: 'Gemi Varışı', pilot_boarding: 'Kılavuz/Rıhtım', berthing: 'Yanaşma', cargo_started: 'Yük Başladı', cargo_completed: 'Yük Bitti', documentation_completed: 'Dokümantasyon Tamam', unberthing: 'Sözme', departure: 'Ayrılış', final_accounts: 'Final Hesaplar', settlement: 'Mutabakat', closed: 'Kapandı', cancelled: 'İptal' };
+const SHIP_ROLES: [string, string][] = [
+  ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
+  ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
+];
+const SHIP_SERVICES: [string, string][] = [['port_agency', 'Port Agency'], ['husbandry', 'Husbandry Services'], ['berthing_assist', 'Berthing Assistance'], ['pilotage', 'Pilotage Coordination'], ['tugboat', 'Tugboat Coordination'], ['mooring', 'Mooring / Unmooring'], ['loading_super', 'Loading Supervision'], ['discharging_super', 'Discharging Supervision'], ['cargo_survey', 'Cargo Survey'], ['customs', 'Customs Coordination'], ['crew_change', 'Crew Change'], ['crew_transport', 'Crew Transportation'], ['crew_medical', 'Crew Medical Assistance'], ['fresh_water', 'Fresh Water Supply'], ['bunkering', 'Bunkering Coordination'], ['ship_chandler', 'Ship Chandler'], ['waste_disposal', 'Waste Disposal'], ['launch_boat', 'Launch Boat'], ['security', 'Security Services'], ['transportation', 'Transportation'], ['warehousing', 'Warehousing'], ['stevedoring', 'Stevedoring'], ['other', 'Other Services']];
+const OP_TYPES: [string, string][] = [['import_port_agency', 'Import Port Agency'], ['export_port_agency', 'Export Port Agency'], ['transit_port_agency', 'Transit Port Agency'], ['vessel_husbandry', 'Vessel Husbandry'], ['loading_operation', 'Loading Operation'], ['discharging_operation', 'Discharging Operation'], ['project_cargo', 'Project Cargo'], ['bulk_cargo', 'Bulk Cargo'], ['container_cargo', 'Container Cargo'], ['breakbulk_cargo', 'Breakbulk Cargo'], ['general_cargo', 'General Cargo'], ['ro_ro', 'Ro-Ro'], ['tanker_operations', 'Tanker Operations']];
+const AUDIT_LABELS: Record<string, string> = { 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi' };
+
+const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
+const fmtDateTime = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } };
+const fmtMoney = (n: number | null | undefined, cur: string | null | undefined) => `${Number(n ?? 0).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`.trim();
+const statusTone = (s0: string) => s0 === 'awarded' || s0 === 'closed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20' : s0 === 'cancelled' || s0 === 'rejected' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : ['draft', 'sent', 'viewed'].includes(s0) ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20' : 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20';
+
+function StatCard({ label, value, accent }: { label: string; value: number | string; accent: string }) {
+  return (
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5">
+      <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{label}</div>
+      <div className={`mt-1 text-3xl font-extrabold ${accent}`}>{value}</div>
+    </div>
+  );
+}
+function Pager({ page, totalPages, onPage }: { page: number; totalPages: number; onPage: (p: number) => void }) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="flex items-center gap-2 justify-end">
+      <button disabled={page <= 1} onClick={() => onPage(page - 1)} className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40"><ChevronLeft size={14} /></button>
+      <span className="text-xs text-slate-500 dark:text-slate-400 font-mono">Sayfa {page}/{totalPages}</span>
+      <button disabled={page >= totalPages} onClick={() => onPage(page + 1)} className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40"><ChevronRight size={14} /></button>
+    </div>
+  );
+}
+
+export function ShipAgencyView() {
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'faaliyetler'>('ozet');
+  const [error, setError] = useState('');
+  const [flashMsg, setFlashMsg] = useState('');
+  const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
+
+  const [dash, setDash] = useState<{ stats: Record<string, number>; recentRfqs: Record<string, unknown>[]; recentOps: Record<string, unknown>[] } | null>(null);
+
+  const loadDash = useCallback(async () => {
+    try { setDash(await apiRequest('/api/shipagency/dashboard')); setError(''); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Özet alınamadı.'); }
+  }, []);
+  useEffect(() => { loadDash(); }, [loadDash]);
+
+  const TABS: [typeof tab, string, typeof Building2][] = [
+    ['ozet', 'Özet', Activity], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
+    ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['faaliyetler', 'Faaliyetler', ClipboardList],
+  ];
+
+  return (
+    <div className="space-y-6 select-none">
+      <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-br from-[#0B1F3A] via-slate-900 to-blue-950 border border-slate-800 text-white shadow-xl shadow-black/30">
+        <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl" />
+        <div className="relative z-10 space-y-2 max-w-xl">
+          <span className="text-xs font-bold text-blue-400 tracking-[0.2em] uppercase flex items-center gap-2"><Anchor size={14} /> Ship Agency Portal Yönetimi</span>
+          <h1 className="text-2xl font-extrabold tracking-tight">Acente Ağı · RFQ · Operasyonlar</h1>
+          <p className="text-sm text-slate-300">Uluslararası gemi acentelerini açın, fiyat taleplerini dağıtın, teklifleri karşılaştırın, operasyonları merkezi panelinden izleyin.</p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {TABS.map(([id, label, Icon]) => (
+          <button key={id} onClick={() => setTab(id)}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
+            <Icon size={15} /> {label}
+          </button>
+        ))}
+      </div>
+
+      {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
+      {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}
+
+      {tab === 'ozet' && dash && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Aktif Acente" value={dash.stats.agenciesTotal ?? '…'} accent="text-blue-500" />
+            <StatCard label="Teklif Bekleyen RFQ" value={dash.stats.rfqsPending ?? '…'} accent="text-amber-500" />
+            <StatCard label="Teklif Verilen RFQ" value={dash.stats.rfqsQuoted ?? '…'} accent="text-violet-500" />
+            <StatCard label="Değerlendirme Bekleyen Teklif" value={dash.stats.quotesAwaiting ?? '…'} accent="text-orange-500" />
+            <StatCard label="Aktif Operasyon" value={dash.stats.opsActive ?? '…'} accent="text-sky-500" />
+            <StatCard label="Geciken Operasyon" value={dash.stats.opsLate ?? '…'} accent="text-red-500" />
+            <StatCard label="Kapanan Operasyon" value={dash.stats.opsClosed ?? '…'} accent="text-emerald-500" />
+            <StatCard label="Seçilen Teklif Tutarı" value={fmtMoney(dash.stats.awardedValue, 'USD')} accent="text-emerald-600" />
+          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Seçilen teklif tutarı tüm para birimlerinin toplamıdır (kur dönüşümü P2 Pricing fazında eklenir).</p>
+        </div>
+      )}
+
+      {tab === 'acenteler' && <AgenciesTab flash={flash} />}
+      {tab === 'rfq' && <RfqTab flash={flash} onGoCompare={() => setTab('teklifler')} />}
+      {tab === 'teklifler' && <CompareTab flash={flash} />}
+      {tab === 'operasyonlar' && <OpsTab flash={flash} />}
+      {tab === 'faaliyetler' && <AuditTab />}
+    </div>
+  );
+}
+
+/* ── Acenteler ── */
+function AgenciesTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<AgencyRow[]>([]);
+  const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
+  const [query, setQuery] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [usersOf, setUsersOf] = useState<AgencyRow | null>(null);
+  const load = useCallback(async (p = page, q = query) => {
+    try {
+      const sp = new URLSearchParams({ page: String(p), pageSize: '10', includeInactive: '1' });
+      if (q.trim()) sp.set('q', q.trim());
+      const r = await apiRequest('/api/shipagency/agencies?' + sp.toString());
+      setRows(r.agencies || []); setTotalPages(r.totalPages || 1); setPage(r.page || p); setError0('');
+    } catch (e) { flash(e instanceof Error ? e.message : 'Acenteler alınamadı.', true); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, query, flash]);
+  useEffect(() => { load(); }, [load]);
+  const [, setError0] = useState('');
+  const toggle = async (a: AgencyRow) => {
+    try {
+      await apiRequest(`/api/shipagency/agencies/${a.id}`, { method: 'PATCH', body: JSON.stringify({ active: !a.active }) });
+      await load(); flash(a.active ? `${a.name} pasifleştirildi (kullanıcı oturumları kapatıldı).` : `${a.name} yeniden açıldı.`);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
+  };
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(1, query); }}
+            placeholder="Acente adı / ülke / liman ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+        </div>
+        <button onClick={() => load(1, query)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+        <button onClick={() => setShowNew(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni Acente</button>
+      </div>
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <tr><th className="px-4 py-3">Acente</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Kullanıcı</th><th className="px-4 py-3">RFQ</th><th className="px-4 py-3">Operasyon</th><th className="px-4 py-3">Açılış</th><th className="px-4 py-3 text-right">İşlemler</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+            {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">Acente yok — &quot;Yeni Acente&quot; ile açın.</td></tr>}
+            {rows.map(a => (
+              <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{a.name}</div><div className="text-xs text-slate-500">{a.country || '—'} · {a.currency}{a.ports ? ` · ${a.ports}` : ''}</div></td>
+                <td className="px-4 py-3">{a.active ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">Aktif</span> : <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">Pasif</span>}</td>
+                <td className="px-4 py-3 font-mono">{a.users}</td><td className="px-4 py-3 font-mono">{a.rfqs}</td><td className="px-4 py-3 font-mono">{a.operations}</td>
+                <td className="px-4 py-3 text-slate-500">{fmtDay(a.createdAt)}</td>
+                <td className="px-4 py-3"><div className="flex items-center justify-end gap-2">
+                  <button onClick={() => setUsersOf(a)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><Users size={13} /> Kullanıcılar</button>
+                  <button onClick={() => toggle(a)} className={`px-2.5 py-1.5 rounded-lg text-xs font-bold ${a.active ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'}`}>{a.active ? 'Pasifleştir' : 'Yeniden Aç'}</button>
+                </div></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={page} totalPages={totalPages} onPage={p => load(p, query)} />
+      {showNew && <NewAgencyModal onClose={() => setShowNew(false)} onDone={() => load(1, query)} flash={flash} />}
+      {usersOf && <AgencyUsersModal agency={usersOf} onClose={() => setUsersOf(null)} flash={flash} />}
+    </div>
+  );
+}
+
+function NewAgencyModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [form, setForm] = useState({ name: '', legalName: '', country: '', city: '', ports: '', contactPerson: '', email: '', phone: '', currency: 'USD', swift: '', bankInfo: '', taxId: '', certificates: '', ownerUsername: '', ownerPassword: '', ownerEmail: '' });
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [created, setCreated] = useState<{ username: string; password?: string } | null>(null);
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest('/api/shipagency/agencies', { method: 'POST', body: JSON.stringify(form) });
+      setCreated({ username: r.ownerUsername, password: r.ownerPassword });
+      flash('Acente ve sahip hesabı oluşturuldu.');
+      onDone();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Acente oluşturulamadı.'); }
+    finally { setBusy(false); }
+  };
+  const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Anchor size={16} className="text-blue-500" /> Yeni Gemi Acentesi</h3>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        {created ? (
+          <div className="space-y-3">
+            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 p-3 text-sm text-emerald-800 dark:text-emerald-300">Acente ve sahip hesabı oluşturuldu. Parola yalnızca bir kez gösterilir — kaydedin:</div>
+            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-sm space-y-1 font-mono">
+              <div><span className="text-slate-500">kullanıcı:</span> <b>{created.username}</b></div>
+              {created.password && <div><span className="text-slate-500">parola:</span> <b>{created.password}</b></div>}
+            </div>
+            <button onClick={onClose} className="w-full px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Tamam</button>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Acente Adı *</span><input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className={inp} autoFocus /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ticari Unvan</span><input value={form.legalName} onChange={e => setForm({ ...form, legalName: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ülke</span><input value={form.country} onChange={e => setForm({ ...form, country: e.target.value })} className={inp} placeholder="Vietnam" /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Şehir</span><input value={form.city} onChange={e => setForm({ ...form, city: e.target.value })} className={inp} placeholder="Ho Chi Minh City" /></label>
+              <label className="block sm:col-span-2"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Hizmet Verdiği Limanlar (virgülle)</span><input value={form.ports} onChange={e => setForm({ ...form, ports: e.target.value })} className={inp} placeholder="Ho Chi Minh, Hai Phong, Da Nang" /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Yetkili Kişi</span><input value={form.contactPerson} onChange={e => setForm({ ...form, contactPerson: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">E-posta</span><input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Telefon</span><input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">SWIFT/BIC</span><input value={form.swift} onChange={e => setForm({ ...form, swift: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Banka Bilgileri</span><input value={form.bankInfo} onChange={e => setForm({ ...form, bankInfo: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Vergi No</span><input value={form.taxId} onChange={e => setForm({ ...form, taxId: e.target.value })} className={inp} /></label>
+              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Sertifikalar</span><input value={form.certificates} onChange={e => setForm({ ...form, certificates: e.target.value })} className={inp} placeholder="FONASBA, ISO 9001…" /></label>
+            </div>
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sahip Hesabı (Acente Yöneticisi)</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Kullanıcı Adı *</span><input value={form.ownerUsername} onChange={e => setForm({ ...form, ownerUsername: e.target.value })} className={inp} placeholder="örn. vnm_agency_owner" /></label>
+                <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Parola <span className="font-normal">(boş bırakılırsa üretilmez — girin)</span></span><input value={form.ownerPassword} onChange={e => setForm({ ...form, ownerPassword: e.target.value })} type="password" className={inp} placeholder="min. 8 karakter" /></label>
+                <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">E-posta</span><input value={form.ownerEmail} onChange={e => setForm({ ...form, ownerEmail: e.target.value })} type="email" className={inp} /></label>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
+              <button onClick={submit} disabled={busy || !form.name.trim() || !form.ownerUsername.trim() || !form.ownerPassword} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Oluşturuluyor…' : 'Acente Oluştur'}</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AgencyUsersModal({ agency, onClose, flash }: { agency: AgencyRow; onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [users, setUsers] = useState<AgencyUserRow[] | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [form, setForm] = useState({ username: '', password: '', role: 'ship_agency_ops', email: '' });
+  const load = useCallback(async () => {
+    try { const r = await apiRequest(`/api/shipagency/agency-users?agencyId=${agency.id}`); setUsers(r.users); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Kullanıcılar alınamadı.'); }
+  }, [agency.id]);
+  useEffect(() => { load(); }, [load]);
+  const addUser = async () => {
+    setBusy(true); setError('');
+    try { await apiRequest('/api/shipagency/agency-users', { method: 'POST', body: JSON.stringify({ agencyId: agency.id, ...form }) }); setForm({ username: '', password: '', role: 'ship_agency_ops', email: '' }); await load(); flash(`${agency.name}: kullanıcı eklendi.`); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Kullanıcı eklenemedi.'); }
+    finally { setBusy(false); }
+  };
+  const patchUser = async (u: AgencyUserRow, body: Record<string, unknown>, msg: string) => {
+    setError('');
+    try { await apiRequest(`/api/shipagency/agency-users/${u.id}`, { method: 'PATCH', body: JSON.stringify(body) }); await load(); flash(`${u.username}: ${msg}`); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Güncellenemedi.'); }
+  };
+  const resetPassword = (u: AgencyUserRow) => {
+    const np = window.prompt(`${u.username} için yeni parola (en az 8 karakter):`);
+    if (np) patchUser(u, { newPassword: np }, 'parolası sıfırlandı.');
+  };
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between">
+          <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Users size={16} className="text-blue-500" /> {agency.name} — Kullanıcılar</h3>
+          <button onClick={onClose} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-900"><X size={16} /></button>
+        </div>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        <div className="space-y-2">
+          {users === null ? <div className="text-sm text-slate-400">Yükleniyor…</div>
+            : users.length === 0 ? <div className="text-sm text-slate-500 dark:text-slate-400">Kullanıcı yok.</div>
+            : users.map(u => (
+              <div key={u.id} className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-3 py-2.5">
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">{u.username}{!u.active && <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px] font-bold">PASİF</span>}</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400">{u.roleLabel}{u.email ? ` · ${u.email}` : ''} · Eklendi: {fmtDay(u.createdAt)}</div>
+                </div>
+                <select value={u.role} onChange={e => patchUser(u, { role: e.target.value }, 'rolü güncellendi.')} className="text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-slate-700 dark:text-slate-200">
+                  {SHIP_ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                </select>
+                <button onClick={() => resetPassword(u)} title="Parola sıfırla" className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-500"><KeyRound size={14} /></button>
+                <button onClick={() => patchUser(u, { active: !u.active }, u.active ? 'pasifleştirildi.' : 'aktifleştirildi.')} className={`text-xs font-bold px-2 py-1 rounded-lg ${u.active ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-500/10'}`}>{u.active ? 'Pasifleştir' : 'Aktifleştir'}</button>
+              </div>
+            ))}
+        </div>
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-2">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Yeni Kullanıcı Ekle</div>
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+            <input value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} placeholder="kullanıcı adı" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+            <input value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="parola (≥8)" type="password" className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+            <select value={form.role} onChange={e => setForm({ ...form, role: e.target.value })} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">{SHIP_ROLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+            <button onClick={addUser} disabled={busy || !form.username.trim() || !form.password} className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Ekleniyor…' : 'Kullanıcı Ekle'}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── RFQ ── */
+function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => void; onGoCompare: () => void }) {
+  const [rows, setRows] = useState<RfqRow[]>([]);
+  const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
+  const [query, setQuery] = useState('');
+  const [statusF, setStatusF] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [sendTo, setSendTo] = useState<RfqRow | null>(null);
+  const load = useCallback(async (p = page, q = query, st = statusF) => {
+    try {
+      const sp = new URLSearchParams({ page: String(p), pageSize: '10' });
+      if (q.trim()) sp.set('q', q.trim());
+      if (st) sp.set('status', st);
+      const r = await apiRequest('/api/shipagency/rfqs?' + sp.toString());
+      setRows(r.rfqs || []); setTotalPages(r.totalPages || 1); setPage(r.page || p);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Talepler alınamadı.', true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, query, statusF, flash]);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(1, query, statusF); }} placeholder="Talep no / gemi / liman ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+        </div>
+        <select value={statusF} onChange={e => { setStatusF(e.target.value); load(1, query, e.target.value); }} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
+          <option value="">Tüm durumlar</option>
+          {Object.entries(RFQ_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+        </select>
+        <button onClick={() => load(1, query, statusF)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+        <button onClick={() => setShowNew(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni RFQ</button>
+      </div>
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <tr><th className="px-4 py-3">Talep</th><th className="px-4 py-3">Gemi / Liman</th><th className="px-4 py-3">Son Tarih</th><th className="px-4 py-3">Acente</th><th className="px-4 py-3">Teklif</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3 text-right">İşlem</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+            {rows.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">Talep yok — &quot;Yeni RFQ&quot; ile oluşturun.</td></tr>}
+            {rows.map(r => (
+              <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
+                <td className="px-4 py-3"><div className="font-mono font-bold text-slate-900 dark:text-slate-100">{r.rfqNo}</div><div className="text-xs text-slate-500">{r.title}</div></td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{r.vesselName || '—'}<div className="text-xs text-slate-400">{r.portName || '—'}, {r.portCountry || ''}</div></td>
+                <td className="px-4 py-3 text-slate-500">{fmtDay(r.deadline)}</td>
+                <td className="px-4 py-3 font-mono">{r.agenciesCount}</td>
+                <td className="px-4 py-3 font-mono">{r.quotesCount}{r.minTotal !== undefined ? <div className="text-[10px] text-emerald-600">min {fmtMoney(r.minTotal, '')}</div> : ''}</td>
+                <td className="px-4 py-3"><span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap', statusTone(r.status))}>{RFQ_STATUS_LABELS[r.status] || r.status}</span></td>
+                <td className="px-4 py-3 text-right">
+                  {['draft', 'sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(r.status) && (
+                    <button onClick={() => setSendTo(r)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 ml-auto"><Send size={13} /> Acentelere Gönder</button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex items-center justify-between">
+        <Pager page={page} totalPages={totalPages} onPage={p => load(p, query, statusF)} />
+        <button onClick={onGoCompare} className="text-xs font-bold text-blue-600 hover:text-blue-700">Teklif karşılaştırma ekranı →</button>
+      </div>
+      {showNew && <NewRfqModal onClose={() => setShowNew(false)} onDone={() => load(1, query, statusF)} flash={flash} />}
+      {sendTo && <SendRfqModal rfq={sendTo} onClose={() => setSendTo(null)} onDone={() => load(1, query, statusF)} flash={flash} />}
+    </div>
+  );
+}
+
+function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [form, setForm] = useState({
+    title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', deadline: '', description: '',
+    vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
+    portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
+    cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
+    attachmentsNote: '',
+  });
+  const [services, setServices] = useState<Record<string, { on: boolean; quantity: string; unit: string; description: string }>>(Object.fromEntries(SHIP_SERVICES.map(([k]) => [k, { on: k === 'port_agency', quantity: '', unit: '', description: '' }])));
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest('/api/shipagency/rfqs', { method: 'POST', body: JSON.stringify({
+        ...form,
+        quantity: form.quantity || undefined, loa: form.loa || undefined, beam: form.beam || undefined, draft: form.draft || undefined, gt: form.gt || undefined, dwt: form.dwt || undefined,
+        weight: form.weight || undefined,
+        services: Object.entries(services).filter(([, v]) => v.on).map(([serviceKey, v]) => ({ serviceKey, description: v.description || undefined, quantity: v.quantity || undefined, unit: v.unit || undefined })),
+      }) });
+      flash(`RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
+      onDone(); onClose();
+    } catch (e) { setError(e instanceof Error ? e.message : 'RFQ oluşturulamadı.'); }
+    finally { setBusy(false); }
+  };
+  const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
+  const lbl = 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1';
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><FileText size={16} className="text-blue-500" /> Yeni Fiyat Talebi (RFQ)</h3>
+        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">A. Genel Bilgiler</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label className="sm:col-span-2"><span className={lbl}>Talep Başlığı *</span><input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={inp} placeholder="HCMC port agency — MV.…" /></label>
+            <label><span className={lbl}>Öncelik</span><select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={inp}><option value="low">Düşük</option><option value="normal">Normal</option><option value="high">Yüksek</option><option value="urgent">Acil</option></select></label>
+            <label><span className={lbl}>Yön</span><select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} className={inp}><option value="export">İhracat</option><option value="import">İthalat</option><option value="transit">Transit</option></select></label>
+            <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+            <label><span className={lbl}>Son Teklif Tarihi</span><input value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp} placeholder="2026-01-25" /></label>
+            <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">B. Gemi Bilgileri</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label className="sm:col-span-2"><span className={lbl}>Vessel Name</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>IMO</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Vessel Type</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Flag</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>LOA</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Beam</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Draft</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>GT</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>DWT</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Liman Bilgileri</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label><span className={lbl}>Ülke</span><input value={form.portCountry} onChange={e => setForm({ ...form, portCountry: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Liman</span><input value={form.portName} onChange={e => setForm({ ...form, portName: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Terminal</span><input value={form.terminal} onChange={e => setForm({ ...form, terminal: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Berth</span><input value={form.berth} onChange={e => setForm({ ...form, berth: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>ETA</span><input value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp} placeholder="2026-01-20T08:00" /></label>
+            <label><span className={lbl}>ETD</span><input value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Previous Port</span><input value={form.prevPort} onChange={e => setForm({ ...form, prevPort: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Next Port</span><input value={form.nextPort} onChange={e => setForm({ ...form, nextPort: e.target.value })} className={inp} /></label>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Yük Bilgileri</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <label className="sm:col-span-2"><span className={lbl}>Cargo Description</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Commodity</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>HS Code</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Quantity</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Unit</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Weight</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
+            <label><span className={lbl}>Package Type</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
+            <label className="flex items-center gap-2 pt-5"><input type="checkbox" checked={form.dangerousGoods} onChange={e => setForm({ ...form, dangerousGoods: e.target.checked })} /> <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Tehlikeli Yük (DG)</span></label>
+            {form.dangerousGoods && <label><span className={lbl}>IMO Class</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}
+            <label className="sm:col-span-4"><span className={lbl}>Special Handling Requirements</span><textarea value={form.specialHandling} onChange={e => setForm({ ...form, specialHandling: e.target.value })} rows={2} className={inp} /></label>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Talep Edilen Hizmetler</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {SHIP_SERVICES.map(([k, v]) => (
+              <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
+                <input type="checkbox" checked={services[k].on} onChange={e => setServices({ ...services, [k]: { ...services[k], on: e.target.checked } })} />
+                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 w-40 flex-shrink-0">{v}</span>
+                <input value={services[k].quantity} onChange={e => setServices({ ...services, [k]: { ...services[k], quantity: e.target.value } })} placeholder="miktar" className="w-16 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+                <input value={services[k].unit} onChange={e => setServices({ ...services, [k]: { ...services[k], unit: e.target.value } })} placeholder="birim" className="w-16 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+                <input value={services[k].description} onChange={e => setServices({ ...services, [k]: { ...services[k], description: e.target.value } })} placeholder="açıklama" className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              </div>
+            ))}
+          </div>
+        </div>
+        <label className="block"><span className={lbl}>Ek Dosya Notu (dosya yükleme S1 P2'de; şimdilik dosya adlarını not edin)</span><input value={form.attachmentsNote} onChange={e => setForm({ ...form, attachmentsNote: e.target.value })} className={inp} placeholder="cargo manifest, vessel particulars…" /></label>
+        <div className="flex gap-2 justify-end">
+          <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
+          <button onClick={submit} disabled={busy || !form.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'RFQ Oluştur (Taslak)'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SendRfqModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [agencies, setAgencies] = useState<AgencyRow[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async () => {
+    try { const r = await apiRequest('/api/shipagency/agencies?page=1&pageSize=50&includeInactive=1'); setAgencies(r.agencies || []); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Acenteler alınamadı.', true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flash]);
+  useEffect(() => { load(); }, [load]);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await apiRequest(`/api/shipagency/rfqs/${rfq.id}/send`, { method: 'POST', body: JSON.stringify({ agencyIds: [...selected] }) });
+      flash(`${r.sent} acenteye gönderildi — ${rfq.rfqNo}.`);
+      onDone(); onClose();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Gönderilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const f = filter.toLowerCase();
+  const list = agencies.filter(a => !f || a.name.toLowerCase().includes(f) || (a.country || '').toLowerCase().includes(f) || (a.ports || '').toLowerCase().includes(f));
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Send size={16} className="text-blue-500" /> {rfq.rfqNo} — Acente Seçimi</h3>
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="acente adı / ülke / liman filtrele…" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+        <div className="space-y-1.5 max-h-72 overflow-y-auto">
+          {list.map(a => (
+            <label key={a.id} className={cn('flex items-center gap-3 rounded-lg border px-3 py-2 cursor-pointer', selected.has(a.id) ? 'border-blue-400 bg-blue-50/60 dark:bg-blue-500/10' : 'border-slate-200 dark:border-slate-800', !a.active && 'opacity-50')}>
+              <input type="checkbox" checked={selected.has(a.id)} onChange={e => { const n = new Set(selected); if (e.target.checked) n.add(a.id); else n.delete(a.id); setSelected(n); }} />
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{a.name} {!a.active && <span className="text-[10px] text-red-600">(pasif)</span>}</div>
+                <div className="text-xs text-slate-500">{a.country || '—'} · {a.ports || 'liman bilgisi yok'}</div>
+              </div>
+            </label>
+          ))}
+          {list.length === 0 && <p className="text-sm text-slate-400 py-4 text-center">Acente yok — önce Acenteler sekmesinden açın.</p>}
+        </div>
+        <div className="flex items-center justify-between">
+          <span className="text-xs text-slate-500">{selected.size} acente seçildi — her acente yalnız kendi teklifini görür.</span>
+          <div className="flex gap-2">
+            <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">Vazgeç</button>
+            <button onClick={send} disabled={busy || selected.size === 0} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Gönderiliyor…' : 'Gönder'}</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── Teklif Karşılaştırma ── */
+function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [rfqs, setRfqs] = useState<RfqRow[]>([]);
+  const [rfqId, setRfqId] = useState('');
+  const [detail, setDetail] = useState<RfqDetail | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    (async () => {
+      try { const r = await apiRequest('/api/shipagency/rfqs?page=1&pageSize=50'); setRfqs(r.rfqs || []); }
+      catch (e) { flash(e instanceof Error ? e.message : 'Talepler alınamadı.', true); }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const loadDetail = useCallback(async (id: string) => {
+    setRfqId(id);
+    try { setDetail(await apiRequest(`/api/shipagency/rfqs/${id}`)); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Talep detayı alınamadı.', true); }
+  }, [flash]);
+  const award = async (q: QuoteCompare) => {
+    if (!window.confirm(`${q.agencyName} teklifi (${q.quoteNo}, ${fmtMoney(q.total, q.currency)}) seçilecek ve operasyon açılacak. Onaylıyor musunuz?`)) return;
+    setBusy(true);
+    try {
+      const r = await apiRequest(`/api/shipagency/quotations/${q.id}/award`, { method: 'POST', body: JSON.stringify({}) });
+      flash(`Operasyon açıldı: ${r.opNo} — diğer teklifler 'Kazanamadı' işaretlendi.`);
+      await loadDetail(rfqId);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Seçim yapılamadı.', true); }
+    finally { setBusy(false); }
+  };
+  const submitted = (detail?.quotations || []).filter(q => ['submitted', 'awarded'].includes(q.status));
+  // karşılaştırma satırları: tüm kalemlerin birleşimi (kalem açıklaması + hizmet)
+  const lineKeys: string[] = [];
+  const lineMap = new Map<string, Map<string, string>>();
+  for (const q of submitted) {
+    for (const it of q.items || []) {
+      const key = `${it.serviceKey || ''}::${it.description}`;
+      if (!lineMap.has(key)) { lineMap.set(key, new Map()); lineKeys.push(key); }
+      lineMap.get(key)!.set(q.id, fmtMoney(it.lineTotal, q.currency));
+    }
+  }
+  const minTotal = submitted.length ? Math.min(...submitted.map(q => q.total)) : null;
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <select value={rfqId} onChange={e => loadDetail(e.target.value)} className="flex-1 min-w-[280px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
+          <option value="">Karşılaştırılacak RFQ seçin…</option>
+          {rfqs.filter(r => r.quotesCount > 0).map(r => <option key={r.id} value={r.id}>{r.rfqNo} — {r.title} ({r.quotesCount} teklif)</option>)}
+        </select>
+        <button onClick={() => rfqId && loadDetail(rfqId)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+      </div>
+      {!detail ? <p className="text-sm text-slate-400 py-6 text-center">RFQ seçin — gelen teklifler yan yana karşılaştırılır; en düşük toplam otomatik işaretlenir, SON KARAR sizindir.</p> : (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{detail.rfqNo}</span>
+              <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span>
+              <span className="text-sm text-slate-600 dark:text-slate-300">{detail.title}</span>
+              <span className="text-xs text-slate-500 ml-auto">{detail.vessel.name || '—'} · {detail.port.name || '—'}, {detail.port.country || ''} · Son tarih {fmtDay(detail.deadline)}</span>
+            </div>
+          </div>
+          {submitted.length === 0 ? <p className="text-sm text-slate-400 py-6 text-center">Bu RFQ için gönderilmiş teklif yok.</p> : (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-950">
+              <table className="w-full text-sm min-w-[640px]">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500">
+                    <th className="px-4 py-3">Hizmet / Kalem</th>
+                    {submitted.map(q => <th key={q.id} className="px-4 py-3">{q.agencyName}<div className="text-[10px] font-normal normal-case text-slate-400">{q.quoteNo} · rev {q.revision} {q.status === 'awarded' ? '· SEÇİLDİ' : ''}</div></th>)}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {lineKeys.map(key => {
+                    const [sk, desc] = key.split('::');
+                    return (
+                      <tr key={key}>
+                        <td className="px-4 py-2 font-semibold text-slate-800 dark:text-slate-200">{desc}{sk && sk !== 'other' ? <span className="ml-2 text-[10px] text-slate-400">{sk}</span> : ''}</td>
+                        {submitted.map(q => <td key={q.id} className="px-4 py-2 text-slate-600 dark:text-slate-300 font-mono text-xs">{lineMap.get(key)!.get(q.id) || '—'}</td>)}
+                      </tr>
+                    );
+                  })}
+                  <tr className="bg-slate-50 dark:bg-slate-900">
+                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Vergi + Ek Masraf</td>
+                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-xs text-slate-500 font-mono">+{fmtMoney(q.taxAmount, q.currency)} / +{fmtMoney(q.extraAmount, q.currency)}</td>)}
+                  </tr>
+                  <tr className="bg-slate-50 dark:bg-slate-900">
+                    <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">TOPLAM</td>
+                    {submitted.map(q => (
+                      <td key={q.id} className={cn('px-4 py-3 font-extrabold', q.total === minTotal ? 'text-emerald-600' : 'text-slate-900 dark:text-slate-100')}>
+                        {fmtMoney(q.total, q.currency)}
+                        {q.total === minTotal && <span className="ml-1.5 text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">EN DÜŞÜK</span>}
+                      </td>
+                    ))}
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Geçerlilik / Ödeme</td>
+                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-xs text-slate-500">{q.validity ? `geçerlilik ${fmtDay(q.validity)}` : '—'}<div>{q.paymentTerms || ''}</div></td>)}
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Kapsam Notu</td>
+                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-[11px] text-slate-500">{q.includedServices ? <div>✓ dahil: {q.includedServices}</div> : ''}{q.excludedServices ? <div>✗ hariç: {q.excludedServices}</div> : ''}{q.notes ? <div className="mt-1">{q.notes}</div> : ''}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-3 text-xs font-bold text-slate-500">Karar</td>
+                    {submitted.map(q => (
+                      <td key={q.id} className="px-4 py-3">
+                        {q.status === 'awarded' ? <span className="text-xs font-bold text-emerald-600">Operasyon açıldı</span> : (
+                          <button disabled={busy || detail.status === 'awarded'} onClick={() => award(q)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-40"><Trophy size={13} /> Bu Teklifi Seç</button>
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          )}
+          {detail.agencies && detail.agencies.length > 0 && (
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Dağıtım Durumu</h4>
+              <div className="flex flex-wrap gap-2">
+                {detail.agencies.map((a, i) => <span key={i} className="text-xs font-bold px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">{a.name} — {a.status === 'sent' ? 'gönderildi' : a.status === 'viewed' ? 'görüntüledi' : a.status === 'quoted' ? 'teklif verdi' : a.status === 'awarded' ? 'seçildi' : a.status}</span>)}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-2">Acenteler yalnız kendi tekliflerini görür — karşılaştırma bu ekranda iç birıma özeldir.</p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Operasyonlar ── */
+function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+  const [rows, setRows] = useState<OpRow[]>([]);
+  const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
+  const [query, setQuery] = useState('');
+  const [detail, setDetail] = useState<OpDetail | null>(null);
+  const [newStatus, setNewStatus] = useState('');
+  const [statusNote, setStatusNote] = useState('');
+  const [internalNotes, setInternalNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const load = useCallback(async (p = page, q = query) => {
+    try {
+      const sp = new URLSearchParams({ page: String(p), pageSize: '10' });
+      if (q.trim()) sp.set('q', q.trim());
+      const r = await apiRequest('/api/shipagency/operations?' + sp.toString());
+      setRows(r.operations || []); setTotalPages(r.totalPages || 1); setPage(r.page || p);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Operasyonlar alınamadı.', true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page, query, flash]);
+  useEffect(() => { load(); }, [load]);
+  const openDetail = async (id: string) => {
+    try {
+      const r = await apiRequest(`/api/shipagency/operations/${id}`);
+      setDetail(r); setNewStatus(r.status); setInternalNotes(r.internalNotes || '');
+    } catch (e) { flash(e instanceof Error ? e.message : 'Operasyon açılamadı.', true); }
+  };
+  const updateStatus = async () => {
+    if (!detail || !newStatus) return;
+    setBusy(true);
+    try {
+      await apiRequest(`/api/shipagency/operations/${detail.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: newStatus, note: statusNote }) });
+      flash(`Operasyon durumu: ${OP_STATUS_LABELS[newStatus] || newStatus}`);
+      setStatusNote('');
+      await openDetail(detail.id); await load();
+    } catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
+    finally { setBusy(false); }
+  };
+  const saveNotes = async () => {
+    if (!detail) return;
+    setBusy(true);
+    try { await apiRequest(`/api/shipagency/operations/${detail.id}/notes`, { method: 'PATCH', body: JSON.stringify({ internalNotes }) }); flash('İç notlar kaydedildi (acente görmez).'); await openDetail(detail.id); }
+    catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+    finally { setBusy(false); }
+  };
+  if (detail) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center gap-3">
+          <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">← Geri</button>
+          <h3 className="font-mono font-bold text-lg text-slate-900 dark:text-slate-100">{detail.opNo}</h3>
+          <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
+          <span className="ml-auto text-xs text-slate-500">{detail.agencyName}</span>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 text-sm">
+            <div><dt className="text-xs text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.vesselName || '—'} {detail.imo ? `(IMO ${detail.imo})` : ''}</dd></div>
+            <div><dt className="text-xs text-slate-500">Liman</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.portName || '—'}, {detail.portCountry || ''}</dd></div>
+            <div><dt className="text-xs text-slate-500">ETA/ETB/ETD</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.eta || '—'} / {detail.etb || '—'} / {detail.etd || '—'}</dd></div>
+            <div><dt className="text-xs text-slate-500">ATA/ATB/ATD</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.ata || '—'} / {detail.atb || '—'} / {detail.atd || '—'}</dd></div>
+            <div><dt className="text-xs text-slate-500">Yük</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.cargoDesc || '—'}</dd></div>
+            <div><dt className="text-xs text-slate-500">Miktar</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.quantity ?? '—'} {detail.unit || ''}</dd></div>
+            <div><dt className="text-xs text-slate-500">Seçilen Tutar</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{fmtMoney(detail.awardedTotal, detail.awardedCurrency)}</dd></div>
+            <div><dt className="text-xs text-slate-500">Acente Notu</dt><dd className="font-semibold text-slate-900 dark:text-slate-100 whitespace-pre-wrap">{detail.agencyNotes || '—'}</dd></div>
+          </dl>
+        </div>
+        <div className="rounded-2xl border border-blue-200 dark:border-blue-500/20 bg-blue-50/40 dark:bg-blue-500/10 p-4 space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">İç Birim Yönetimi</h4>
+          <div className="flex flex-wrap items-center gap-2">
+            <select value={newStatus} onChange={e => setNewStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs">
+              {Object.entries(OP_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </select>
+            <input value={statusNote} onChange={e => setStatusNote(e.target.value)} placeholder="not (opsiyonel)" className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs" />
+            <button disabled={busy} onClick={updateStatus} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Durumu Güncelle</button>
+          </div>
+          <div>
+            <textarea value={internalNotes} onChange={e => setInternalNotes(e.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs" placeholder="EXIMERA iç notları — acente bu alanı görmez" />
+            <button disabled={busy} onClick={saveNotes} className="mt-1.5 px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold disabled:opacity-50">İç Notları Kaydet</button>
+          </div>
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
+          {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
+            <ol className="relative border-l-2 border-slate-200 dark:border-slate-800 ml-2 space-y-4">
+              {detail.timeline.map((t, i) => (
+                <li key={i} className="ml-4">
+                  <span className="absolute -left-[9px] w-3.5 h-3.5 rounded-full bg-blue-600 ring-2 ring-white dark:ring-slate-950" />
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20">{OP_STATUS_LABELS[t.event] || t.event}</span>
+                    <span className="text-xs text-slate-400">{fmtDateTime(t.createdAt)}</span>
+                    <span className="text-[11px] text-slate-400">({t.actor}{t.role === 'admin' ? ' · EXIMERA' : ' · acente'})</span>
+                  </div>
+                  {t.note && <p className="text-sm text-slate-700 dark:text-slate-300 mt-1">{t.note}</p>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative flex-1 min-w-[220px]">
+          <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <input value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') load(1, query); }} placeholder="Operasyon no / gemi / liman ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
+        </div>
+        <button onClick={() => load(1, query)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+      </div>
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <tr><th className="px-4 py-3">Operasyon</th><th className="px-4 py-3">Acente</th><th className="px-4 py-3">Gemi / Liman</th><th className="px-4 py-3">ETA</th><th className="px-4 py-3">Tutar</th><th className="px-4 py-3">Durum</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+            {rows.length === 0 && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Operasyon yok — teklif seçimi (Award) yapıldığında otomatik açılır.</td></tr>}
+            {rows.map(o => (
+              <tr key={o.id} className="hover:bg-slate-50 dark:hover:bg-slate-900 cursor-pointer" onClick={() => openDetail(o.id)}>
+                <td className="px-4 py-3 font-mono font-bold text-slate-900 dark:text-slate-100">{o.opNo}</td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{o.agencyName || '—'}</td>
+                <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{o.vesselName || '—'}<div className="text-xs text-slate-400">{o.portName || '—'}</div></td>
+                <td className="px-4 py-3 text-slate-500">{fmtDay(o.eta)}</td>
+                <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">{fmtMoney(o.awardedTotal, o.awardedCurrency)}</td>
+                <td className="px-4 py-3"><span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap', statusTone(o.status))}>{OP_STATUS_LABELS[o.status] || o.status}</span></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Pager page={page} totalPages={totalPages} onPage={p => load(p, query)} />
+    </div>
+  );
+}
+
+/* ── Faaliyetler ── */
+function AuditTab() {
+  const [rows, setRows] = useState<AuditEntry[]>([]);
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try { const r = await apiRequest('/api/shipagency/audit?limit=150'); setRows(r.entries || []); }
+    catch { setRows([]); }
+    finally { setLoading(false); }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Gemi Acentesi portalında yapılan işlemler (en yeni 150 kayıt) — acente faaliyetleri de burada görünür.</p>
+        <button onClick={load} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+      </div>
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
+        {!loading && rows.length === 0 && <div className="px-4 py-8 text-center text-slate-400">Kayıt yok.</div>}
+        {rows.map(a => (
+          <div key={a.id} className="flex items-start gap-3 px-4 py-3">
+            <Activity size={15} className="text-blue-500 mt-0.5 flex-shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{AUDIT_LABELS[a.action] || a.action}{a.agencyName && <span className="ml-2 text-xs font-normal text-slate-500">· {a.agencyName}</span>}</div>
+              <div className="text-xs text-slate-500 dark:text-slate-400 font-mono truncate">{Object.entries(a.payload || {}).slice(0, 6).map(([k, v]) => `${k}=${String(v).slice(0, 40)}`).join(' · ')}</div>
+            </div>
+            <span className="text-xs text-slate-400 whitespace-nowrap">{fmtDateTime(a.createdAt)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,96 @@
+# GEMİ ACENTESİ PORTALI — S1 PAKET 1 DENETİMİ (v43, 2026-12-19)
+
+> Denetim kapsamı: Gemi Acentesi Portalı master promptunun bağlayıcı kararları
+> (çekirdek zincir, backend izolasyonu, admin paneliyle uyum, tek giriş noktası,
+> faz bazlı geliştirme, audit, AI kural tabanlı). Yöntem: kaynak kod + canlı
+> ship.sqlite (şema v1) + uçtan uca smoke test kanıtları.
+
+## 1. GENEL SONUÇ
+
+| Master kararı | Durum | Kanıt |
+|---|---|---|
+| Çekirdek zincir ilk sürümde kusursuz: RFQ → Teklif → Karşılaştırma → Award → Operasyon | ✅ TAM | smoke: RFQ 201 → send → viewed → submitted → karşılaştırma → award 201 → EXM-SHIP-2026-000001 + timeline 4 olay |
+| Giriş aynı Portal Girişi bölümünden (/giris) | ✅ TAM | storageRouter portal-resolve shipagency dalı → `{portal:'shipagency', redirect:'/gemiacentesi'}`; ShipAgencyPortal App.tsx route'u |
+| Admin paneliyle uyumlu (aynı uçlar) | ✅ TAM | ShipAgencyView 6 sekme, shipRouter uçlarını kullanır; sidebar id `shipagency_portal` (S1) |
+| Acente izolasyonu backend'de zorunlu | ✅ TAM | her sorguda agency_id filtresi; ihlal 404; karşılaştırma/audit/agencies uçları requireInternal; smoke: Saigon→Mersin operasyonu 404 |
+| RFQ çok acenteye gider; operasyon sayısı ≠ RFQ; ek operasyon yetkili kararı | ✅ TAM | ship_rfq_agencies çoklu atama; award tek operasyon açar; operations uçları bağımsız liste |
+| Acente EXIMERA kâr marjı/satış fiyatı/diğer teklifleri göremez | ✅ TAM | karşılaştırma uçları internal-only; smoke: acente GET /quotations?rfqId=… 403 |
+| Acente kendi teklifini onaylayamaz | ✅ TAM | award requireInternal; smoke: acente award 403 |
+| Teklif karşılaştırma: hizmet bazlı matris + en düşük otomatik işaret; seçim OTOMATİK DEĞİL | ✅ TAM | /quotations?rfqId= admin matrisi total-sıralı; award yalnız açık çağrıyla |
+| AI kural tabanlı deterministik (LLM yok) | ✅ TAM | hiçbir uçta harici LLM çağrısı yok; durum geçişleri kural kodu |
+| Para alanları 2 ondalık | ✅ TAM | money2() tüm tutarlarda; MySQL karşılığı DOUBLE (göçte DECIMAL(18,2) planı) |
+| Mock veriyi gerçek gibi gösterme YASAK | ✅ TAM | boş veri "—"/"0"; audit gerçek olaylar; demo acenteler yalnız sandbox DB'sinde |
+| Faz bazlı geliştirme + DoD | ✅ TAM | S1 Paket 1 = çekirdek zincir; PDA/FDA, port call 11 event, performans 7 kriter sonraki paket (aşağıda) |
+
+## 2. RBAC MATRİSİ (backend zorlamalı)
+
+| Uç kümesi | EXIMERA iç birim | ship_agency_admin | ship_ops | ship_pricing | ship_docs/finance/cs | ship_viewer |
+|---|---|---|---|---|---|---|
+| GET /dashboard, /profile, /me | iç özet | acente özeti | ✓ | ✓ | ✓ | ✓ (salt-okunur) |
+| GET /rfqs, /rfqs/:id | tümü | yalnız atanılanlar | ✓ | ✓ | ✓ | ✓ |
+| POST /rfqs, /send, /cancel | ✓ | ✗ 403 | ✗ | ✗ | ✗ | ✗ |
+| POST /quotations, PATCH draft, /submit, /revise | ✗ (teklif acenteye ait) | ✓ | ✓ | ✓ | ✗ 403 | ✗ |
+| GET /quotations?rfqId= (karşılaştırma) | ✓ | ✗ 403 | ✗ | ✗ | ✗ | ✗ |
+| POST /quotations/:id/award | ✓ | ✗ 403 | ✗ | ✗ | ✗ | ✗ |
+| PATCH /operations/:id/status (closed/cancelled hariç) | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
+| PATCH /operations/:id/schedule, /notes (agency_notes) | ✓ | ✓ | ✓ | ✗ | ✗ | ✗ |
+| internal_notes (okuma/yazma) | ✓ | ASLA | ASLA | ASLA | ASLA | ASLA |
+| GET /agencies, /agency-users, /audit | ✓ | ✗ 403 | ✗ | ✗ | ✗ | ✗ |
+| Alıcı portalı uçları (/api/portal/*) | — | 401 (SHIP_ROLES kilidi) | 401 | 401 | 401 | 401 |
+
+## 3. SMOKE KANITLARI (sandbox, 2026-12-19)
+
+```
+1)  POST /agencies ×2 → 201 (Saigon Port Agency Co. / Mersin Shipping Ltd., owner hesapları açıldı)
+2)  saigon_owner login → portal-resolve → redirect=/gemiacentesi ✓ · GET /me → Acente Yöneticisi ✓
+3)  POST /rfqs → 201 SHIP-RFQ-2026-000004 (4 hizmet + gemi + liman + cargo alanları)
+4)  POST /rfqs/:id/send 2 acente → sent:2
+5)  acente RFQ detay → sent→viewed ✓ · sahte id → 404 ✓
+6-7) iki submitted teklif (QT-SHIP-2026-000003/000004)
+8)  ★ acente karşılaştırma isteği → 403 ✓
+9)  admin karşılaştırma → total-sıralı matris, RFQ durumu quoted ✓
+10) ★ mersin kendi teklifini award deniyor → 403 ✓
+11) ★ admin award → 201, opNo=EXM-SHIP-2026-000001 ✓
+12) teklif durumları: winner awarded, diğer submitted→rejected ✓
+13) ★ mersin kendi operasyonu 200 (internal_notes YOK) · Saigon → 404 ✓
+14) mersin pre_arrival + ETA/ETB schedule 200 ✓ · closed denemesi 403 ✓
+15) timeline 4 olay (created/agency_assigned/pre_arrival/schedule) ✓
+    audit zinciri: agency.created → rfq.created → rfq.sent → quotation.submitted
+    → rfq.awarded → operation.created → operation.updated → operation.schedule ✓
+16) dashboard iki yüz gerçek sayılar (agenciesTotal:2, opsActive:1, awardedValue:2600) ✓
+    ship rolü alıcı portalı ucu → 401 ✓
+17) awarded RFQya yeni teklif → 400 ✓ · RFQ cancel → acente cancelled görür ✓
+R)  revizyon akışı: /revise 201 (rev2 kopya) → PATCH draft 200 → submit 200 →
+    admin matrisi rev1+rev2 yan yana ✓
+```
+
+## 4. BULUNTULAR / DÜZELTİLENLER (bu pakette)
+
+1. ship_rfqs INSERT kolon/placeholder uyuşmazlığı → 43=43 düzeltildi (ilk bootta 500 verirdi).
+2. ship_quotation_items FK sırası: kalemler quotation'dan ÖNCE yazılıyordu → calcItems+saveItems
+   iki fazlı; kalemler quotation kaydından sonra yazılır.
+3. Numara üretimi COUNT(*)+1 → MAX(sayısal son ek)+1 (silinen kayıtlarda UNIQUE çakışması
+   üretiyordu); üretim transaction İÇİNE alındı (yarış penceresi kapandı).
+4. Operasyon INSERT created_at eksik → tam 26 kolon/24 placeholder/24 argüman.
+5. /revise kalem kopyası `INSERT…SELECT id` PK çakışması → JS tarafında yeni id ile kopya.
+6. Dashboard Promise→{} (await eksik) → tüm stat alanları await'li.
+7. mysqlStore role union 'ship' eksikti → eklendi + ensureShipSchema() (9 tablo MySQL DDL).
+
+## 5. SONRAKİ PAKETLER (S1 devamı — bu pakette YOK)
+
+- Port Call 11 olay (NOR→Pilot Away) ayrık zaman çizelgesi + PDA/FDA + variance ekranı.
+- Operasyon 16 aşamalı ilerleme görünümü (şu an 17 durum uç üzerinden yönetilir).
+- Acente performans skoru 7 kriter (fiyat %20, operasyon %20, cevap %15, tamamlama %15,
+  doküman %10, iletişim %10, finansal %10; manuel + otomatik ayrı kayıt).
+- Ek operasyon açma (aynı RFQ'dan ikinci EXM-SHIP) yetkili kararı akışı.
+- Expired/under_evaluation durum geçişleri için zamanlayıcı (cron) görevi.
+- MySQL canlıya geçişte ship DB için DECIMAL(18,2) göçü (plan: ensureShipSchema v2).
+
+## 6. SÜRÜM
+
+| Alan | Değer |
+|---|---|
+| Paket | v43 (S1 Paket 1) |
+| ship.sqlite şema | v1 — 9 tablo |
+| Uç sayısı | 24 (5 acente + 4 kullanıcı + 5 RFQ + 6 teklif + 4 operasyon + dashboard/profile/audit/meta/me) |
+| Denetim tarihi | 2026-12-19 |

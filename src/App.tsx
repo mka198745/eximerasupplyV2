@@ -63,6 +63,7 @@ function UreticiLandingRedirect() {
   );
 }
 import { UnifiedLogin } from './components/portal/UnifiedLogin';
+import { ShipAgencyPortal } from './components/portal/ShipAgencyPortal';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
 import { DEFAULT_PAGES } from './wxm/data/defaultConfig';
@@ -420,6 +421,10 @@ export default function App() {
   const isGirisPage = pathname === '/giris' || pathname === '/giris/' ||
                       decodeURIComponent(pathname) === '/giris';
 
+  // Gemi Acentesi Portalı (v43 — S1): /gemiacentesi (portal-resolve ship_agency_* rollerini buraya yönlenir)
+  const isShipAgencyPage = pathname === '/gemiacentesi' || pathname === '/gemiacentesi/' ||
+                           decodeURIComponent(pathname) === '/gemiacentesi';
+
   // İş portalları (Talep 28 — P0): /uretici/:sektor? ve /hizmet/:sektor?
   const workPortalRoute = parseWorkPortalPath(pathname);
 
@@ -479,6 +484,8 @@ export default function App() {
     <>
       {isGirisPage ? (
         <UnifiedLogin />
+      ) : isShipAgencyPage ? (
+        <ShipAgencyPortal />
       ) : isPortalPage ? (
         <BuyerPortal />
       ) : workPortalRoute ? (

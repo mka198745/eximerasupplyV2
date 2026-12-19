@@ -35,6 +35,7 @@ import {
   Building2,
   Factory,
   Truck,
+  Anchor,
   Layers
 } from 'lucide-react';
 
@@ -98,7 +99,8 @@ export function Sidebar({
   const portalItems = [
     { id: 'buyer_portal', label: 'Alıcı Portalı', icon: Building2, badge: 'Yönetim' },
     { id: 'producer_portal', label: 'Üretici Portalı', icon: Factory, badge: 'P0' },
-    { id: 'service_portal', label: 'Hizmet Portalı', icon: Truck, badge: 'P0' }
+    { id: 'service_portal', label: 'Hizmet Portalı', icon: Truck, badge: 'P0' },
+    { id: 'shipagency_portal', label: 'Gemi Acentesi', icon: Anchor, badge: 'S1' }
   ];
 
   const isWxmChildActive = WXM_IDS.includes(activeView);

@@ -70,3 +70,82 @@
 ## 5. S1 sonrası uç sayısı
 
 36 uç (`/api/insurance/*`): /me, /catalog · acente ×6 · dashboard · rfq ×7 · karşılaştırma ×3 · poliçe ×6 · audit · portal ×11 (overview, rfq list/detay, accept/decline/info-request, quote, quotes list, revise, policies).
+
+---
+
+# v50 DENETİM — S2/S3/S7/S8 (şema v2 + belge kasası + takip/zeyilname/hasar + asistanlar)
+
+> Denetim tarihi: 2026-12-19 · Şema v2 (17 sigorta tablosu, rfqs 54 kolon) · 76 uç `/api/insurance/*`
+> Smoke: `python3 scripts/v50_ins_smoke.py` → **77 check başarılı, 0 başarısız** (idempotent — arka arkaya iki koşum da 77/77)
+
+## 1) §20 ↔ kod eşlemesi
+
+`insurance_requests` (§20) = **`insurance_rfqs`** (kod) — tablo adı korunur. Ayrıca:
+request teminat satırları = `insurance_request_coverages` · teklif satırları =
+`insurance_quote_coverages` → poliçe kopyası `insurance_policy_coverages` · belge kasası =
+`insurance_documents` · takip = `insurance_shipments`(+`_events`) · uyarılar =
+`insurance_coverage_alerts` · zeyilname = `insurance_endorsements` · hasar =
+`insurance_claims`(+`_events`).
+
+## 2) v50 uç envanteri (76)
+
+- **RFQ zengin model (§5 revize):** POST /rfqs (GTİP, navlun/masraf, valuationMethod yalnız
+  admin, priority, quote_deadline, request coverages ≤20 replace-all, talep belgesi), dağıtım
+  send, GET /rfqs/:id (karşılaştırma = acente başına son revizyon), PATCH revizyon.
+- **Teklif draft akışı:** POST quote-draft (revision=1 + coverages INSERT), PATCH (yalnız
+  draft + coverages replace), submit (deterministik net-tax-gross recalc + QuoteValidated:
+  rate_source ≥4 kr, validUntil gelecek, coverages ≤15), withdraw-request + withdraw-decision
+  (approved → withdrawn, kayıt kalır).
+- **Poliçe:** POST /policies (talimat, preparation), portal GET/PATCH (instruction), PATCH
+  status (10 durum POLICY_TRANSITIONS; issued → sevkiyat policy_issued, active →
+  insurance_active senkronu).
+- **Belge kasası:** 10 kategori, multipart 10MB (mime+magic whitelist pdf/png/jpg/webp/zip),
+  sha256, internal + portal list/detay/PATCH/GET file (res.download + audit), share toggle.
+  **İzolasyon:** varlığa bağlı belge (policy/quote/endorsement/claim) yalnız o varlığın
+  sahibi acenteye açık; talep düzeyi belge atanan acente + share/kendi-yüklemesi kuralı.
+- **Takip/uyarı:** GET /tracking, /tracking/alerts, POST /alerts/:id (ack|resolved); 8 kural
+  motoru (tip başına tek açık uyarı).
+- **Zeyilname:** GET + POST (issued/active/endorsed) + PATCH portal (requested→
+  insurer_approval→document_uploaded) + decide (approved → poliçe endorsed).
+- **Hasar:** POST (shipments → claim_reported) + GET ×2 + PATCH portal (closed YASAK) +
+  PATCH status (closed → sevkiyat closed) + olaylar; 12 durum.
+- **Asistanlar:** GET /assist/request|quotes|policy — kural tabanlı, LLM yok, uydurma yok.
+- **UI destek:** GET /quotes (liste), /portal/shipments, /portal/endorsements, /portal/documents.
+- **Dashboard:** +9 sayaç (premiumByCurrency issued+active+endorsed düzenlenmiş poliçeler).
+
+## 3) INSERT placeholder sayım dersleri (v50'de 3 kez tekrarlandı)
+
+1. `insurance_rfqs` VALUES: literal `status='draft'` sayımı kolona kaymış → 53 kolon /
+   52 ? + 1 literal; **VALUES string'i kolon listesinden programatik üret**.
+2. `insurance_quotes` ×3 INSERT (revize/submit/draft): `revision=1` + status literalleri;
+   çift kapanış parantezi artefaktı `))` ` → syntax error.
+3. `insurance_policies`: status literal + fazla ? + run'da eski `'draft'` arg kalıntısı.
+- **Kural:** her INSERT sonrası kolon == ? + literal sayımı programatik; assert-before-write;
+  VALUES'u kolon listesinden türeten script kullan.
+
+## 4) Para birimi standardı
+
+Tüm para alanları DB'de cent (×100) INTEGER; çıktılar dec() ile major. v50'de RFQ
+navlun/masraf/istenen bedel ve sevkiyat insuredValue başlangıçta major yazılmış — cent'e
+çevrildi. Beklenti: FAZ C brüt **70975 USD** (net 65000 = round(15.000.000×30bp/10000)+20000
+ek prim; vergi 975; masraf 5000).
+
+## 5) Smoke kanıtı (deterministik)
+
+- No'lar: EXM-INS-2026-000001/000002, EXM-INQ-000001/000002, EXM-INP-000001,
+  EXM-IND-000001, EXM-INC-000001.
+- Akışlar: zengin RFQ + 3 teminat satırı + paylaşımlı belge → 2 acente dağıtım → kabul →
+  draft→düzenle→submit (70975) → withdraw talebi REDDİ → acente2 decline → seçim (insan
+  kararı) → poliçe talimatı → acente doldurur + belge → issued (geri geçiş reddedilir) →
+  sevkiyat + date_mismatch/route_changed uyarıları → zeyilname (sigortacı onayı zorunlu) →
+  endorsed → hasar 12 durum (closed yasağı) → ikinci talep → iç ONAYLI geri çekme
+  (withdrawn, kayıt kalır) → dashboard sayaçlar → 3 asistan → belge izolasyonu (başka
+  acente 404) → internal_notes sızıntısı yok → 6 audit action.
+- Şema v2 runtime: schema_migrations [(2,),(1,)]; policy_coverages v2'de franchise/sub_limit/
+  clause_ref eklendi (migration + runtime ALTER ikisi de uygulandı).
+
+## 6) Bilinen sınırlar (sonraki fazlar)
+
+- KYB/acente onboarding akışı, şirket/ürün şablon kütüphanesi detayları → sonraki turlar.
+- Finans/komisyon (S7 raporlar), scorecard, yenileme uyarıları → planlı.
+- Asistan sayısı 4 hedefinin 4.'sü (poliçe/teklif/talep dışı) → planlı.

@@ -52,3 +52,36 @@
   readonly — S1 yazma yetkisi: owner+admin+specialist (teklif), diğerleri salt-okunur.
 - **Acente şunları göremez:** başka acentenin teklifi/primi, iç notlar, diğer acente
   listesi, kullanıcı yönetimi uçları (403/404 — smoke ile kanıtlanır).
+
+
+---
+
+# REVİZE MASTER PROMPT (Emtia Nakliyat Sigortası Teklif ve Takip Platformu) — FARK ANALİZİ (2026-12-19)
+
+> Revize prompt netleştirdi: portal **acente şirket yönetim yazılımı DEĞİL** — EXIMERA
+> talep sahibi; acente teklif veren + kabul edilen sigortanın operasyonel takibini yürüten
+> hizmet sağlayıcı. Kapsam dışı modüller (CRM, muhasebe, pazaryeri, reasürans…) uygulanmaz.
+
+| Revize gereksinim | v49 durumu | v50 aksiyonu |
+|---|---|---|
+| §5 Talep = `EXM-INS-2026-NNNNNN` + EXIMERA referansı + teklif son tarihi | EXM-SGR, alanlar eksik | numara EXM-INS; eximera_ref + quote_deadline + emtia/taşıma/bedel alanları |
+| §5.2-5.4 Emtia detayı (net/brüt ağ., paket/konteyner sayısı, menşe/üretim, taşıyıcı/gemi/sefer/konteyner no, fiilî tarihler, GTİP doğrulanmış işareti) | kısmen | yeni kolonlar (migration v2) + form |
+| §5.3 Sigorta bedeli: mal bedeli + navlun + diğer masraflar + değerleme yöntemi (CIF+%10 otomatik DEĞİL) | yalnız mal bedeli | freight_value + other_charges + valuation_method + requested_insured_value |
+| §5.6 İstenen teminat satırları (17 katalog + limit + muafiyet tercihi + özel koşul) | serbest metin | insurance_request_coverages tablosu + satır editörü |
+| §5.7/§14 Belge yönetimi (kategoriler, versiyon, onay durumu, talep bazlı paylaşım, storage/insurance/) | YOK | insurance_documents + upload/download/onay + audit |
+| §6.2 Atama durumları (Accepted for Quotation, Quotation Submitted…) | DB değerleri aynı, etiketler revize | etiket güncellendi |
+| §8 Teklif: taslak kaydet + ek prim + istisna + franchise + alt limit + kloz referansı + poliçe düzenleme süresi + teklif dosyaları + geri çekme talebi | direkt gönderim | draft/submit/withdraw akışı + yeni kolonlar + teklif belgeleri |
+| §9 Kabul (=seçim, insan kararı) + açık kayıt | seçim var | etiket 'Kabul Et'; davranış korunur |
+| §10 Poliçe TALIMATI → acente girer (poliçe no, sigorta ettiren/sigortalı/lehtar) → belgeleri yükler → EXIMERA onaylar; 10 durum | EXIMERA direkt açıp issue ediyordu | preparation akışı + acente formu + status uçları |
+| §11 Sevkiyat takibi: sevkiyat durumu ≠ poliçe durumu + olaylar + kapsam uyarıları (8 kural) | YOK | insurance_shipments + events + coverage_alerts (kural tabanlı) |
+| §12 Zeyilname: talep → acente (ek prim/iade + şirket onayı + belge) → EXIMERA onayı; geçmiş korunur | YOK | insurance_endorsements + belge + akış |
+| §13 Hasar: EXIMERA bildirir → acente takip eder (dosya ref, durum, belge) | YOK | insurance_claims + events + belgeler (12 durum) |
+| §16 Bildirimler (17 olay + e-posta kanalı) | YOK | **FAZ 9 — sonraki teslim** (ship NOTIFY deseniyle) |
+| §19 Karar zekâsı (4 asistan, kural tabanlı, LLM yok; AI karar veremez) | YOK | request-check / quote-check / policy-check + kapsam uyarıları |
+| §17 Roller: Agency Admin, Insurance Specialist, **Policy Specialist**, Claims Specialist, Read Only | 7 rol (owner/accounting/docs fazla) | ins_agency_policy eklendi; owner=admin kurucu alias korundu (geriye dönük) |
+| §20 Tablo adları (insurance_requests vs insurance_rfqs) | rfqs | adlar korunur — DENETİM'de eşleme tablosu |
+| §22 Menüler | 4-5 sekme | admin: 8 sekme; portal: 8 sekme (Sertifikalar/Mesajlar/Bildirimler FAZ 9+) |
+
+**FAZ eşlemesi (revize §23):** FAZ 0-1 ✓ (v49) · FAZ 2-6 çekirdek ✓ (v49) + v50 revize uyumu ·
+**v50 = FAZ 2-8 revize uyumu + belge yönetimi + sevkiyat/zeyilname/hasar + mini karar zekâsı** ·
+FAZ 9 (bildirim + görev) ve FAZ 10 (Core API) sonraki teslimler.

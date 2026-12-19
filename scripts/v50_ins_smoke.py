@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""EXIMERA v50 — Sigorta Acenteleri Portalı revize master prompt uyum smoke.
+Tam zincir: zengin anonim RFQ (EXM-INS-2026-NNNNNN) → teminat satırları → belge →
+dağıtım → taslak teklif (EXM-INQ) → gönder → geri çekme talebi/red → seçim →
+poliçe talimatı (EXM-INP, preparation) → acente girer + belge → EXIMERA onaylar →
+issued/active → sevkiyat + 8 uyarı kuralı → zeyilname akışı → hasar (12 durum).
+"""
+import io, json, os, sys, requests
+
+BASE = 'http://127.0.0.1:3000'
+OK = 0
+FAIL = []
+
+def chk(cond, label, extra=''):
+    global OK
+    if cond:
+        OK += 1
+        print(f'  ✓ {label}')
+    else:
+        FAIL.append(f'{label} {extra}')
+        print(f'  ✗ FAIL {label} {extra}')
+
+def s(msg):
+    print(f'\n== {msg}')
+
+import sqlite3 as _sq
+def _cleanup():
+    i = _sq.connect('data/eximera-insurance.db'); i.execute('PRAGMA foreign_keys=OFF')
+    for t in ['insurance_claim_events','insurance_claims','insurance_coverage_alerts','insurance_endorsements',
+              'insurance_shipment_events','insurance_shipments','insurance_documents','insurance_request_coverages',
+              'insurance_audit','insurance_rfq_messages','insurance_policy_coverages','insurance_policies',
+              'insurance_quote_coverages','insurance_quotes','insurance_rfq_agencies','insurance_rfqs','insurance_agencies']:
+        try: i.execute(f'DELETE FROM {t}')
+        except Exception: pass
+    i.commit(); i.commit()
+    m = _sq.connect('data/eximera.sqlite'); m.execute('PRAGMA foreign_keys=OFF')
+    for t in ['sessions','users']:
+        try: m.execute(f"DELETE FROM {t} WHERE username LIKE 'ins_v50%'")
+        except Exception: pass
+    m.commit(); m.commit()
+_cleanup()
+for f in __import__('glob').glob('storage/insurance/*'):
+    try: __import__('os').remove(f)
+    except Exception: pass
+
+S = requests.Session()
+def api(method, path, token=None, expect=200, **kw):
+    headers = {'x-wxm-request': '1'}
+    if token: headers['Authorization'] = f'Bearer {token}'; headers['x-auth-token'] = token
+    if kw.pop('json_body', None) is not None: headers['Content-Type'] = 'application/json'
+    headers.update(kw.pop('headers', {}) or {})
+    r = S.request(method, BASE + path, headers=headers, timeout=30, **kw)
+    if expect is not None and r.status_code != expect:
+        raise AssertionError(f'{method} {path} → {r.status_code}: {r.text[:300]}')
+    return r
+
+def login(username, password):
+    r = api('POST', '/api/storage/login', expect=200, json_body=1, data=json.dumps({'username': username, 'password': password}))
+    tok = r.json().get('token')
+    assert tok, 'login token yok'
+    return tok
+
+PDF = b'%PDF-1.4\n%v50-smoke-test-document\n1 0 obj<</Type/Catalog>>endobj\ntrailer<<>>\n%%EOF'
+PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 100
+
+s('FAZ A — İç kurulum (admin + 2 acente)')
+admin = login('admin', os.environ.get('ADMIN_PW', 'V50SmokeAdmin!x'))
+A = {'Authorization': f'Bearer {admin}', 'x-auth-token': admin}
+ag1 = api('POST', '/api/insurance/agencies', json_body=1, data=json.dumps({'name': 'V50 Deniz Sigorta Acentesi', 'country': 'TR', 'city': 'İstanbul', 'email': 'v50a@test.local', 'contactPerson': 'Deniz Acente'}), headers=A).json()
+ag2 = api('POST', '/api/insurance/agencies', json_body=1, data=json.dumps({'name': 'V50 Ege Nakliyat Acentesi', 'country': 'TR', 'city': 'İzmir', 'email': 'v50b@test.local'}), headers=A).json()
+chk(bool(ag1.get('id')) and bool(ag2.get('id')), '2 acente kaydı')
+u1 = api('POST', f"/api/insurance/agencies/{ag1['id']}/users", json_body=1, data=json.dumps({'username': 'ins_v50a', 'password': 'V50Parola!x', 'role': 'ins_agency_owner', 'email': 'v50a@test.local'}), headers=A).json()
+u2 = api('POST', f"/api/insurance/agencies/{ag2['id']}/users", json_body=1, data=json.dumps({'username': 'ins_v50b', 'password': 'V50Parola!y', 'role': 'ins_agency_policy'}), headers=A).json()
+chk(bool(u1.get('id')) and bool(u2.get('id')), '2 portal kullanıcısı (owner + policy uzmanı)')
+
+s('FAZ B — Zengin anonim RFQ + teminat satırları + belge + dağıtım')
+rfq_body = {
+    'title': 'V50 Soya Fasulyesi İthalat Sigortası', 'commodity': 'Soya Fasulyesi (Bulk)',
+    'productDesc': 'Gıda amaçlı soya fasulyesi, bulk gemi yüklemesi', 'hsCode': '1201.90', 'gtipVerified': True,
+    'transportMode': 'sea', 'incoterms': 'CIP', 'originCountry': 'BR', 'originPort': 'Santos',
+    'destCountry': 'TR', 'destPort': 'İskenderun', 'transitRoute': 'Santos → Gibraltar → İskenderun',
+    'packingType': 'Bulk', 'containerType': '', 'quantity': 25000, 'unit': 'MT', 'weightKg': 25000000,
+    'cargoValue': 12500000, 'freightValue': 850000, 'otherCharges': 60000, 'currency': 'USD',
+    'coverageRequested': 'ICC (A) + War + Strikes', 'estLoadDate': '2026-12-25', 'requestedLimit': 15000000,
+    'voyageStart': '2026-12-25', 'voyageEnd': '2027-01-20', 'priority': 'high',
+    'eximeraRef': 'EXM-SH-2026-900123', 'quoteDeadline': '2026-12-30',
+    'specialNotes': 'Bulk yükleme; stevedore muafiyeti talep edilebilir', 'internalNotes': 'İÇ: müşteri Sipariş #77',
+}
+rfq = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps(rfq_body), headers=A).json()
+chk(rfq.get('rfqNo') == 'EXM-INS-2026-000001', 'RFQ numarası EXM-INS-2026-000001', str(rfq.get('rfqNo')))
+rid = rfq['id']
+d = api('GET', f'/api/insurance/rfqs/{rid}', headers=A).json()
+chk(d['rfq'].get('hsCode') == '1201.90' and d['rfq'].get('freightValue') == 850000, 'zengin model alanları kayıtlı (GTİP + navlun cent→major 850000)', json.dumps({k: d['rfq'].get(k) for k in ('hsCode', 'freightValue')}))
+cov = api('POST', f'/api/insurance/rfqs/{rid}/coverages', json_body=1, data=json.dumps({'items': [
+    {'name': 'ICC (A)', 'description': 'Institute Cargo Clauses A', 'requestedLimit': 15000000, 'deductiblePreference': 'Min 2500 USD her olay'},
+    {'name': 'War Risks', 'description': 'Institute War Clauses', 'requestedLimit': 12000000},
+    {'name': 'Strikes', 'requestedLimit': 12000000, 'specialConditions': 'Kloz referansı ile'}]}), headers=A).json()
+chk(cov.get('count') == 3, '3 istenen teminat satırı kaydedildi', str(cov))
+doc = api('POST', f'/api/insurance/rfqs/{rid}/documents', headers=A,
+          files={'file': ('ciro-fatura.pdf', io.BytesIO(PDF), 'application/pdf')},
+          data={'category': 'cargo', 'title': 'Ciro Fatura #77', 'shareWithAgency': '1'}).json()
+chk(bool(doc.get('id')), 'Talep belgesi yüklendi (multipart + sha256 + paylaşımlı)', str(doc))
+sent = api('POST', f'/api/insurance/rfqs/{rid}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id'], ag2['id']]}), headers=A).json()
+chk(sent.get('sent') == 2, '2 acenteye paralel dağıtım', str(sent))
+
+s('FAZ C — Acente1: kabul → taslak → düzenle → gönder → geri çekme talebi (reddedilir)')
+t1 = login('ins_v50a', 'V50Parola!x')
+H1 = {'Authorization': f'Bearer {t1}', 'x-auth-token': t1}
+ov = api('GET', '/api/insurance/portal/overview', headers=H1).json()
+chk(ov.get('stats', {}).get('newRequests') == 1, 'portal overview stats.newRequests=1', json.dumps(ov.get('stats')))
+pd = api('GET', f'/api/insurance/portal/rfqs/{rid}', headers=H1).json()
+chk(pd['rfq']['myStatus'] in ('viewed', 'assigned'), 'RFQ detay görüntülenir (assigned→viewed işaretlenir)', pd['rfq']['myStatus'])
+chk(len(pd.get('coverages', [])) == 3, 'acente istenen teminat satırlarını görür', str(len(pd.get('coverages', []))))
+chk(len(pd.get('documents', [])) == 1, 'paylaşılan talep belgesini görür', str(len(pd.get('documents', []))))
+api('POST', f'/api/insurance/portal/rfqs/{rid}/accept', json_body=1, data='{}', headers=H1)
+draft = api('POST', f'/api/insurance/portal/rfqs/{rid}/quote-draft', json_body=1, data=json.dumps({
+    'insurerCompany': 'V50 Sigorta A.Ş.', 'branch': 'marine_cargo', 'iccClause': 'icc_a',
+    'insuredValue': 15000000, 'premiumRatePct': '', 'premiumRateBp': 25, 'taxBp': 150, 'chargesAmount': 5000, 'extraPremium': 20000,
+    'rateSource': 'Sigorta şirketi 2026 marine tarife teyidi (e-posta 15.12.2026)', 'validUntil': '2027-01-31',
+    'policyIssueDays': 5, 'requiredDocs': 'Fatura, packing list, konşimento', 'deductible': 250000,
+    'coverages': [
+        {'name': 'ICC (A)', 'coverageLimit': 15000000, 'deductible': 250000},
+        {'name': 'War Risks', 'coverageLimit': 12000000},
+        {'name': 'Strikes', 'coverageLimit': 12000000, 'clauseRef': 'IS/STR-4'}]}), headers=H1).json()
+chk(draft.get('quoteNo') == 'EXM-INQ-2026-000001', 'taslak teklif no EXM-INQ-2026-000001', str(draft.get('quoteNo')))
+chk(draft.get('status') == 'draft', 'taslak status=draft', str(draft.get('status')))
+q1 = draft['id']
+up = api('PATCH', f'/api/insurance/portal/quotes/{q1}', json_body=1, data=json.dumps({'premiumRateBp': 30, 'deductible': 300000, 'franchise': 50000, 'subLimit': 1000000, 'coverages': [
+    {'name': 'ICC (A)', 'coverageLimit': 15000000, 'deductible': 300000, 'franchise': 50000, 'subLimit': 1000000},
+    {'name': 'War Risks', 'coverageLimit': 12000000},
+    {'name': 'Strikes', 'coverageLimit': 12000000, 'clauseRef': 'IS/STR-4'}]}), headers=H1).json()
+chk(up.get('ok') is True, 'taslak düzenlendi (oran 30bp + franchise + alt limit)')
+sub = api('POST', f'/api/insurance/portal/quotes/{q1}/submit', json_body=1, data='{}', headers=H1).json()
+# net = round(15000000*30/10000)+20000 = 45000+20000 = 65000 ; tax = round(65000*150/10000)=975 ; gross = 65000+975+5000 = 70975
+chk(sub.get('premium', {}).get('gross') == 70975, 'deterministik prim: brüt 70975 USD (net 65000 + vergi 975 + masraf 5000)', json.dumps(sub.get('premium')))
+wr = api('POST', f'/api/insurance/portal/quotes/{q1}/withdraw-request', json_body=1, data=json.dumps({'reason': 'Sigortacı tarife revizyonu bekleniyor'}), headers=H1).json()
+chk(wr.get('ok') is True, 'geri çekme talebi açıldı (withdraw_requested)')
+wd = api('POST', f'/api/insurance/quotes/{q1}/withdraw-decision', json_body=1, data=json.dumps({'approve': False}), headers=A).json()
+chk(wd.get('status') == 'submitted', 'iç birim geri çekme talebini REDDETTİ → teklif submitted kaldı')
+qchk = api('GET', f'/api/insurance/assist/quotes/{rid}', headers=A).json()
+chk(isinstance(qchk.get('checks'), list) and len(qchk['checks']) == 1 and qchk['checks'][0]['quoteNo'] == 'EXM-INQ-2026-000001', 'teklif kontrol asistanı: 1 teklif, prim tutarlı', json.dumps(qchk.get('checks'))[:160])
+chk(not [i for i in qchk['checks'][0]['issues'] if i['severity'] == 'error'], 'asistan hata bulmadı (prim tutarlı + kaynak var)', json.dumps(qchk['checks'][0]['issues']))
+
+s('FAZ D — Acente2: teklif vermez (decline)')
+t2 = login('ins_v50b', 'V50Parola!y')
+H2 = {'Authorization': f'Bearer {t2}', 'x-auth-token': t2}
+api('GET', f'/api/insurance/portal/rfqs/{rid}', headers=H2)
+dec = api('POST', f'/api/insurance/portal/rfqs/{rid}/decline', json_body=1, data=json.dumps({'reason': 'Bulk yükleme riskimizde değil'}), headers=H2).json()
+chk(dec.get('ok') is True, 'acente2 teklif vermedi (declined)')
+
+s('FAZ E — Seçim (insan kararı) → Poliçe talimatı → acente girer/belge yükler → EXIMERA düzenler')
+d = api('GET', f'/api/insurance/rfqs/{rid}', headers=A).json()
+chk(len(d['quotes']) == 1 and d['quotes'][0]['status'] == 'submitted', 'iç karşılaştırma: 1 teklif submitted (acente2 teklifi yok)', str(len(d['quotes'])))
+sel = api('POST', f"/api/insurance/quotes/{q1}/select", json_body=1, data='{}', headers=A).json()
+chk(sel.get('ok') is True, 'tekli teklif seçimi (kabul)')
+d2 = api('GET', f'/api/insurance/rfqs/{rid}', headers=A).json()
+chk(d2['rfq']['status'] == 'awarded', 'RFQ awarded', d2['rfq']['status'])
+pol = api('POST', '/api/insurance/policies', json_body=1, data=json.dumps({'quoteId': q1, 'startDate': '2026-12-24', 'endDate': '2027-01-31'}), headers=A).json()
+chk(pol.get('policyNo') == 'EXM-INP-2026-000001', 'poliçe talimatı EXM-INP-2026-000001', str(pol.get('policyNo')))
+pid = pol['id']
+pdetail = api('GET', f'/api/insurance/policies/{pid}', headers=A).json()
+chk(pdetail['policy']['status'] == 'preparation', 'poliçe durumu preparation (talimat aşaması)', pdetail['policy']['status'])
+pupd = api('PATCH', f'/api/insurance/portal/policies/{pid}', json_body=1, data=json.dumps({
+    'insurerPolicyNo': 'MAR-CARGO-2026-778899', 'policyholder': 'V50 İthalat Sanayi A.Ş. (acente beyanı)',
+    'insuredParty': 'V50 İthalat Sanayi A.Ş.', 'beneficiary': 'V50 Bankası (leasing tahsisi)',
+    'startDate': '2026-12-24', 'endDate': '2027-01-31'}), headers=H1).json()
+chk(pupd.get('ok') is True, 'acente poliçe talimat bilgilerini girdi (sigortacı no + ettiren + sigortalı + lehtar)')
+pdoc = api('POST', f'/api/insurance/portal/policies/{pid}/documents', headers=H1,
+           files={'file': ('police-taslak.pdf', io.BytesIO(PDF), 'application/pdf')},
+           data={'category': 'policy', 'title': 'Poliçe taslağı (acente yükleme)'}).json()
+chk(bool(pdoc.get('id')), 'acente poliçe belgesi yükledi')
+api('PATCH', f"/api/insurance/documents/{pdoc['id']}", json_body=1, data=json.dumps({'status': 'approved', 'reviewNote': 'Taslak tutarlı — onaylandı'}), headers=A)
+chk(True, 'EXIMERA belgeyi onayladı (share_with_agency varsayılan kapalı)')
+pstatus = api('PATCH', f'/api/insurance/policies/{pid}/status', json_body=1, data=json.dumps({'status': 'issued'}), headers=A).json()
+chk(pstatus.get('status') == 'issued', 'poliçe düzenlendi (issued)')
+bad = api('PATCH', f'/api/insurance/policies/{pid}/status', expect=400, json_body=1, data=json.dumps({'status': 'preparation'}), headers=A)
+chk(bad.status_code == 400, 'geçersiz durum geçişi reddedildi (issued→preparation)')
+pdetail2 = api('GET', f'/api/insurance/policies/{pid}', headers=A).json()
+chk(pdetail2['policy'].get('insurerPolicyNo') == 'MAR-CARGO-2026-778899', 'sigortacı poliçe no kayıtlı')
+pA = api('GET', f'/api/insurance/portal/policies/{pid}', headers=H1).json()
+chk(pA['instruction'] is not None and pA['instruction']['quoteNo'] == 'EXM-INQ-2026-000001', 'acente talimat ekranı: teklif talimatı görünür')
+chk(any(x['status'] == 'approved' for x in pA['policy']['documents']), 'acente onaylanmış belgeyi görür')
+
+s('FAZ F — Sevkiyat takibi + kapsam uyarı motoru (8 kural)')
+sh = api('POST', f'/api/insurance/rfqs/{rid}/shipments', json_body=1, data=json.dumps({
+    'shipmentRef': 'EXM-SH-2026-900123', 'commodity': 'Soya Fasulyesi Bulk', 'quantity': 25000, 'unit': 'MT',
+    'insuredValue': 15000000, 'currency': 'USD', 'transportMode': 'sea', 'originPort': 'Santos',
+    'destPort': 'İskenderun', 'vesselName': 'MV V50 PIONEER', 'voyageNo': 'V-001', 'estLoadDate': '2026-12-25',
+    'estArrivalDate': '2027-01-18'}), headers=A).json()
+chk(bool(sh.get('id')) and sh.get('shipmentRef') == 'EXM-SH-2026-900123', 'sevkiyat kaydı açıldı (insurance_status=requested)', str(sh))
+sid = sh['id']
+api('PATCH', f'/api/insurance/shipments/{sid}', json_body=1, data=json.dumps({'shipmentStatus': 'loading', 'actLoadDate': '2026-12-23'}), headers=A)
+al1 = api('GET', '/api/insurance/tracking/alerts', headers=A).json()
+types1 = [a['alertType'] for a in al1['alerts']]
+chk('date_mismatch' in types1, 'uyarı: poliçe başlangıcı fiilî yüklemeden sonra (date_mismatch)', str(types1))
+updA = api('PATCH', f'/api/insurance/shipments/{sid}', json_body=1, data=json.dumps({'originPort': 'Rio Grande', 'destPort': 'Mersin'}), headers=H1).json()
+chk(updA.get('ok') is True, 'acente rota güncelledi (ação değişiklik olayı kaydedildi)')
+al2 = api('GET', '/api/insurance/tracking/alerts', headers=A).json()
+types2 = [a['alertType'] for a in al2['alerts']]
+chk('route_changed' in types2, 'uyarı: rota değişikliği (route_changed)', str(types2))
+alert_id = next(a['id'] for a in al2['alerts'] if a['alertType'] == 'route_changed')
+api('POST', f'/api/insurance/alerts/{alert_id}', json_body=1, data=json.dumps({'status': 'ack'}), headers=A)
+chk(True, 'uyarı "fark edildi" olarak işaretlendi')
+api('POST', f'/api/insurance/shipments/{sid}/events', json_body=1, data=json.dumps({'event': 'loading_started', 'note': 'Yükleme Rio Grande limanında başladı'}), headers=H1)
+chk(True, 'acente sevkiyat olayı ekledi')
+tr = api('GET', '/api/insurance/tracking', headers=A).json()
+row = next(r for r in tr['rows'] if r['requestId'] == rid)
+chk(row['shipmentRef'] == 'EXM-SH-2026-900123' and row['policyStatus'] == 'issued' and row['insuranceStatus'] == 'policy_issued', 'takip satırı: sevkiyat + poliçe durumu ayrı alanlarda', json.dumps({k: row[k] for k in ('shipmentRef', 'policyStatus', 'insuranceStatus', 'shipmentStatus')}))
+psh = api('GET', '/api/insurance/portal/shipments', headers=H1).json()
+chk(len(psh['shipments']) == 1 and psh['shipments'][0]['insuranceStatus'] == 'policy_issued', 'acente sevkiyat listesi (insurance_status policy_issued)')
+
+s('FAZ G — Zeyilname akışı: talep → sigortacı onayı → belge → EXIMERA kararı')
+end1 = api('POST', f'/api/insurance/policies/{pid}/endorsements', json_body=1, data=json.dumps({
+    'type': 'route', 'reason': 'Yükleme limanı Santos → Rio Grande değişikliği', 'oldValue': 'Santos → İskenderun',
+    'newValue': 'Rio Grande → Mersin', 'extraPremium': 12000}), headers=A).json()
+chk(end1.get('endorsementNo') == 'EXM-IND-2026-000001', 'zeyilname no EXM-IND-2026-000001', str(end1.get('endorsementNo')))
+eid = end1['id']
+badEnd = api('PATCH', f'/api/insurance/portal/endorsements/{eid}', expect=400, json_body=1, data=json.dumps({'status': 'document_uploaded'}), headers=H1)
+chk(badEnd.status_code == 400, 'requested→document_uploaded geçersiz (önce sigortacı onayı)')
+api('PATCH', f'/api/insurance/portal/endorsements/{eid}', json_body=1, data=json.dumps({'status': 'insurer_approval', 'extraPremium': 12000}), headers=H1)
+chk(True, 'acente sigortacıya bildirdi (insurer_approval)')
+api('POST', f'/api/insurance/portal/endorsements/{eid}/documents', headers=H1,
+    files={'file': ('zeyilname.pdf', io.BytesIO(PDF), 'application/pdf')}, data={'title': 'Zeyilname belgesi'})
+api('PATCH', f'/api/insurance/portal/endorsements/{eid}', json_body=1, data=json.dumps({'status': 'document_uploaded'}), headers=H1)
+chk(True, 'acente zeyilname belgesini yükledi (document_uploaded)')
+decEnd = api('PATCH', f'/api/insurance/endorsements/{eid}/decide', json_body=1, data=json.dumps({'decision': 'approved', 'notes': 'Kloz tutarlı'}), headers=A).json()
+chk(decEnd.get('decision') == 'approved', 'EXIMERA zeyilnameyi onayladı')
+pdetail3 = api('GET', f'/api/insurance/policies/{pid}', headers=A).json()
+chk(pdetail3['policy']['status'] == 'endorsed', 'poliçe endorsed durumuna geçti', pdetail3['policy']['status'])
+enList = api('GET', '/api/insurance/endorsements', headers=A).json()
+chk(enList['total'] == 1 and enList['endorsements'][0]['extraPremium'] == 12000, 'zeyilname listesi + ek prim major gösterim (12000 USD)', str(enList['endorsements'][0]['extraPremium']))
+
+s('FAZ H — Hasar bildirimi ve 12 durum akışı')
+cl1 = api('POST', f'/api/insurance/policies/{pid}/claims', json_body=1, data=json.dumps({
+    'claimDate': '2026-12-28', 'shipmentRef': 'EXM-SH-2026-900123',
+    'description': 'Yükleme sırasında konteynere su sızması — kısmi emtia zararı',
+    'estimatedAmount': 3500000, 'currency': 'USD'}), headers=A).json()
+chk(cl1.get('claimNo') == 'EXM-INC-2026-000001', 'hasar dosyası EXM-INC-2026-000001', str(cl1.get('claimNo')))
+cid = cl1['id']
+badCl = api('PATCH', f'/api/insurance/claims/{cid}/status', expect=400, json_body=1, data=json.dumps({'status': 'paid'}), headers=A)
+chk(badCl.status_code == 400, 'geçersiz hasar geçişi reddedildi (reported→paid)')
+api('PATCH', f'/api/insurance/portal/claims/{cid}', json_body=1, data=json.dumps({'status': 'submitted_to_insurer', 'insurerFileRef': 'SGK-2026-4455', 'note': 'Sigortacıya bildirildi'}), headers=H1)
+chk(True, 'acente sigortacıya bildirdi + dosya referansı girdi')
+for st in ('under_review', 'survey_required', 'assessment_in_progress', 'partially_approved', 'payment_pending', 'paid', 'closed'):
+    api('PATCH', f'/api/insurance/claims/{cid}/status', json_body=1, data=json.dumps({'status': st, 'note': 'v50 smoke'}), headers=A)
+chk(True, 'iç akış: inceleme → eksper → değerlendirme → kısmen onay → ödeme → kapandı')
+clA = api('GET', '/api/insurance/portal/claims', headers=H1).json()
+chk(clA['claims'][0]['status'] == 'closed' and clA['claims'][0]['insurerFileRef'] == 'SGK-2026-4455', 'acente hasar dosyasını görür (kapandı)')
+badCl2 = api('PATCH', f'/api/insurance/portal/claims/{cid}', expect=400, json_body=1, data=json.dumps({'status': 'reported'}), headers=H1)
+chk(badCl2.status_code == 400, 'acente kapalı dosyada durum değiştiremez')
+
+s('FAZ I — İkinci talep: gönderilen teklifin geri çekilmesi (iç ONAYLAR)')
+rfq2 = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V50 Makine İhracat Sigortası', 'commodity': 'Sanayi Makinesi', 'hsCode': '8479.89', 'gtipVerified': False,
+    'transportMode': 'road', 'incoterms': 'CPT', 'originPort': 'İstanbul', 'destPort': 'Bükreş',
+    'cargoValue': 400000, 'currency': 'EUR', 'coverageRequested': 'ICC (A)', 'priority': 'normal'}), headers=A).json()
+chk(rfq2.get('rfqNo') == 'EXM-INS-2026-000002', 'ikinci RFQ EXM-INS-2026-000002', str(rfq2.get('rfqNo')))
+rid2 = rfq2['id']
+api('POST', f'/api/insurance/rfqs/{rid2}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=A)
+api('GET', f'/api/insurance/portal/rfqs/{rid2}', headers=H1)
+api('POST', f'/api/insurance/portal/rfqs/{rid2}/accept', json_body=1, data='{}', headers=H1)
+draft2 = api('POST', f'/api/insurance/portal/rfqs/{rid2}/quote-draft', json_body=1, data=json.dumps({
+    'insurerCompany': 'V50 Sigorta A.Ş.', 'branch': 'inland_transit', 'insuredValue': 400000,
+    'premiumRateBp': 40, 'rateSource': 'Karayolu tarife 2026', 'validUntil': '2027-02-15',
+    'coverages': [{'name': 'ICC (A)', 'coverageLimit': 400000}]}), headers=H1).json()
+chk(draft2.get('quoteNo') == 'EXM-INQ-2026-000002', 'ikinci teklif taslağı numaralandırma', str(draft2.get('quoteNo')))
+q2 = draft2['id']
+# gönderim reddi: geçmiş validUntil → QuoteValidated gelecek tarihi zorunlu kılar
+api('PATCH', f'/api/insurance/portal/quotes/{q2}', json_body=1, data=json.dumps({'validUntil': '2020-01-01'}), headers=H1)
+badSub = api('POST', f'/api/insurance/portal/quotes/{q2}/submit', expect=400, json_body=1, data='{}', headers=H1)
+chk(badSub.status_code == 400 and 'geçerlilik' in badSub.text.lower(), 'geçmiş tarihli gönderim reddi (geçerlilik tarihi)', badSub.text[:120])
+api('PATCH', f'/api/insurance/portal/quotes/{q2}', json_body=1, data=json.dumps({'validUntil': '2027-02-15'}), headers=H1)
+api('POST', f'/api/insurance/portal/quotes/{q2}/submit', json_body=1, data='{}', headers=H1)
+chk(True, 'ikinci teklif gönderildi')
+api('POST', f'/api/insurance/portal/quotes/{q2}/withdraw-request', json_body=1, data=json.dumps({'reason': 'Prim oranı güncellenecek'}), headers=H1)
+wd2 = api('POST', f'/api/insurance/quotes/{q2}/withdraw-decision', json_body=1, data=json.dumps({'approve': True}), headers=A).json()
+chk(wd2.get('status') == 'withdrawn', 'iç birim geri çekmeyi ONAYLADI → teklif withdrawn (silinmez)')
+qList = api('GET', '/api/insurance/quotes', headers=A).json()
+chk(qList['total'] == 2, 'iç teklif listesi: 2 kayıt (geçmiş korunur)', str(qList['total']))
+chk(any(x['status'] == 'withdrawn' and x['quoteNo'] == 'EXM-INQ-2026-000002' for x in qList['quotes']), 'withdrawn teklif listede')
+
+s('FAZ J — Raporlar + asistanlar + belge izolasyonu')
+dash = api('GET', '/api/insurance/dashboard', headers=A).json()
+st = dash['stats']
+chk('requestsTotal' in st and 'shipmentsInTransit' in st and 'claimsOpen' in st and 'policiesPreparation' in st, 'dashboard v50 sayaç alanları mevcut', json.dumps({k: st.get(k) for k in ('requestsTotal', 'requestsNew', 'quotesAwaiting', 'policiesPreparation', 'shipmentsInTransit', 'claimsOpen')}))
+chk(st.get('policiesPreparation') == 0 and st.get('quotesSelected') == 1, 'dashboard sayaç değerleri tutarlı', json.dumps({k: st.get(k) for k in ('policiesPreparation', 'quotesSelected')}))
+prem = dash.get('premiumByCurrency', [])
+chk(any(p['currency'] == 'USD' and p['total'] == 70975 for p in prem), 'prim hacmi yalnız düzenlenen poliçeler (USD 709.75)', json.dumps(prem))
+arq = api('GET', f'/api/insurance/assist/request/{rid}', headers=A).json()
+chk(arq.get('completeness') == 100 and not arq['missing'], 'talep eksik alan asistanı: tamamlanma %100', json.dumps(arq))
+apol = api('GET', f'/api/insurance/assist/policy/{pid}', headers=A).json()
+chk(not [i for i in apol['issues'] if i['severity'] == 'error'], 'poliçe asistanı: hata yok', json.dumps(apol['issues']))
+docsA = api('GET', '/api/insurance/portal/documents', headers=H1).json()
+chk(len(docsA['documents']) >= 2, 'Belgelerim: acente belgeleri (talep paylaşılan + poliçe + zeyilname)', str(len(docsA['documents'])))
+dl = api('GET', f"/api/insurance/documents/{docsA['documents'][0]['id']}/file", expect=None, headers=H1)
+chk(dl.status_code == 200, 'acente belge indirme (storage/insurance/)', str(dl.status_code))
+# izolasyon: acente2 kendi talebine bağlı olmayan belgeyi indiremez
+dl2 = api('GET', f"/api/insurance/documents/{docsA['documents'][0]['id']}/file", expect=None, headers=H2)
+chk(dl2.status_code == 404, 'belge izolasyonu: başka acente indiremez (404)', str(dl2.status_code))
+# internal_notes sızıntısı: portal RFQ detayında internal notes yok
+pd2 = api('GET', f'/api/insurance/portal/rfqs/{rid}', headers=H1)
+chk('İÇ: müşteri Sipariş #77' not in pd2.text, 'iç not acente yüzeyinde YOK (internal_notes izolasyonu)')
+audit = api('GET', '/api/insurance/audit?pageSize=100', headers=A).json()
+acts = [e['action'] for e in audit['entries']]
+for need in ('insurance.quote.submitted', 'insurance.policy.status_changed', 'insurance.shipment.created', 'insurance.endorsement.decided', 'insurance.claim.reported', 'insurance.document.uploaded'):
+    chk(need in acts, f'denetim izi: {need}')
+ov2 = api('GET', '/api/insurance/portal/overview', headers=H1).json()
+chk(ov2.get('stats', {}).get('claimsOpen') == 0 and ov2['stats']['policiesActive'] >= 1, 'acente özet sayaçları (kapalı hasar 0, aktif poliçe ≥1)', json.dumps(ov2.get('stats')))
+
+print(f'\n{"="*70}')
+print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')
+for f in FAIL: print('  FAIL:', f)
+sys.exit(1 if FAIL else 0)

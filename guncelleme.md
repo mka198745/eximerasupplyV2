@@ -2397,7 +2397,8 @@ S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANAL
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v49 (güncel)** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
+| **v50 (güncel)** | S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar: şema v2 (8 yeni tablo → 17), 76 uç, zengin RFQ (GTİP/navlun/değerleme/öncelik/teminat satırları), quote draft→submit→withdraw-onay akışı, 10-durum poliçe makinesi + talimat, sevkiyat takip (insurance_status ≠ shipment_status), 8 kapsam uyarı kuralı, zeyilname 6 durum (sigortacı onayı zorunlu), hasar 12 durum (closed yalnız iç birim), 4 kural tabanlı asistan (LLM yok), para alanları cent standardı, belge izolasyonu varlık-bazlı, admin+portal 8 sekme; smoke 77/77 idempotent | `0965b6efaa7f` |
+| **v49** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
 | **v48** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
 | **v47** | S5 — İletişim & Bildirim Merkezi: context-bazlı mesajlar (RFQ/operasyon; izole thread, belge eki), bildirim merkezi (19 olay kataloğu, gerçek olay tetikleme, tarama uyarıları + 20 saat dedup), katalog tercihleri (e-posta kanalı flag'li), iki yüzde zil + mesaj kartları; ship şema v5 (3 tablo, 25) otomatik göç | `4d4f41d92bf3` |
 | **v46** | S4 — PDA/FDA + Finans + Kur: PDA (15 kategori, kalem bazlı para) → onay → FDA (PDA'dan kopya + variance gerekçesi) → doğrula/onay → ödeme kayıtları (EXM-PAY, banka transferi YOK) + kur kütüphanesi (1 USD = …, TCMB formatı) + USD-normalize toplamlar + variance matrisi; ship şema v4 (6 tablo, 22) otomatik göç | `52ac196b17e8` |
@@ -2444,3 +2445,83 @@ S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANAL
 | v2–v5 | M1–M7 paketleri + iframe çerez düzeltmeleri | (bkz. git geçmişi) |
 
 > Güncel ve tam sha256 her zaman `hosting/parts/BIRLESTIRME.txt` içindedir.
+
+---
+
+## BÖLÜM 42 — v50: S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `0965b6efaa7f7d2e7e1ad9dcdb971f649950d304237b431d425c08119abe6e9b`
+> **Kapsam:** Revize master prompt §5 (zengin RFQ), §11 (belge kasası), §12 (zeyilname),
+> §14 (hasar), §18-19 (takip + uyarılar), §21 (asistanlar) + şema v2. S1 çekirdeği (BÖLÜM 41)
+> üzerine kurulur; tablo adları korunur (`insurance_rfqs` = §20 `insurance_requests`).
+
+### 42.0) Ne eklendi? (kullanıcı dili)
+
+- **Zengin sigorta talebi:** GTİP/HS doğrulama işareti, navlun/diğer masraflar, değerleme
+  yöntemi (yalnız admin), öncelik (low/normal/high/urgent), teklif son tarihi, talebe özel
+  **istenen teminat satırları** (≤20) ve **talep belgeleri** — acente hâlâ anonim kalır,
+  iç notlar asla görünmez.
+- **Belge kasası:** 10 kategori, sürüm numarası, onay akışı (bekliyor/onaylandı/reddedildi),
+  acente paylaşım anahtarı, sha256 bütünlük; mime + magic-bytes whitelist (pdf/png/jpg/webp/zip,
+  10MB). Varlığa bağlı belge yalnız sahibi acenteye açılır — acente izolasyonu belge
+  düzeyinde de zorunlu.
+- **Teklif taslak akışı:** acente teklifi taslak olarak açar, düzenler, gönderir; revizyon
+  her seferinde yeni numara + yeni kayıt; gönderilen teklif geri çekme talebi açar —
+  **geri çekme yalnız iç birim ONAYI ile** olur, reddedilirse teklif geçerli kalır, onaylanır
+ sa kayıt "withdrawn" olarak geçmişte durur (silinmez).
+- **Poliçe talimat + durum makinesi:** seçim sonrası EXIMERA poliçe talimatı açar
+  (EXM-INP), acente sigortacı bilgilerini + poliçe belgesini girer, EXIMERA onaylar ve
+  poliçeyi düzenler. 10 durumlu geçiş tablosu; geçersiz geçiş reddedilir. Düzenlenme
+  sevkiyata "policy_issued", yürürlük "insurance_active" senkronu verir.
+- **Sevkiyat takibi:** sigorta kapsamı durumu (insurance_status) ile lojistik durumu
+  (shipment_status) **ayrı** alanlar; acente rota/araç/tarih günceller, olaylar işlenir.
+- **8 kapsam uyarı kuralı:** poliçe yok (kritik), tarih uyumsuzluğu, bedel uyumsuzluğu
+  (|fark|>1), poliçe bitişi ≤30 gün, rota değişikliği, miktar/konteyner/kapsam uyumsuzluğu —
+  tip başına tek açık uyarı; fark edildi/çözüldü akışı.
+- **Zeyilname:** acente talep eder → sigortacı onayı → belge yükler → EXIMERA karar verir;
+  onaylı zeyilname poliçeyi "endorsed" yapar. requested→document_uploaded sıçraması reddedilir.
+- **Hasar:** 12 durumlu dosya (EXM-INC); kapatma yalnız iç birimde; acente kapalı dosyada
+  durum değiştiremez; kapanan hasar sevkiyatı "closed" yapar.
+- **Kural tabanlı asistanlar (LLM yok):** talep eksik-alan tamamlanması, teklif tutarlılık
+  kontrolü, poliçe kontrolü — yalnız gerçek kayıttan türeyen check; "kesin karar yetkili
+  kullanıcıdadır".
+- **Raporlar:** dashboard +9 sayaç; prim hacmi yalnız düzenlenmiş (issued/active/endorsed)
+  poliçelerden, para birimi bazında; portal özet 10 kart.
+
+### 42.1) Teknik özet
+
+- **Şema v2:** 8 yeni tablo (request_coverages, documents, shipments, shipment_events,
+  coverage_alerts, endorsements, claims, claim_events) + rfqs ×23 / quotes ×9 /
+  quote_coverages ×3 / policies ×5 kolon + policy_coverages franchise/sub_limit/clause_ref.
+  Toplam **17 sigorta tablosu**, rfqs 54 kolon; sqlite + MySQL ensureColumn listeleri
+  senkron; boot'ta otomatik göç.
+- **76 uç** `/api/insurance/*` (v49: 36). Para alanları **cent (minor unit)** standardına
+  tamamen çevrildi (RFQ navlun/masraf/istenen bedel + sevkiyat bedel dahil); prim
+  hesabı `net = round(bedel×bp/10000) + ek prim` deterministik.
+- **UI:** admin `InsuranceAgencyView` (978 satır) + portal `InsuranceAgencyPortal`
+  (768 satır) — 8 sekme; tüm yüklemeler multipart apiUpload; iç notlar amber "acente ASLA
+  görmez".
+- **Numaralandırma:** EXM-INS/INQ/INP/IND/INC-2026-NNNNNN (sevkiyat referansı müşteri
+  supply-chain no'su korunur).
+
+### 42.2) Dersler (bu turda tekrar eden hata sınıfı)
+
+INSERT VALUES placeholder sayımları 3 kez hata üretti (rfqs: literal sayısı kolona kaydı;
+quotes: revision literali + çift parantez artefaktı; policies: fazla ? + run'da eski arg
+kalıntısı). Çözüm: **VALUES string'i kolon listesinden programatik üret** + her INSERT
+sonrası kolon==?+literal sayım denetimi + assert-before-write. Ayrıca: para alanlarında
+major/minor karışıklığı → beklenti odaklı smoke (brüt 70975) hatayı anında yakaladı;
+belge izolasyonu talep-düzeyi kuralıyla kalmadı — varlık-bazlı sahiplik kuralı eklendi.
+
+### 42.3) Smoke kanıtı
+
+`python3 scripts/v50_ins_smoke.py` → **77 check başarılı, 0 başarısız**; arka arkaya iki
+koşum da 77/77 (self-cleanup + idempotent). Deterministik no'lar ve FAZ C brüt prim
+**70975 USD** (net 65000 + vergi 975 + masraf 5000) her koşumda aynı.
+
+### 42.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (**v50 bölümü eklendi**). Ek: ek env yok;
+`storage/insurance/` yazma izni; WAL checkpoint zip'ten önce; güncelleme sonrası
+schema_migrations'da 2 kontrolü. Denetim: docs/SIGORTA-ACENTESI-DENETIM.md **v50 bölümü**;
+revize master prompt karar kaydı: docs/MASTER-PROMPT-REVIZE-V50.md.

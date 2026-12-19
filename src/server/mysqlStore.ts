@@ -542,7 +542,122 @@ export class MySQLStore {
         payload TEXT NULL, created_at VARCHAR(30) NOT NULL,
         INDEX idx_ins_audit (created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_request_coverages(
+        id VARCHAR(64) PRIMARY KEY,
+        request_id VARCHAR(64) NOT NULL,
+        name VARCHAR(200) NOT NULL, description TEXT NULL, special_conditions TEXT NULL,
+        requested_limit BIGINT NULL, deductible_preference VARCHAR(200) NULL, seq INT NOT NULL DEFAULT 0,
+        INDEX idx_ins_rcov (request_id),
+        CONSTRAINT fk_ins_rcov_req FOREIGN KEY (request_id) REFERENCES insurance_rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_documents(
+        id VARCHAR(64) PRIMARY KEY,
+        category VARCHAR(30) NOT NULL,
+        request_id VARCHAR(64) NULL, quote_id VARCHAR(64) NULL, policy_id VARCHAR(64) NULL, endorsement_id VARCHAR(64) NULL, claim_id VARCHAR(64) NULL,
+        title VARCHAR(200) NOT NULL, doc_type VARCHAR(60) NULL, file_name VARCHAR(200) NULL, file_path VARCHAR(300) NULL, mime_type VARCHAR(80) NULL,
+        file_size BIGINT NULL, sha256 CHAR(64) NULL, version_no INT NOT NULL DEFAULT 1, doc_date VARCHAR(30) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending', review_note TEXT NULL,
+        uploaded_by VARCHAR(64) NULL, uploaded_side VARCHAR(10) NOT NULL DEFAULT 'internal', share_with_agency INT NOT NULL DEFAULT 0,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_docs_req (request_id, category), INDEX idx_ins_docs_pol (policy_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_shipments(
+        id VARCHAR(64) PRIMARY KEY,
+        request_id VARCHAR(64) NOT NULL,
+        policy_id VARCHAR(64) NULL, shipment_ref VARCHAR(60) NOT NULL,
+        commodity VARCHAR(160) NULL, quantity DOUBLE NULL, unit VARCHAR(30) NULL, insured_value DOUBLE NULL, currency VARCHAR(10) NULL,
+        transport_mode VARCHAR(20) NULL, origin_port VARCHAR(120) NULL, dest_port VARCHAR(120) NULL,
+        vessel_name VARCHAR(120) NULL, voyage_no VARCHAR(60) NULL, container_no VARCHAR(60) NULL,
+        est_load_date VARCHAR(30) NULL, act_load_date VARCHAR(30) NULL, est_arrival_date VARCHAR(30) NULL, act_arrival_date VARCHAR(30) NULL,
+        insurance_status VARCHAR(30) NOT NULL DEFAULT 'requested', shipment_status VARCHAR(30) NOT NULL DEFAULT 'planned',
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_ship_req (request_id),
+        CONSTRAINT fk_ins_ship_req FOREIGN KEY (request_id) REFERENCES insurance_rfqs(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_shipment_events(
+        id VARCHAR(64) PRIMARY KEY, shipment_id VARCHAR(64) NOT NULL,
+        event VARCHAR(60) NOT NULL, note TEXT NULL, actor VARCHAR(64) NULL, side VARCHAR(10) NOT NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_ship_ev (shipment_id),
+        CONSTRAINT fk_ins_ship_ev FOREIGN KEY (shipment_id) REFERENCES insurance_shipments(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_coverage_alerts(
+        id VARCHAR(64) PRIMARY KEY, request_id VARCHAR(64) NULL, policy_id VARCHAR(64) NULL, shipment_id VARCHAR(64) NULL,
+        alert_type VARCHAR(40) NOT NULL, severity VARCHAR(20) NOT NULL DEFAULT 'info', message TEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'new', created_at VARCHAR(30) NOT NULL, resolved_at VARCHAR(30) NULL, resolved_by VARCHAR(64) NULL,
+        INDEX idx_ins_alerts (status, alert_type)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_endorsements(
+        id VARCHAR(64) PRIMARY KEY, endorsement_no VARCHAR(40) NULL, policy_id VARCHAR(64) NOT NULL,
+        type VARCHAR(30) NOT NULL, reason VARCHAR(500) NOT NULL, old_value TEXT NULL, new_value TEXT NULL,
+        extra_premium BIGINT NULL, refund_amount BIGINT NULL, currency VARCHAR(10) NULL,
+        status VARCHAR(30) NOT NULL DEFAULT 'requested',
+        requested_by VARCHAR(64) NULL, requested_at VARCHAR(30) NOT NULL, responded_at VARCHAR(30) NULL, responded_by VARCHAR(64) NULL,
+        decided_by VARCHAR(64) NULL, decided_at VARCHAR(30) NULL, notes TEXT NULL,
+        INDEX idx_ins_end_pol (policy_id),
+        CONSTRAINT fk_ins_end_pol FOREIGN KEY (policy_id) REFERENCES insurance_policies(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_claims(
+        id VARCHAR(64) PRIMARY KEY, claim_no VARCHAR(40) NULL, policy_id VARCHAR(64) NOT NULL,
+        request_id VARCHAR(64) NULL, shipment_ref VARCHAR(60) NULL, claim_date VARCHAR(30) NOT NULL, description TEXT NOT NULL,
+        estimated_amount DOUBLE NULL, currency VARCHAR(10) NULL, status VARCHAR(30) NOT NULL DEFAULT 'reported',
+        insurer_file_ref VARCHAR(80) NULL, reported_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_claims_pol (policy_id),
+        CONSTRAINT fk_ins_claims_pol FOREIGN KEY (policy_id) REFERENCES insurance_policies(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_claim_events(
+        id VARCHAR(64) PRIMARY KEY, claim_id VARCHAR(64) NOT NULL,
+        event VARCHAR(60) NOT NULL, note TEXT NULL, actor VARCHAR(64) NULL, side VARCHAR(10) NOT NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_claim_ev (claim_id),
+        CONSTRAINT fk_ins_claim_ev FOREIGN KEY (claim_id) REFERENCES insurance_claims(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
+    // v50 — revize uyum kolonları + poliçe durum göçü
+    for (const [t, c, d] of [
+      ['insurance_policy_coverages', 'franchise', 'franchise INTEGER NULL'],
+      ['insurance_policy_coverages', 'sub_limit', 'sub_limit INTEGER NULL'],
+      ['insurance_policy_coverages', 'clause_ref', 'clause_ref VARCHAR(200) NULL'],
+      ['insurance_rfqs', 'eximera_ref', 'eximera_ref VARCHAR(60) NULL'],
+      ['insurance_rfqs', 'quote_deadline', 'quote_deadline VARCHAR(30) NULL'],
+      ['insurance_rfqs', 'description', 'description TEXT NULL'],
+      ['insurance_rfqs', 'origin_city', 'origin_city VARCHAR(80) NULL'],
+      ['insurance_rfqs', 'dest_city', 'dest_city VARCHAR(80) NULL'],
+      ['insurance_rfqs', 'transit_countries', 'transit_countries VARCHAR(200) NULL'],
+      ['insurance_rfqs', 'producer_country', 'producer_country VARCHAR(80) NULL'],
+      ['insurance_rfqs', 'package_count', 'package_count INT NULL'],
+      ['insurance_rfqs', 'container_count', 'container_count INT NULL'],
+      ['insurance_rfqs', 'net_weight_kg', 'net_weight_kg DOUBLE NULL'],
+      ['insurance_rfqs', 'carrier_name', 'carrier_name VARCHAR(120) NULL'],
+      ['insurance_rfqs', 'vessel_name', 'vessel_name VARCHAR(120) NULL'],
+      ['insurance_rfqs', 'voyage_no', 'voyage_no VARCHAR(60) NULL'],
+      ['insurance_rfqs', 'container_no', 'container_no VARCHAR(60) NULL'],
+      ['insurance_rfqs', 'est_load_date', 'est_load_date VARCHAR(30) NULL'],
+      ['insurance_rfqs', 'est_arrival_date', 'est_arrival_date VARCHAR(30) NULL'],
+      ['insurance_rfqs', 'act_load_date', 'act_load_date VARCHAR(30) NULL'],
+      ['insurance_rfqs', 'act_arrival_date', 'act_arrival_date VARCHAR(30) NULL'],
+      ['insurance_rfqs', 'freight_value', 'freight_value DOUBLE NULL'],
+      ['insurance_rfqs', 'other_charges', 'other_charges DOUBLE NULL'],
+      ['insurance_rfqs', 'valuation_method', 'valuation_method VARCHAR(200) NULL'],
+      ['insurance_rfqs', 'requested_insured_value', 'requested_insured_value DOUBLE NULL'],
+      ['insurance_rfqs', 'gtip_verified', 'gtip_verified INT NOT NULL DEFAULT 0'],
+      ['insurance_quotes', 'extra_premium', 'extra_premium BIGINT NOT NULL DEFAULT 0'],
+      ['insurance_quotes', 'exclusions', 'exclusions TEXT NULL'],
+      ['insurance_quotes', 'franchise', 'franchise BIGINT NULL'],
+      ['insurance_quotes', 'sub_limit', 'sub_limit BIGINT NULL'],
+      ['insurance_quotes', 'clause_reference', 'clause_reference VARCHAR(200) NULL'],
+      ['insurance_quotes', 'policy_issue_days', 'policy_issue_days INT NULL'],
+      ['insurance_quotes', 'required_docs', 'required_docs TEXT NULL'],
+      ['insurance_quotes', 'risk_terms', 'risk_terms TEXT NULL'],
+      ['insurance_quotes', 'insured_value_note', 'insured_value_note VARCHAR(500) NULL'],
+      ['insurance_quote_coverages', 'franchise', 'franchise BIGINT NULL'],
+      ['insurance_quote_coverages', 'sub_limit', 'sub_limit BIGINT NULL'],
+      ['insurance_quote_coverages', 'clause_ref', 'clause_ref VARCHAR(200) NULL'],
+      ['insurance_policies', 'insurer_policy_no', 'insurer_policy_no VARCHAR(80) NULL'],
+      ['insurance_policies', 'policyholder', 'policyholder VARCHAR(200) NULL'],
+      ['insurance_policies', 'insured_party', 'insured_party VARCHAR(200) NULL'],
+      ['insurance_policies', 'beneficiary', 'beneficiary VARCHAR(200) NULL'],
+      ['insurance_policies', 'issue_conditions', 'issue_conditions TEXT NULL'],
+    ] as [string, string, string][]) await this.ensureColumn(t, c, d);
+    await this.pool.query("UPDATE insurance_policies SET status='preparation' WHERE status='draft'");
   }
 
   private async ensureWorkSchema() {

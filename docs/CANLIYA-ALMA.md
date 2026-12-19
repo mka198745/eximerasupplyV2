@@ -456,3 +456,53 @@ curl -s https://ALANADINIZ/api/health
 **Kaynak rehberler:** `docs/DEPLOY-GUZELHOSTIN.md` · `guncelleme.md` (BÖLÜM 0–6
 standart adımlar, BÖLÜM 8 admin kurulumu, BÖLÜM 35 v43 notları) ·
 `docs/GEMI-ACENTESI-DENETIM.md` (v43 denetim + smoke kanıtları).
+
+---
+
+# v50 güncellemesi — Sigorta S2/S3/S7/S8
+
+## 1) Ön koşullar
+
+- Ek env değişkeni YOK. Yeni klasör: `storage/insurance/` (belge kasası; ilk yüklemede
+  otomatik oluşmaz — pakette boş klasör olarak gelir, yazma izni yeterli).
+- `data/eximera-insurance.db` ilk boot'ta otomatik kurulur; eski v1 DB'si varsa
+  **migration v2 boot'ta otomatik** çalışır (schema_migrations=[(2,),(1,)] olur).
+
+## 2) Dağıtım
+
+1. Standart adımlar (BÖLÜM 0–6) + `node scripts/make-prebuilt-zip.mjs` →
+   `eximerasupply-prebuilt.zip` (sha256'yı zip'ten sonra kaydet).
+2. **WAL checkpoint zip'ten ÖNCE:** üç DB'de `PRAGMA wal_checkpoint(TRUNCATE)`.
+3. Sunucuda: zip aç → `npm run restart` → health 200 + log'da göç hataları yok.
+
+## 3) Güncelleme sonrası doğrulama
+
+- `GET /api/health` → `"ok": true`.
+- Sigorta şeması: `sqlite3 data/eximera-insurance.db 'SELECT * FROM schema_migrations'`
+  → `2` satırı OLMALI; 17 `insurance_*` tablosu.
+- Belge kasası izni: `touch storage/insurance/.w && rm storage/insurance/.w`.
+- Portal girişleri: birleşik Portal Giriş ekranından `ins_agency_*` → `/sigortaacentesi`;
+  admin → Sigorta Acentesi bölümü (8 sekme).
+
+## 4) v50 smoke (canlıya almadan önce opsiyonel, staging'de önerilir)
+
+```
+python3 scripts/v50_ins_smoke.py
+# admin parolası farklıysa: ADMIN_PW='<gerçek parola>' python3 scripts/v50_ins_smoke.py
+```
+
+- Script **kendi verisini temizler** (self-cleanup) ve idempotenttir: arka arkaya koşumlar
+  aynı deterministik no'ları üretir (EXM-INS/INQ/INP/IND/INC-2026-000001…).
+- Script smoke için `users.admin` parolasını bilmesi gerekir; canlıda gerçek admin parolası
+  `ADMIN_PW` ile verilir — script parolayı DEĞİŞTİRMEZ (v50 geliştirmesinde geçici parola
+  yöntemi yalnız geliştirme DB'sinde kullanıldı; hash birebir geri yüklendi).
+- Beklenti: **77/77 check**, brüt prim 70975 USD, son satır `SONUÇ: TAMAM`.
+
+## 5) Sık karşılaşılan sorunlar
+
+| Belirti | Çözüm |
+| --- | --- |
+| Belge yüklemesi 500 | `storage/insurance/` yazma izni yok; klasörü oluştur + chown |
+| 10MB üstü dosya reddi | Tasarım gereği — belge kasası limiti (mime+magic whitelist) |
+| Sayaçlar 0 | Portal kullanıcısı hangi acenteye bağlıysa o acentenin verisi; iç birim dashboard'u tümünü görür |
+| Migration v2 çalışmadı | Log: `logs/eximera.log` göç satırları; schema_migrations'da 2 yoksa restart |

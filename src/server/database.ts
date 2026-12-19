@@ -472,6 +472,111 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_ins_audit ON insurance_audit(created_at);
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
       `);
+      // v50 — Revize master prompt göçü v2: sevkiyat/zeyilname/hasar/belge tabloları + talep-teklif-poliçe yeni kolonlar.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_request_coverages(
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, description TEXT, special_conditions TEXT,
+          requested_limit INTEGER, deductible_preference TEXT, seq INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_ins_rcov ON insurance_request_coverages(request_id);
+        CREATE TABLE IF NOT EXISTS insurance_documents(
+          id TEXT PRIMARY KEY,
+          category TEXT NOT NULL,
+          request_id TEXT, quote_id TEXT, policy_id TEXT, endorsement_id TEXT, claim_id TEXT,
+          title TEXT NOT NULL, doc_type TEXT, file_name TEXT, file_path TEXT, mime_type TEXT,
+          file_size INTEGER, sha256 TEXT, version_no INTEGER NOT NULL DEFAULT 1, doc_date TEXT,
+          status TEXT NOT NULL DEFAULT 'pending', review_note TEXT,
+          uploaded_by TEXT, uploaded_side TEXT NOT NULL DEFAULT 'internal', share_with_agency INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_docs_req ON insurance_documents(request_id, category);
+        CREATE INDEX IF NOT EXISTS idx_ins_docs_pol ON insurance_documents(policy_id);
+        CREATE TABLE IF NOT EXISTS insurance_shipments(
+          id TEXT PRIMARY KEY,
+          request_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          policy_id TEXT, shipment_ref TEXT NOT NULL,
+          commodity TEXT, quantity REAL, unit TEXT, insured_value REAL, currency TEXT,
+          transport_mode TEXT, origin_port TEXT, dest_port TEXT,
+          vessel_name TEXT, voyage_no TEXT, container_no TEXT,
+          est_load_date TEXT, act_load_date TEXT, est_arrival_date TEXT, act_arrival_date TEXT,
+          insurance_status TEXT NOT NULL DEFAULT 'requested', shipment_status TEXT NOT NULL DEFAULT 'planned',
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_ship_req ON insurance_shipments(request_id);
+        CREATE TABLE IF NOT EXISTS insurance_shipment_events(
+          id TEXT PRIMARY KEY, shipment_id TEXT NOT NULL REFERENCES insurance_shipments(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, note TEXT, actor TEXT, side TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS insurance_coverage_alerts(
+          id TEXT PRIMARY KEY, request_id TEXT, policy_id TEXT, shipment_id TEXT,
+          alert_type TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'info', message TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'new', created_at TEXT NOT NULL, resolved_at TEXT, resolved_by TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_alerts ON insurance_coverage_alerts(status, alert_type);
+        CREATE TABLE IF NOT EXISTS insurance_endorsements(
+          id TEXT PRIMARY KEY, endorsement_no TEXT, policy_id TEXT NOT NULL REFERENCES insurance_policies(id),
+          type TEXT NOT NULL, reason TEXT NOT NULL, old_value TEXT, new_value TEXT,
+          extra_premium INTEGER, refund_amount INTEGER, currency TEXT,
+          status TEXT NOT NULL DEFAULT 'requested',
+          requested_by TEXT, requested_at TEXT NOT NULL, responded_at TEXT, responded_by TEXT,
+          decided_by TEXT, decided_at TEXT, notes TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_end_pol ON insurance_endorsements(policy_id);
+        CREATE TABLE IF NOT EXISTS insurance_claims(
+          id TEXT PRIMARY KEY, claim_no TEXT, policy_id TEXT NOT NULL REFERENCES insurance_policies(id),
+          request_id TEXT, shipment_ref TEXT, claim_date TEXT NOT NULL, description TEXT NOT NULL,
+          estimated_amount REAL, currency TEXT, status TEXT NOT NULL DEFAULT 'reported',
+          insurer_file_ref TEXT, reported_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_claims_pol ON insurance_claims(policy_id);
+        CREATE TABLE IF NOT EXISTS insurance_claim_events(
+          id TEXT PRIMARY KEY, claim_id TEXT NOT NULL REFERENCES insurance_claims(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, note TEXT, actor TEXT, side TEXT NOT NULL, created_at TEXT NOT NULL);
+      `);
+      // v50 — mevcut v1 tablolarına yeni kolonlar (göç idempotent)
+      for (const [t, c, d] of [
+        ['insurance_policy_coverages', 'franchise', 'franchise INTEGER'],
+        ['insurance_policy_coverages', 'sub_limit', 'sub_limit INTEGER'],
+        ['insurance_policy_coverages', 'clause_ref', 'clause_ref TEXT'],
+        ['insurance_rfqs', 'eximera_ref', 'eximera_ref TEXT'],
+        ['insurance_rfqs', 'quote_deadline', 'quote_deadline TEXT'],
+        ['insurance_rfqs', 'description', 'description TEXT'],
+        ['insurance_rfqs', 'origin_city', 'origin_city TEXT'],
+        ['insurance_rfqs', 'dest_city', 'dest_city TEXT'],
+        ['insurance_rfqs', 'transit_countries', 'transit_countries TEXT'],
+        ['insurance_rfqs', 'producer_country', 'producer_country TEXT'],
+        ['insurance_rfqs', 'package_count', 'package_count INTEGER'],
+        ['insurance_rfqs', 'container_count', 'container_count INTEGER'],
+        ['insurance_rfqs', 'net_weight_kg', 'net_weight_kg REAL'],
+        ['insurance_rfqs', 'carrier_name', 'carrier_name TEXT'],
+        ['insurance_rfqs', 'vessel_name', 'vessel_name TEXT'],
+        ['insurance_rfqs', 'voyage_no', 'voyage_no TEXT'],
+        ['insurance_rfqs', 'container_no', 'container_no TEXT'],
+        ['insurance_rfqs', 'est_load_date', 'est_load_date TEXT'],
+        ['insurance_rfqs', 'est_arrival_date', 'est_arrival_date TEXT'],
+        ['insurance_rfqs', 'act_load_date', 'act_load_date TEXT'],
+        ['insurance_rfqs', 'act_arrival_date', 'act_arrival_date TEXT'],
+        ['insurance_rfqs', 'freight_value', 'freight_value REAL'],
+        ['insurance_rfqs', 'other_charges', 'other_charges REAL'],
+        ['insurance_rfqs', 'valuation_method', 'valuation_method TEXT'],
+        ['insurance_rfqs', 'requested_insured_value', 'requested_insured_value REAL'],
+        ['insurance_rfqs', 'gtip_verified', 'gtip_verified INTEGER NOT NULL DEFAULT 0'],
+        ['insurance_quotes', 'extra_premium', 'extra_premium INTEGER NOT NULL DEFAULT 0'],
+        ['insurance_quotes', 'exclusions', 'exclusions TEXT'],
+        ['insurance_quotes', 'franchise', 'franchise INTEGER'],
+        ['insurance_quotes', 'sub_limit', 'sub_limit INTEGER'],
+        ['insurance_quotes', 'clause_reference', 'clause_reference TEXT'],
+        ['insurance_quotes', 'policy_issue_days', 'policy_issue_days INTEGER'],
+        ['insurance_quotes', 'required_docs', 'required_docs TEXT'],
+        ['insurance_quotes', 'risk_terms', 'risk_terms TEXT'],
+        ['insurance_quotes', 'insured_value_note', 'insured_value_note TEXT'],
+        ['insurance_quote_coverages', 'franchise', 'franchise INTEGER'],
+        ['insurance_quote_coverages', 'sub_limit', 'sub_limit INTEGER'],
+        ['insurance_quote_coverages', 'clause_ref', 'clause_ref TEXT'],
+        ['insurance_policies', 'insurer_policy_no', 'insurer_policy_no TEXT'],
+        ['insurance_policies', 'policyholder', 'policyholder TEXT'],
+        ['insurance_policies', 'insured_party', 'insured_party TEXT'],
+        ['insurance_policies', 'beneficiary', 'beneficiary TEXT'],
+        ['insurance_policies', 'issue_conditions', 'issue_conditions TEXT'],
+      ] as [string, string, string][]) this.ensureColumn(t, c, d);
+      // v50 — poliçe durum makinesi: draft → preparation (revize §10.4)
+      this.db.prepare("UPDATE insurance_policies SET status='preparation' WHERE status='draft'").run();
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

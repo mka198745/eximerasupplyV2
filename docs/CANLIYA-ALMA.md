@@ -1,12 +1,13 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v43: Gemi Acentesi Portalı (S1 Paket 1)** —
-> çekirdek zincir RFQ → Teklif → Karşılaştırma → Onay/Award → Operasyon; acente yüzü
-> `/gemiacentesi` (aynı /giris Portal Girişi'nden otomatik yönlendirme), admin panelinde
-> **Gemi Acentesi** sekmesi (S1): Acenteler · RFQ Talepleri (23 hizmet) · Teklif
-> Karşılaştırma · Operasyonlar · Faaliyetler; yeni veri katmanı **ship.sqlite** (şema v1,
-> 9 tablo — canlıda ilk boot'ta otomatik oluşur) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28`
+> **Paket:** `eximerasupply-prebuilt.zip` — **v44: S2 Operasyon + Port Call** — operasyona
+> EXM-PC liman uğrağı (11 olay: NOR→Sailing; ATA/ATB/ATD otomatik), görev takibi (iç
+> birim/acente ayrımı), EK operasyon (yetkili kararı, 24.B), tip bazlı aşama setleri,
+> RFQ süre yönetimi (expire + dashboard sayaçları), acente seçim filtreleri + **v43
+> çekirdek zincir** (RFQ → Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi
+> acente yüzü; admin Gemi Acentesi sekmesi; ship.sqlite şema **v2, 12 tablo** — canlıda
+> ilk restart'ta v1'den otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
+> **sha256:** `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -67,7 +68,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28
+a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -129,11 +130,11 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # Portal verisi korunmuş mu:
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 
-# v43 YENİ — ship.sqlite ilk boot'ta otomatik oluşmalı (şema v1, 9 tablo):
+# v43/v44 — ship.sqlite canlıda otomatik oluşur / v1→v2 otomatik göçer (12 tablo):
 ls data/ship.sqlite
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/ship.sqlite');console.log('ship şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('ship tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
-# → ship şema: 1
-# → ship tablolar: ship_agencies,ship_audit,ship_operation_events,ship_operations,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
+# → ship şema: 2   (v43 kurulumunda v1'den restart ile yükselir — veri kaybı YOK)
+# → ship tablolar: ship_agencies,ship_audit,ship_operation_events,ship_operations,ship_operation_tasks,ship_port_call_events,ship_port_calls,ship_quotation_items,ship_quotations,ship_rfq_agencies,ship_rfq_services,ship_rfqs
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -166,7 +167,18 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
    - Alıcı hesabıyla girişte aynı sekmede gözetim + numune kayıtları
      **salt-okunur** görünür (kayıt yoksa uydurma gösterilmez); alıcıdan
      yazma isteği **403** döner.
-7. **v43 YENİ — Gemi Acentesi Portalı (S1 Paket 1):**
+7. **v44 YENİ — S2 Operasyon + Port Call:**
+   - Admin → Operasyonlar: operasyon detayında **EXM-PC Port Call kartı** — 11 olay
+     butonu (NOR→Sailing) zaman damgasıyla girilir; Pilot On Board/All Fast/Sailing
+     **ATA/ATB/ATD'yi otomatik doldurur**; "+ Ek Port Call" ile aynı operasyona yeni
+     uğrak açılır,
+   - **Görevler** kartı: acente görevi / **iç birim görevi (acente görmez)** + termin;
+     acente yüzünde görevi tamamlayabilir (yalnız kendine atananı),
+   - RFQ listesinde **"Süre Doldur"** (expired → acente teklif veremez, 400) ve
+     awarded satırlarda **"Ek Operasyon"** (yetkili kararı — audit'e gerekçe yazar),
+   - Acente yüzü Operasyonlarım: aynı Port Call + görev + 16 aşama ilerleme çipleri,
+   - Acentelere Gönder penceresinde **ülke/liman/hizmet filtreleri** + aktif tümünü seç.
+8. **v43 — Gemi Acentesi Portalı (S1 Paket 1):**
    - Admin panelinde (İç Birim) sidebar'da **"Gemi Acentesi"** satırı (S1 rozeti)
      → **Özet** stat kartları; **Acenteler** sekmesinden "+ Yeni Acente" ile gerçek
      acente açılır (owner kullanıcı adı + parola **tek seferlik** gösterilir),
@@ -213,7 +225,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine 51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28 (v43) olmalı (yeni indirme GEREKMEZ)
+# → yine a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a (v43) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur

@@ -127,7 +127,7 @@ export class MySQLStore {
         eta VARCHAR(30) NULL, etd VARCHAR(30) NULL, prev_port VARCHAR(120) NULL, next_port VARCHAR(120) NULL,
         cargo_desc TEXT NULL, commodity VARCHAR(120) NULL, hs_code VARCHAR(30) NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
         weight DOUBLE NULL, volume DOUBLE NULL, package_type VARCHAR(60) NULL, dangerous_goods VARCHAR(5) NOT NULL DEFAULT '',
-        imo_class VARCHAR(60) NULL, special_handling TEXT NULL, attachments_note VARCHAR(300) NULL,
+        imo_class VARCHAR(60) NULL, special_handling TEXT NULL, attachments_note VARCHAR(300) NULL, customer VARCHAR(200) NULL,
         created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
         INDEX idx_rfqs_status (status, created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -156,8 +156,8 @@ export class MySQLStore {
         agency_id VARCHAR(64) NOT NULL,
         quote_no VARCHAR(40) NOT NULL, revision INT NOT NULL DEFAULT 1,
         status VARCHAR(30) NOT NULL DEFAULT 'draft', currency VARCHAR(10) NOT NULL DEFAULT 'USD',
-        subtotal DOUBLE NOT NULL DEFAULT 0, tax_amount DOUBLE NOT NULL DEFAULT 0,
-        extra_amount DOUBLE NOT NULL DEFAULT 0, total DOUBLE NOT NULL DEFAULT 0,
+        subtotal DECIMAL(18,2) NOT NULL DEFAULT 0, tax_amount DECIMAL(18,2) NOT NULL DEFAULT 0,
+        extra_amount DECIMAL(18,2) NOT NULL DEFAULT 0, total DECIMAL(18,2) NOT NULL DEFAULT 0,
         validity VARCHAR(30) NULL, payment_terms VARCHAR(500) NULL, included_services VARCHAR(1000) NULL,
         excluded_services VARCHAR(1000) NULL, notes VARCHAR(2000) NULL,
         created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
@@ -170,7 +170,7 @@ export class MySQLStore {
         quotation_id VARCHAR(64) NOT NULL,
         service_key VARCHAR(60) NULL, description VARCHAR(300) NOT NULL,
         quantity DOUBLE NOT NULL DEFAULT 1, unit VARCHAR(20) NULL,
-        unit_price DOUBLE NOT NULL DEFAULT 0, line_total DOUBLE NOT NULL DEFAULT 0,
+        unit_price DECIMAL(18,2) NOT NULL DEFAULT 0, line_total DECIMAL(18,2) NOT NULL DEFAULT 0,
         INDEX idx_quote_items (quotation_id),
         CONSTRAINT fk_quote_items_quote FOREIGN KEY (quotation_id) REFERENCES ship_quotations(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -184,7 +184,8 @@ export class MySQLStore {
         terminal VARCHAR(120) NULL, berth VARCHAR(60) NULL, cargo_desc TEXT NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
         eta VARCHAR(30) NULL, etb VARCHAR(30) NULL, etd VARCHAR(30) NULL, ata VARCHAR(30) NULL, atb VARCHAR(30) NULL, atd VARCHAR(30) NULL,
         responsible_officer VARCHAR(120) NULL, internal_notes TEXT NULL, agency_notes TEXT NULL,
-        awarded_total DOUBLE NULL, awarded_currency VARCHAR(10) NULL,
+        awarded_total DECIMAL(18,2) NULL, awarded_currency VARCHAR(10) NULL,
+        customer VARCHAR(200) NULL,
         created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
         INDEX idx_ops_agency (agency_id, status),
         CONSTRAINT fk_ops_agency FOREIGN KEY (agency_id) REFERENCES ship_agencies(id)
@@ -204,7 +205,42 @@ export class MySQLStore {
         payload TEXT NOT NULL, created_at VARCHAR(30) NOT NULL,
         INDEX idx_ship_audit (created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      -- S2 (v44): Port Call + görev takibi
+      CREATE TABLE IF NOT EXISTS ship_port_calls(
+        id VARCHAR(64) PRIMARY KEY,
+        port_call_no VARCHAR(40) NOT NULL UNIQUE,
+        operation_id VARCHAR(64) NOT NULL,
+        agency_id VARCHAR(64) NOT NULL,
+        pilot_station VARCHAR(120) NULL, prev_port VARCHAR(120) NULL, next_port VARCHAR(120) NULL,
+        cargo_op_type VARCHAR(40) NULL,
+        ata VARCHAR(30) NULL, atb VARCHAR(30) NULL, atd VARCHAR(30) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_port_calls_op (operation_id),
+        CONSTRAINT fk_port_calls_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE,
+        CONSTRAINT fk_port_calls_agency FOREIGN KEY (agency_id) REFERENCES ship_agencies(id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_port_call_events(
+        id VARCHAR(64) PRIMARY KEY,
+        port_call_id VARCHAR(64) NOT NULL,
+        event VARCHAR(40) NOT NULL, event_at VARCHAR(30) NOT NULL, source VARCHAR(10) NULL,
+        note VARCHAR(500) NULL, actor VARCHAR(64) NULL, actor_role VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        UNIQUE KEY uq_pc_event (port_call_id, event),
+        INDEX idx_pc_events_call (port_call_id, event_at),
+        CONSTRAINT fk_pc_events_call FOREIGN KEY (port_call_id) REFERENCES ship_port_calls(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS ship_operation_tasks(
+        id VARCHAR(64) PRIMARY KEY,
+        operation_id VARCHAR(64) NOT NULL,
+        title VARCHAR(300) NOT NULL, assigned_role VARCHAR(10) NOT NULL DEFAULT 'agency',
+        due_date VARCHAR(30) NULL, status VARCHAR(20) NOT NULL DEFAULT 'open',
+        done_at VARCHAR(30) NULL, done_by VARCHAR(64) NULL,
+        created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL, deleted_at VARCHAR(30) NULL,
+        INDEX idx_op_tasks (operation_id, status),
+        CONSTRAINT fk_op_tasks_op FOREIGN KEY (operation_id) REFERENCES ship_operations(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       INSERT IGNORE INTO schema_migrations VALUES(1, UTC_TIMESTAMP());
+      INSERT IGNORE INTO schema_migrations VALUES(2, UTC_TIMESTAMP());
     `);
   }
 

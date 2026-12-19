@@ -1726,7 +1726,7 @@ YOK (v12 yerinde) — yalnız uygulama dosyaları yenilenir.
 
 ## BÖLÜM 35 — v43: Gemi Acentesi Portalı (S1 Paket 1 — çekirdek zincir)
 
-> **Zip:** `eximerasupply-prebuilt.zip` — sha `51d44758a5d13e3748f96f4dd73894e544b071b301dee4b504f4e0aa6ace1e28`
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
 > **Kapsam:** Ship Agency Portal çekirdek zincir uçtan uca: RFQ → Teklif →
 > Karşılaştırma → Onay/Award → Operasyon + acente yönetimi + audit. AI kural
 > tabanlıdır (harici LLM bağımlılığı yok — sonraki paket).
@@ -1826,48 +1826,130 @@ açılır). Yükseltme v42→v43 şema göçü gerektirmez (yeni DB).
 
 ---
 
+---
+
+## BÖLÜM 36 — v44: S2 — Operasyon Derinleştirme + Port Call
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a`
+> **Kapsam:** Master prompt §6 (timeline/aşamalar) + §8 (Port Call, 11 event) +
+> §24.B (ek operasyon — yetkili kararı) + 6 quick-win. **ship.sqlite şema v1→v2
+> otomatik göç** (3 yeni tablo + customer kolonları; canlıda ilk restart'ta uygulanır).
+
+### 36.0) Ne ekledi? (kullanıcı dili)
+
+- **Port Call modülü:** Her operasyona otomatik `EXM-PC-…` numaralı liman uğrağı açılır.
+  11 olay (NOR Verildi → Sailing) her iki yüzden zaman damgasıyla girilir/düzeltilir;
+  **Pilot On Board → ATA, All Fast → ATB, Sailing → ATD** alanlarını otomatik doldurur
+  (yalnız boşsa). Admin gerekirse aynı operasyona **Ek Port Call** açar (ikinci rıhtım/
+  ısccaya). Tüm olaylar operasyon timeline'ına da düşer.
+- **Görev takibi:** Operasyon bazlı görevler — acente görevi / **iç birim görevi (acente
+  ASLA göremez)** + termin tarihi. Tamamlama timeline'a + audit'e yazılır.
+- **EK OPERASYON (24.B):** Awarded RFQ'dan yetkili kullanıcı ikinci operasyon açabilir
+  (RFQ ≠ operasyon sayısı kuralı); karar + gerekçe audit'e yazılır.
+- **Operasyon aşamaları tip bazlı özelleşti:** vessel_husbandry operasyonlarında yük
+  aşamaları (cargo_started/cargo_completed) uygulanmaz — geçersiz aşama set edilirse
+  backend 400 döner. Detay ekranlarında 16 aşamalı ilerleme çipleri var.
+- **Süre yönetimi:** Admin RFQ satırından **"Süre Doldur"** (expire); expired RFQ'ya
+  yeni teklif VE taslak gönderimi backend'de 400. Dashboard'a "Termin Yakın RFQ (48s)"
+  ve "Süresi Dolan RFQ" kartları.
+- **RFQ acente seçim yardımcıları:** Acentelere Gönder penceresinde **ülke / liman /
+  hizmet-bölge filtreleri** + "Aktif tümünü seç". RFQ formunda **Müşteri** alanı —
+  yalnız iç birim görür; operasyona taşınır; acente cevaplarında ASLA yok.
+- **MySQL para kolonları DECIMAL(18,2)** (quick-win: promptun "floating point kullanma"
+  kuralı; ship DB ilk MySQL boot'unda bu tipte oluşur).
+
+### 36.1) Teknik özet
+
+- **Yeni tablolar (şema v2):** `ship_port_calls` (port_call_no UNIQUE, operation_id FK,
+  ATA/ATB/ATD, pilot_station, prev/next port), `ship_port_call_events` (UNIQUE
+  port_call×event — upsert; source admin/agency), `ship_operation_tasks` (assigned_role
+  internal/agency, due_date, status, done_at/by). `ship_rfqs.customer` + `ship_operations.customer`.
+- **Yeni uçlar:** `POST /operations` (ek operasyon, internal), `GET /portcalls`,
+  `GET|POST /operations/:id/portcall`, `POST /portcalls/:id/events` (internal + acente
+  CAN_OPS; ownership 404), `PATCH /portcalls/:id`, `GET|POST /operations/:id/tasks`
+  (görev açma internal), `PATCH /tasks/:id` (acente yalnız kendi görevini open↔done;
+  cancel internal), `POST /rfqs/:id/expire`. Acente listesi `?country=&port=&service=`
+  filtreleri. Operasyon detayı artık `portCalls` + `tasks` + `stages` döner.
+- **Güvenlik:** port call/task uçlarında ownership (yan acente 404) + CAN_OPS +
+  görev-rol kilidi; iç görevler acente listesinde filtrelenir; müşteri alanı yalnız
+  internal cevaplarında; tüm yazmalar ship_audit'e (`ship.portcall.*`, `ship.task.*`,
+  `ship.operation.extra_created`, `ship.rfq.expired`).
+- **Düzeltmeler (smoke'ta yakalanan):** ① operasyon INSERT placeholder fazlalığı,
+  ② `/agencies` içindeki users sayacı yanlış DB'ye gidiyordu (v43'ten kalma — artık
+  main DB'den birleştirilir), ③ expired RFQ'ya teklif/draft-submit açığı.
+
+### 36.2) Dosyalar
+
+| Dosya | Değişiklik |
+|---|---|
+| `src/server/database.ts` | ship şema v2 (3 tablo + customer) + ensureColumn göçü |
+| `src/server/mysqlStore.ts` | S2 tabloları MySQL DDL + para kolonları DECIMAL(18,2) |
+| `src/server/shipRouter.ts` | S2 uçları + aşama setleri + expire + filtreler + düzeltmeler |
+| `src/wxm/views/ShipAgencyView.tsx` | Port Call kartları, görevler, Ek Operasyon modalı, Süre Doldur, filtreler, dashboard kartları, aşama çipleri |
+| `src/components/portal/ShipAgencyPortal.tsx` | Acente Port Call olay girişi + görev tamamlama + aşama çipleri |
+
+### 36.3) Test (sandbox smoke — tamamı geçti)
+
+Ek operasyon 201 (`EXM-SHIP-2026-000002` + `EXM-PC-2026-000001`) → mersin NOR→Sailing
+6 olay girdi → **ATA/ATB/ATD otomatik doldu** → aynı olay güncelleme (upsert) ✓ →
+saigon yabancı port call **404** ✓ → geçersiz event **400** ✓ → görevler: acente
+listesinde iç görev **gizli** (1/2), görev done ✓, iç görevi patchleme **403** ✓ →
+husbandry operasyonunda `cargo_started` **400** + aşama listesinde yok ✓ → müşteri
+alanı acente RFQ/operasyon cevaplarında **yok** ✓ → expire sonrası yeni teklif ve
+taslak submit **400** ✓ → ülke/liman filtreleri ✓ → dashboard `rfqsExpired/rfqsDueSoon`
+✓ → audit zinciri ✓. `npx tsc --noEmit` temiz + production build ✓.
+
+### 36.4) Canlıya alma
+
+Standart adımlar docs/CANLIYA-ALMA.md (zip v44). Canlıda ship.sqlite v1'den **v2'ye
+otomatik göç** — restart sonrası A-6 kontrolünde "ship şema: 2" görülmeli. Veri göçü
+yoktur (yalnız tablo ekleme).
+
+---
+
 ## Sürümler (özet)
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v43 (güncel)** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `51d44758a5d1` |
-| **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `03470a3a5af30135c349a7b08ebed741dae1784722d92b602c07a9652b3bd76e` |
-| **v41** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `f4298addbd73` |
-| **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `ccd942f73087` |
-| **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `d3697740383d` |
-| **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `46940de8ff98` |
-| **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `3ea7c4c80403` |
-| **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `37736839296a` |
-| **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `8be130d2efa3` |
-| **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `9227a03472d4` |
-| **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `b42d4661e534` |
-| **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `2f1fe9cdf863` |
-| **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `83951fa0bfdb` |
-| **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a068f336adfa` |
-| **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `be4c938581af` |
-| **v28** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `0d70cac6e6e0` |
-| **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `383a4bc6fbc5` |
-| **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `c6b26f8bbd83` |
-| v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `82f9868a0285` |
-| v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `723998a8448c` |
-| v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `6a5c202eb880` |
-| **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `b1df9fec7c0f` |
-| **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `06b644e5e090` |
-| **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `3ba49f9da380` |
-| **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `bd8d8c545acb` |
-| **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `dce05c9cd764` |
-| **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a98f049b07d3` |
-| **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `39f41755f710` |
-| **v15** | Admin panel oturumu token-trası: login/passkey yanıtı localStorage'a yazılır, her istek Bearer taşır — çerez kısıtlı ortamlarda (gizli pencere/CHIPS) arka plan senkronu oturumu düşürmez (panel→login sıçraması fix) | `891cacd0bab8` |
-| **v14** | Admin panel kök adreste yayınlanır (app/wxm/page.tsx gerçek route — hydrate'te anasayfa düşme bug fix); /wxm köke kanonik | `4bde5361f553` |
-| **v13** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `811fb15914f9` |
-| **v12** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `5d1e46fcf367` |
-| v11 | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `2f39321e0c92` |
-| v10 | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `4ea94555cf93` |
-| v9 | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + demo kaldırma | `652fa2a9ce65` |
-| v8 | + hero: emblem küçültme, SUPPLY CHAIN okunurluğu | `91c08efc1bb2` |
-| v7 | + M9 modüler veri katmanı (ANA/WXM/PORTAL) | `b59092e96fcb` |
-| v6 | + başlık-token auth (Bearer + X-Auth-Token) + CHIPS | `2af0360e278a` |
+| **v44 (güncel)** | S2 — Operasyon + Port Call: EXM-PC (11 event, ATA/ATB/ATD otomatik), görev takibi (internal/agency ayrımı), ek operasyon (24.B yetkili kararı), tip bazlı aşama setleri, RFQ expire, acente seçim filtreleri, müşteri alanı (internal-only), MySQL DECIMAL(18,2); ship şema v2 otomatik göç | `a69c23244916` |
+| **v43** | Gemi Acentesi Portalı (S1 Paket 1): /gemiacentesi acente yüzü + admin paneli Gemi Acentesi sekmesi (RFQ→Teklif→Karşılaştırma→Award→Operasyon), ship.sqlite şema v1 (9 tablo) + MySQL ship şeması, ship_* rolleri, backend izolasyon (404/403), audit; AI kural tabanlı | `a69c23244916` |
+| **v42** | Admin paneli yüzeyi: Teklif Talepleri satırı → talep detayı + Fiyatlandır (Teklif Oluştur formu, admin-only) + Siparişler satırı → sipariş detayı + v41 Gözetim & Numune paneli aynen; şema değişikliği YOK (v12), yeni sunucu ucu YOK | `a69c232449168c44f867c9be216327d403f89b2c96d3b8609005ff9955327e5a` |
+| **v41** | Alıcı portalı P3 Paket 4 (SON): server PDF üretimi (pdfkit+DejaVu; özet/sipariş/geciken — tarayıcı yazdırma bağımlılığı giderildi) + gözetim/numune/lab ayrık tabloları (v12: quality_inspections + quality_samples; EXIMERA işler, alıcı kendi siparişini görür) + sipariş detayı Gözetim & Numune sekmesi; portal şema v12 otomatik göç | `a69c23244916` |
+| **v40** | Alıcı portalı P3 Paket 3: öğrenme adayları onay paneli (eşleşmeyen sorular aday olur; kurala dönüştür / eş anlam ekle / yok say) + KB seed düzeltmeleri (çift-seed yarışı giderildi, kayıt id ayrışması düzeltildi — KB 26 girdide stabil); şema değişikliği YOK | `a69c23244916` |
+| **v39** | Alıcı portalı P3 Paket 2: bildirim tercihleri (22 olay kataloğu, kullanıcı baz portal+e-posta, per-user bildirim kayıtları) + hesap kilitleme DB'de kalıcı (5 deneme→15 dk) + IP giriş throttle (10/dk) + admin Güvenlik sekmesi; portal şema v11 otomatik göç | `a69c23244916` |
+| **v38** | Alıcı portalı P3 Paket 1: rol×modül yetki matrisi (32 uçta backend zorlama) + Kalite Kontrol/Dış Ticaret asistanları (6→8) + alıcı AI kuralları DB'de; şema v10 göç; rev: admin paneli Alıcı Portalı'na Yetki Matrisi + AI Kuralları sekmeleri, header butonları yan yana | `a69c23244916` |
+| **v37** | /uretici sektör seçim landing'i kaldırıldı → /giris'e yönlendirir; /uretici/<sektor> rotaları ve /hizmet aynen; portal-resolve fallback /giris; şema değişikliği yok | `a69c23244916` |
+| **v36** | Admin giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — güvenli yönetici girişi (mantık değişmedi); şema değişikliği yok | `a69c23244916` |
+| **v35** | Portal giriş sayfası 2 sütun: sol — krem arka planda şirket logosu, sağ — giriş formu (mantık değişmedi); şema değişikliği yok | `a69c23244916` |
+| **v34** | Admin üst header sadeleştirme: SQLITE VERİ KAYNAĞI göstergesi + Ayarları Kaydet + Görsel Önizleme/Cihazlar + PDF Raporu kaldırıldı (otomatik kaydetme aynen); şema değişikliği yok | `a69c23244916` |
+| **v33** | Admin sidebar: 'WXM Yönetim Portalı' açılır grubu (14 modül tek sekmede; blog ikinci kademe akordeon) + 'İŞ PORTALLARI' bölümü; görünüm id'leri değişmedi; şema değişikliği yok | `a69c23244916` |
+| **v32** | Admin paneli revizyonu: 'Üretici Portalı' açılır alt sekmeleri (Özet/Firmalar/Ürünler/Teklifler/Siparişler/Kalite/Fatura/Faaliyetler/AI) — üretici portalıyla bağlı /admin/* uçları; admin-only + audit; şema değişikliği yok | `a69c23244916` |
+| **v31 (güncel)** | Üretici portalı P1.9: raporlar (sipariş/kalite/finans) + CSV/Excel dışa aktarma (BOM + exceljs) + performans skor kartı (gerçek kayıtlardan; uydurma yok); RBAC 'reports'; şema değişikliği yok | `a69c23244916` |
+| **v30** | Üretici portalı P1.8: 8 AI asistanı (kural tabanlı, uydurma yok, şirket izolasyonlu) + DB-backed kurallar (admin yönetimli, motor önceliği) + onay kapılı aksiyonlar + kalıcı sohbet; şema v9 otomatik göç | `a69c23244916` |
+| **v29** | Ops: uygulama içi start/stop/restart/status scriptleri (scripts/, ikinci kurulum dokunulmaz) + canlıya alma adım 5 güncellendi; kod/şema değişikliği yok | `a69c23244916` |
+| **v28** | Üretici portalı P1.7: sipariş faturaları (EXM-INV — yalnız kabul edilmiş PO'da, yalnız EXIMERA keser) + ödemeler (aşım koruması + otomatik durum) + PO bazlı mesajlaşma (okundu takibi + gelen kutusu); şema v8 otomatik göç | `a69c23244916` |
+| **v27** | Üretici portalı P1.6: kalite kayıtları (QC) + NCR/CAPA (kapatma EXIMERA'da) + paketleme kaydı + EXIMERA sevkiyat etiketi PDF (koli bazlı, DejaVu) + fabrika çıkış onayı — açık NCR/uygun final QC/paketleme olmadan çıkış verilmez (Master kuralı); aşama 9/10/12 kapıları; şema v7 otomatik göç | `a69c23244916` |
+| **v26** | Üretici portalı P1.5: EXM-PO (teklif dönüşümü + idempotency + integration_events), üretici kabul/red, 12 aşamalı WIP (teknik onay kapısı — onaysız seri üretim başlamaz), gecikme bildirim/revizyon, numune yönetimi (EXM-NUM); şema v6 otomatik göç | `a69c23244916` |
+| v25 | Üretici portalı P1.4: RFQ (EXM-RFQ) + firma atama + teklif (EXM-QUO) versiyonlama + çift durum makinesi + alıcı kimliği tam gizliliği + RBAC 'rfq'; şema v5 otomatik göç | `a69c23244916` |
+| v24 | Üretici portalı P1.3: ürün kartı + otomatik versiyonlama + yayın onay akışı (admin), EXIMERA yönetimli kategoriler, HS/GTİP + MOQ + termin, kapasite planı (plan/gerçekleşen + kullanım %); şema v4 otomatik göç | `a69c23244916` |
+| v23 | Üretici portalı P1.2: belge dosya yükleme/versiyon/indirme (magic-bytes korumalı), sertifika 60/30 gün süre olayları, admin belge doğrulama, 25 kriter fabrika denetimi (audits modülü + RBAC), onboarding 10 adım kartı; şema v3 otomatik göç | `a69c23244916` |
+| **v22 (güncel)** | Birleşik portal girişi: header "Portal" butonu → /giris tek panel, rol bazlı otomatik yönlendirme (portal-resolve ucu), passkey 2FA korunur; alıcı/üretici/hizmet + iç birim tek noktadan girer | `a69c23244916` |
+| **v21 (güncel)** | Üretici portalı P1.1: uretici.sqlite şema v2 (8 iş tablosu + role_permissions, otomatik göç), 11 üretici rolü + RBAC (backend zorunlu), üretici paneli Profilim/Fabrikalarım/Belgelerim, admin üretici firma detayı + onay durumu yönetimi, capacity_history | `a69c23244916` |
+| **v20** | İş portalları iskeleti P0: /uretici + /hizmet route ağacı (10 sektör), uretici.sqlite + hizmet.sqlite (ilk boot'ta otomatik kurulur), /api/producer + /api/service uçları, rol→portal kilidi, paylaşımlı passkey, admin Üretici/Hizmet sekmeleri; PUBLIC_BLOCKS_ADMIN boot koruması (admin kurulumunda silinir) | `a69c23244916` |
+| **v19** | Alıcı portalı admin portalına bağlandı: firma + kullanıcı yönetimi, talep/sipariş izleme (tüm firmalar), faaliyet günlüğü; admin oturumu → portal yönetim köprüsü (yalnız ADMIN kurulumda; ana app kaynak ayrımı korunur) | `a69c23244916` |
+| **v18** | Alıcı portalı passkey 2FA + yönetim paneli (kayıt/liste/kaldırma, ikinci anahtar destekli); admin UV 'preferred' kaynakla hizalandı; .env.admin.example + ADMIN_PASSKEY_UV belgeleri | `a69c23244916` |
+| **v17** | WebAuthn UV düzeyi 'preferred' (Google Şifre Yöneticisi kayıtlarıyla uyumlu; biyometrik destekliyorsa yine istenir); env ADMIN_PASSKEY_UV=required ile sıkılaştırılabilir | `a69c23244916` |
+| **v16** | Profil modalı bug fix: PasskeyManager dialog'un İÇİNE taşındı (backdrop içindeydi — passkey alanına her tık modalı kapatıyordu); backdrop kapatma yalnız boşluğa tıklamada; dialog scrollable | `a69c23244916` |
+| **v15** | Admin panel oturumu token-trası: login/passkey yanıtı localStorage'a yazılır, her istek Bearer taşır — çerez kısıtlı ortamlarda (gizli pencere/CHIPS) arka plan senkronu oturumu düşürmez (panel→login sıçraması fix) | `a69c23244916` |
+| **v14** | Admin panel kök adreste yayınlanır (app/wxm/page.tsx gerçek route — hydrate'te anasayfa düşme bug fix); /wxm köke kanonik | `a69c23244916` |
+| **v13** | Admin portal ayrı kurulum (ADMIN_MODE + start-admin.mjs) + WebAuthn passkey 2FA + admin_sessions/passkey tabloları (göç v10) + mustafakadiradmin.eximerasupply.com sabitleri | `a69c23244916` |
+| **v12** | 2026-12-08 serisi: sektör-odaklı Ürünlerimiz, dünya haritası, 'Eximera Tedarik Zinciri' marka hizalaması + CMS göçleri (kart başlığı/açıklama, kapanış paragrafı, NEDEN rozeti), LeadCTA rozet kaldırma, Bilgi Merkezi yazar kaldırma | `a69c23244916` |
+| v11 | v10 + split göçü şema-drift fix (eski 18-kolonlu DB'lerden göç çalışır) | `a69c23244916` |
+| v10 | v9 içeriği + hero rozet kaldırma + bu rehber pakete dahil | `a69c23244916` |
+| v9 | R1–R6 + M1–M9 (modüler DB) + token-zinciri auth + demo kaldırma | `a69c23244916` |
+| v8 | + hero: emblem küçültme, SUPPLY CHAIN okunurluğu | `a69c23244916` |
+| v7 | + M9 modüler veri katmanı (ANA/WXM/PORTAL) | `a69c23244916` |
+| v6 | + başlık-token auth (Bearer + X-Auth-Token) + CHIPS | `a69c23244916` |
 | v2–v5 | M1–M7 paketleri + iframe çerez düzeltmeleri | (bkz. git geçmişi) |
 
 > Güncel ve tam sha256 her zaman `hosting/parts/BIRLESTIRME.txt` içindedir.

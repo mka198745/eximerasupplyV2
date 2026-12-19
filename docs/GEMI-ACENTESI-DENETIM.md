@@ -86,11 +86,37 @@ R)  revizyon akışı: /revise 201 (rev2 kopya) → PATCH draft 200 → submit 2
 - Expired/under_evaluation durum geçişleri için zamanlayıcı (cron) görevi.
 - MySQL canlıya geçişte ship DB için DECIMAL(18,2) göçü (plan: ensureShipSchema v2).
 
+
+---
+
+## 7. S2 PAKET DENETİMİ (v44 — Operasyon + Port Call)
+
+| Master kararı | Durum | Kanıt (smoke 2026-12-19) |
+|---|---|---|
+| §8 Port Call: 11 event + zaman damgası + kaynak | ✅ TAM | NOR→Sailing 6 olay girişi ✓, upsert (düzeltme) ✓, source admin/agency ✓ |
+| §8 ATA/ATB/ATD gerçek zamanlar | ✅ TAM | Pilot On Board→ATA, All Fast→ATB, Sailing→ATD otomatik (yalnız boş alan) |
+| §6 Timeline her güncellemede kullanıcı+tarih+açıklama | ✅ TAM | port_call/task olayları timeline'a düşüyor |
+| §6 Aşamalar operasyon tipine göre özelleştirilir | ✅ TAM | husbandry'de cargo_started 400 + stage listesinde yok |
+| §24.B RFQ≠operasyon; ek operasyon yetkili kararı | ✅ TAM | POST /operations → EXM-SHIP-2026-000002; atanmamış acente engellenir; audit extra_created |
+| §5.2 Acente seçimi (ülke/liman/hizmet) | ✅ TAM | ?country/port/service filtreleri smoke ✓ |
+| §5.3 RFQ durumları (published/expired dahil 12) | ✅ TAM | published etiketi + expire ucu + dashboard sayaçları |
+| §17 Görev/precedent UI (stage chips, görev listesi) | ✅ TAM | her iki yüzde aşama çipleri + görev kartları |
+| Para tipi (MySQL) | ✅ TAM (DDL) | ensureShipSchema DECIMAL(18,2); SQLite money2 |
+
+**S2'de yakalanan/düzeltilen 3 bulgu:** operasyon INSERT placeholder sayısı; `/agencies`
+users sayacı yanlış DB (v43 smoke boşluğu — regresyon adayı S9); expired RFQ'ya teklif
++ draft-submit açığı. İzolasyon: yabancı port call 404, iç görev acenteden gizli + 403,
+müşteri alanı sızmıyor.
+
+**S2 sonrası uç sayısı: 34** · **ship.sqlite tablo: 12 (şema v2)** · yeni audit
+eylemleri: ship.portcall.created/event/updated, ship.task.created/updated,
+ship.operation.extra_created, ship.rfq.expired.
+
 ## 6. SÜRÜM
 
 | Alan | Değer |
 |---|---|
-| Paket | v43 (S1 Paket 1) |
-| ship.sqlite şema | v1 — 9 tablo |
-| Uç sayısı | 24 (5 acente + 4 kullanıcı + 5 RFQ + 6 teklif + 4 operasyon + dashboard/profile/audit/meta/me) |
-| Denetim tarihi | 2026-12-19 |
+| Paket | v44 (S1 Paket 2 — S2) |
+| ship.sqlite şema | v2 — 12 tablo |
+| Uç sayısı | 34 (S1: 24 + S2: ek operasyon, portcall ×4, görev ×3, expire, dashboard/profile/audit/meta/me) |
+| Denetim tarihi | 2026-12-19 (S2 revizyonu) |

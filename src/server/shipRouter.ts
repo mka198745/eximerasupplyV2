@@ -48,7 +48,7 @@ export const SHIP_SERVICES: [string, string][] = [
 export const SHIP_SERVICE_KEYS = new Set(SHIP_SERVICES.map(([k]) => k));
 
 export const RFQ_STATUS_LABELS: Record<string, string> = {
-  draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor',
+  draft: 'Taslak', published: 'Yayınlandı', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor',
   quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu',
   under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi',
 };
@@ -73,6 +73,24 @@ export const OP_TYPES: [string, string][] = [
   ['project_cargo', 'Project Cargo'], ['bulk_cargo', 'Bulk Cargo'], ['container_cargo', 'Container Cargo'],
   ['breakbulk_cargo', 'Breakbulk Cargo'], ['general_cargo', 'General Cargo'], ['ro_ro', 'Ro-Ro'], ['tanker_operations', 'Tanker Operations'],
 ];
+
+/* ── S2 (v44): Port Call eventleri + görev durumları + tip bazlı aşama setleri ── */
+export const PORT_CALL_EVENTS: [string, string][] = [
+  ['nor_tendered', 'NOR Tendered (NOR Verildi)'], ['nor_accepted', 'NOR Accepted (NOR Kabul)'],
+  ['pilot_on_board', 'Pilot On Board (Pilot Gemiye Geldi)'], ['first_line', 'First Line (İlk Halat)'],
+  ['all_fast', 'All Fast (Tam Bağlandı)'], ['gangway_down', 'Gangway Down (İskele İndi)'],
+  ['cargo_commenced', 'Cargo Commenced (Yük Başladı)'], ['cargo_completed', 'Cargo Completed (Yük Bitti)'],
+  ['last_line', 'Last Line (Son Halat)'], ['pilot_away', 'Pilot Away (Pilot Ayrıldı)'],
+  ['sailing', 'Sailing (Gemi Ayrıldı)'],
+];
+export const PORT_CALL_EVENT_KEYS = new Set(PORT_CALL_EVENTS.map(([k]) => k));
+export const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
+const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
+/** Aşamalar operasyon tipine göre özelleştirilir (§6): husbandry'de yük aşamaları uygulanmaz. */
+export function opStagesFor(opType: string | null | undefined): string[] {
+  if (opType === 'vessel_husbandry') return DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed');
+  return [...DEFAULT_OP_STAGES];
+}
 
 /* ── Yardımcılar (portalRouter desenleri) ─────────────────────────────────── */
 function cookie(req: Request, name: string): string {
@@ -165,16 +183,36 @@ shipRouter.get('/agencies', requireInternal, async (req, res) => {
   const db = getShipStore();
   const { page, pageSize, offset, q } = pageParams(req);
   const likeQ = q ? like(q) : null;
-  const where = 'WHERE deleted_at IS NULL' + (likeQ ? " AND (name LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\' OR ports LIKE ? ESCAPE '\\')" : '');
-  const params: any[] = likeQ ? [likeQ, likeQ, likeQ] : [];
+  // S2: RFQ acente seçim yardımcıları — ülke/liman/hizmet filtreleri
+  const countryF = str(req.query.country, 80);
+  const portF = str(req.query.port, 120);
+  const serviceF = str(req.query.service, 60);
+  const where = 'WHERE deleted_at IS NULL'
+    + (likeQ ? " AND (name LIKE ? ESCAPE '\\' OR country LIKE ? ESCAPE '\\' OR ports LIKE ? ESCAPE '\\')" : '')
+    + (countryF ? " AND country LIKE ? ESCAPE '\\'" : '')
+    + (portF ? " AND ports LIKE ? ESCAPE '\\'" : '')
+    + (serviceF ? " AND (operation_types LIKE ? ESCAPE '\\' OR service_regions LIKE ? ESCAPE '\\' OR ports LIKE ? ESCAPE '\\')" : '');
+  const params: any[] = [
+    ...(likeQ ? [likeQ, likeQ, likeQ] : []),
+    ...(countryF ? [like(countryF)] : []),
+    ...(portF ? [like(portF)] : []),
+    ...(serviceF ? [like(serviceF), like(serviceF), like(serviceF)] : []),
+  ];
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_agencies ${where}`).get(...params) as { c: number }).c) || 0;
   const rows = await db.db.prepare(`SELECT id,name,legal_name,country,city,email,phone,contact_person,tax_id,currency,ports,service_regions,operation_types,certificates,swift,bank_info,website,address,notes,active,created_at FROM ship_agencies ${where} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
-  const counts = await db.db.prepare(`SELECT agency_id,
-    (SELECT COUNT(*) FROM users u WHERE u.company_id=sa.id AND u.active=1) users,
+  const counts = await db.db.prepare(`SELECT sa.id AS agency_id,
     (SELECT COUNT(*) FROM ship_rfq_agencies m JOIN ship_rfqs r ON r.id=m.rfq_id WHERE m.agency_id=sa.id AND r.deleted_at IS NULL) rfqs,
     (SELECT COUNT(*) FROM ship_operations o WHERE o.agency_id=sa.id AND o.deleted_at IS NULL) operations
     FROM ship_agencies sa WHERE sa.deleted_at IS NULL`).all() as Record<string, number>[];
   const countMap = new Map(counts.map(c => [String(c.agency_id), c]));
+  // kullanıcı sayacı main DB'de (users.company_id = agency id) — cross-DB alt sorgu SQLite'ta yoktur
+  try {
+    const mainRows = await getMainStore().db.prepare('SELECT company_id, COUNT(*) c FROM users WHERE active=1 AND company_id IS NOT NULL GROUP BY company_id').all() as Record<string, unknown>[];
+    for (const m of mainRows) {
+      const existing = countMap.get(String(m.company_id));
+      if (existing) existing.users = Number(m.c) || 0; else countMap.set(String(m.company_id), { users: Number(m.c) || 0 });
+    }
+  } catch { /* main store yoksa sayaç 0 kalır */ }
   res.json({
     agencies: rows.map(r => ({ id: r.id, name: r.name, legalName: r.legal_name, country: r.country, city: r.city, email: r.email, phone: r.phone, contactPerson: r.contact_person, taxId: r.tax_id, currency: r.currency, ports: r.ports, serviceRegions: r.service_regions, operationTypes: r.operation_types, certificates: r.certificates, swift: r.swift, bankInfo: r.bank_info, website: r.website, address: r.address, notes: r.notes, active: !!r.active, createdAt: r.created_at, users: countMap.get(String(r.id))?.users || 0, rfqs: countMap.get(String(r.id))?.rfqs || 0, operations: countMap.get(String(r.id))?.operations || 0 })),
     total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
@@ -355,7 +393,7 @@ function mapRfqRow(r: Record<string, unknown>, internal: boolean) {
     vesselName: r.vessel_name, imo: r.imo, portName: r.port_name, portCountry: r.port_country,
     quantity: r.quantity, unit: r.unit, eta: r.eta, etd: r.etd,
     createdAt: r.created_at, updatedAt: r.updated_at,
-    ...(internal ? { agenciesCount: r.agencies_count ?? 0, quotesCount: r.quotes_count ?? 0, minTotal: r.min_total ?? undefined } : {}),
+    ...(internal ? { agenciesCount: r.agencies_count ?? 0, quotesCount: r.quotes_count ?? 0, minTotal: r.min_total ?? undefined, customer: r.customer ?? undefined } : {}),
   };
 }
 
@@ -377,15 +415,15 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
       vessel_name,imo,mmsi,vessel_type,flag,loa,beam,draft,gt,dwt,call_sign,
       port_country,port_name,terminal,berth,eta,etd,prev_port,next_port,
       cargo_desc,commodity,hs_code,quantity,unit,weight,volume,package_type,dangerous_goods,imo_class,special_handling,
-      attachments_note,created_by,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      attachments_note,customer,created_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, rfqNo, title, priority, str(b.opType, 40), direction, str(b.currency, 10) || 'USD', str(b.deadline, 30), str(b.description, 3000),
         str(b.vesselName, 120), str(b.imo, 20), str(b.mmsi, 20), str(b.vesselType, 60), str(b.flag, 60),
         money2(num(b.loa)), money2(num(b.beam)), money2(num(b.draft)), money2(num(b.gt)), money2(num(b.dwt)), str(b.callSign, 20),
         str(b.portCountry, 80), str(b.portName, 120), str(b.terminal, 120), str(b.berth, 60), str(b.eta, 30), str(b.etd, 30), str(b.prevPort, 120), str(b.nextPort, 120),
         str(b.cargoDesc, 1000), str(b.commodity, 120), str(b.hsCode, 30), num(b.quantity), str(b.unit, 20), num(b.weight), num(b.volume), str(b.packageType, 60),
         b.dangerousGoods ? 'yes' : 'no', str(b.imoClass, 20), str(b.specialHandling, 500),
-        str(b.attachmentsNote, 300), s.username, now);
+        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now);
     for (const sv of servicesIn) {
       if (!sv || !SHIP_SERVICE_KEYS.has(String(sv.serviceKey))) continue;
       await db.db.prepare('INSERT INTO ship_rfq_services(id,rfq_id,service_key,description,quantity,unit,required) VALUES(?,?,?,?,?,?,?)')
@@ -431,6 +469,19 @@ shipRouter.post('/rfqs/:id/cancel', requireInternal, async (req, res) => {
   res.json({ ok: true });
 });
 
+shipRouter.post('/rfqs/:id/expire', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const s = res.locals.shipUser as ShipSession;
+  const rfq = await db.db.prepare('SELECT id,rfq_no,status FROM ship_rfqs WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; rfq_no: string; status: string } | undefined;
+  if (!rfq) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+  if (!['sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(String(rfq.status))) {
+    res.status(400).json({ error: 'Bu durumdaki talebin süresi doldurulamaz.' }); return;
+  }
+  await db.db.prepare("UPDATE ship_rfqs SET status='expired', updated_at=? WHERE id=?").run(new Date().toISOString(), String(rfq.id));
+  audit('ship.rfq.expired', { rfqNo: rfq.rfq_no }, { actor: s.username });
+  res.json({ ok: true, status: 'expired' });
+});
+
 shipRouter.get('/rfqs/:id', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   const db = getShipStore();
@@ -444,7 +495,7 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     port: { country: rfq.port_country, name: rfq.port_name, terminal: rfq.terminal, berth: rfq.berth, eta: rfq.eta, etd: rfq.etd, prevPort: rfq.prev_port, nextPort: rfq.next_port },
     cargo: { description: rfq.cargo_desc, commodity: rfq.commodity, hsCode: rfq.hs_code, quantity: rfq.quantity, unit: rfq.unit, weight: rfq.weight, volume: rfq.volume, packageType: rfq.package_type, dangerousGoods: rfq.dangerous_goods === 'yes', imoClass: rfq.imo_class, specialHandling: rfq.special_handling },
     services: services.map(x => ({ serviceKey: x.service_key, description: x.description, quantity: x.quantity, unit: x.unit, required: !!x.required })),
-    attachmentsNote: rfq.attachments_note, createdAt: rfq.created_at, updatedAt: rfq.updated_at,
+    attachmentsNote: rfq.attachments_note, ...(s.internal ? { customer: rfq.customer } : {}), createdAt: rfq.created_at, updatedAt: rfq.updated_at,
   };
   if (!s.internal) {
     // İlk görüntüleme: eşleme sent→viewed; RFQ durumu sent→viewed (teklif yoksa)
@@ -454,8 +505,8 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
     payload.myQuote = myQuote ? mapQuote(myQuote) : null;
   } else {
-    const agencies = await db.db.prepare('SELECT m.status,m.viewed_at,m.quoted_at,a.name FROM ship_rfq_agencies m JOIN ship_agencies a ON a.id=m.agency_id WHERE m.rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
-    payload.agencies = agencies.map(a => ({ name: a.name, status: a.status, viewedAt: a.viewed_at, quotedAt: a.quoted_at }));
+    const agencies = await db.db.prepare('SELECT m.agency_id,m.status,m.viewed_at,m.quoted_at,a.name FROM ship_rfq_agencies m JOIN ship_agencies a ON a.id=m.agency_id WHERE m.rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
+    payload.agencies = agencies.map(a => ({ agencyId: a.agency_id, name: a.name, status: a.status, viewedAt: a.viewed_at, quotedAt: a.quoted_at }));
     const quotes = await db.db.prepare(`SELECT qt.*, a.name AS agency_name FROM ship_quotations qt JOIN ship_agencies a ON a.id=qt.agency_id WHERE qt.rfq_id=? ORDER BY qt.total`).all(String(rfq.id)) as Record<string, unknown>[];
     payload.quotations = quotes.map(q => ({ ...mapQuote(q), agencyName: q.agency_name, agencyId: q.agency_id }));
   }
@@ -506,7 +557,7 @@ shipRouter.post('/quotations', async (req, res) => {
   const db = getShipStore();
   const { rfq, assigned } = await loadRfqFor(s, rfqId);
   if (!rfq || !assigned) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
-  if (['cancelled', 'awarded', 'rejected'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep teklif kabul etmiyor.' }); return; }
+  if (['cancelled', 'awarded', 'rejected', 'expired'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep teklif kabul etmiyor.' }); return; }
   const submitNow = b.status === 'submitted';
   const items = Array.isArray(b.items) ? b.items : [];
   if (submitNow && !items.length) { res.status(400).json({ error: 'En az bir teklif kalemi girin.' }); return; }
@@ -566,6 +617,8 @@ shipRouter.post('/quotations/:id/submit', async (req, res) => {
   const q = await db.db.prepare('SELECT id,rfq_id,agency_id,status,revision,quote_no FROM ship_quotations WHERE id=?').get(String(req.params.id)) as { id: string; rfq_id: string; agency_id: string; status: string; revision: number; quote_no: string } | undefined;
   if (!q || q.agency_id !== s.agencyId) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
   if (q.status !== 'draft') { res.status(400).json({ error: 'Bu teklif zaten gönderilmiş.' }); return; }
+  const rfqStatus = String((await db.db.prepare('SELECT status FROM ship_rfqs WHERE id=?').get(String(q.rfq_id)) as { status: string } | undefined)?.status || '');
+  if (['cancelled', 'awarded', 'rejected', 'expired'].includes(rfqStatus)) { res.status(400).json({ error: 'Bu talep artık teklif kabul etmiyor.' }); return; }
   const itemCount = Number((await db.db.prepare('SELECT COUNT(*) c FROM ship_quotation_items WHERE quotation_id=?').get(q.id) as { c: number }).c);
   if (!itemCount) { res.status(400).json({ error: 'En az bir teklif kalemi girin.' }); return; }
   const now = new Date().toISOString();
@@ -629,6 +682,47 @@ shipRouter.get('/quotations', async (req, res) => {
 });
 
 /* ── Award → Operasyon ───────────────────────────────────────────────────── */
+/* ── S2 (v44): operasyon + port call ortak yardımcıları ──────────────────── */
+async function nextShipNo(db: ReturnType<typeof getShipStore>, table: 'ship_operations' | 'ship_port_calls', col: 'op_no' | 'port_call_no', prefix: string) {
+  const c = Number((await db.db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(${col},-6) AS INTEGER)),0) c FROM ${table} WHERE ${col} LIKE '${prefix}-%'`).get() as { c: number }).c) + 1;
+  return padNo(prefix, c);
+}
+
+async function insertPortCall(db: ReturnType<typeof getShipStore>, operationId: string, agencyId: string,
+  defaults: { pilot_station?: string | null; prev_port?: string | null; next_port?: string | null; op_type?: string | null },
+  username: string, ts?: string) {
+  const now = ts || new Date().toISOString();
+  const pcId = randomUUID();
+  const pcNo = await nextShipNo(db, 'ship_port_calls', 'port_call_no', 'EXM-PC');
+  await db.db.prepare(`INSERT INTO ship_port_calls(id,port_call_no,operation_id,agency_id,pilot_station,prev_port,next_port,cargo_op_type,created_by,created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?)`)
+    .run(String(pcId), pcNo, String(operationId), String(agencyId),
+      defaults.pilot_station ?? null, defaults.prev_port ?? null, defaults.next_port ?? null, defaults.op_type ?? null, username, now);
+  return pcNo;
+}
+
+async function insertOperation(db: ReturnType<typeof getShipStore>, rfq: Record<string, unknown>, agencyId: string,
+  quotationId: string | null, awardedTotal: number | null, currency: string, username: string, createdNote: string) {
+  const now = new Date().toISOString();
+  const opId = randomUUID();
+  const opNo = await nextShipNo(db, 'ship_operations', 'op_no', 'EXM-SHIP');
+  await db.db.prepare(`INSERT INTO ship_operations(id,op_no,rfq_id,quotation_id,agency_id,status,op_type,direction,
+      vessel_name,imo,port_name,port_country,terminal,berth,cargo_desc,quantity,unit,eta,etb,etd,
+      responsible_officer,agency_notes,awarded_total,awarded_currency,customer,created_by,created_at)
+      VALUES(?,?,?,?,?, 'agency_assigned', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, '', ?,?,?,?,?)`)
+    .run(opId, opNo, String(rfq.id), quotationId, String(agencyId),
+      (rfq.op_type as string | null) ?? null, (rfq.direction as string | null) ?? null, (rfq.vessel_name as string | null) ?? null, (rfq.imo as string | null) ?? null,
+      (rfq.port_name as string | null) ?? null, (rfq.port_country as string | null) ?? null, (rfq.terminal as string | null) ?? null, (rfq.berth as string | null) ?? null,
+      (rfq.cargo_desc as string | null) ?? null, (rfq.quantity as number | null) ?? null, (rfq.unit as string | null) ?? null, (rfq.eta as string | null) ?? null, null, (rfq.etd as string | null) ?? null,
+      username, awardedTotal, String(currency || 'USD'), (rfq.customer as string | null) ?? null, username, now);
+  await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(String(randomUUID()), opId, 'created', createdNote, username, 'admin', now);
+  const pcNo = await insertPortCall(db, opId, String(agencyId), rfq as Record<string, string | null>, username, now);
+  await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(String(randomUUID()), opId, 'port_call', `Port Call açıldı: ${pcNo}`, username, 'admin', now);
+  return { opId, opNo, pcNo, now };
+}
+
 shipRouter.post('/quotations/:id/award', requireInternal, async (req, res) => {
   const db = getShipStore();
   const q = await db.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(String(req.params.id)) as Record<string, unknown> | undefined;
@@ -640,32 +734,204 @@ shipRouter.post('/quotations/:id/award', requireInternal, async (req, res) => {
   if (!agency) { res.status(404).json({ error: 'Acente bulunamadı.' }); return; }
   const now = new Date().toISOString();
   const s = res.locals.shipUser as ShipSession;
-  const opId = randomUUID();
-  let opNo = '';
+  let opNo = ''; let pcNo = ''; let opId = '';
   await db.transaction(async () => {
-    const opCount = Number((await db.db.prepare("SELECT COALESCE(MAX(CAST(SUBSTR(op_no,-6) AS INTEGER)),0) c FROM ship_operations WHERE op_no LIKE 'EXM-SHIP-%'").get() as { c: number }).c) + 1;
-    opNo = padNo('EXM-SHIP', opCount);
     await db.db.prepare("UPDATE ship_quotations SET status='awarded', updated_at=? WHERE id=?").run(now, String(q.id));
     await db.db.prepare("UPDATE ship_quotations SET status='rejected', updated_at=? WHERE rfq_id=? AND agency_id<>? AND status='submitted'").run(now, String(q.rfq_id), String(q.agency_id));
     await db.db.prepare("UPDATE ship_rfq_agencies SET status='awarded' WHERE rfq_id=? AND agency_id=?").run(String(q.rfq_id), String(q.agency_id));
     await db.db.prepare("UPDATE ship_rfqs SET status='awarded', updated_at=? WHERE id=?").run(now, String(q.rfq_id));
-    await db.db.prepare(`INSERT INTO ship_operations(id,op_no,rfq_id,quotation_id,agency_id,status,op_type,direction,
-      vessel_name,imo,port_name,port_country,terminal,berth,cargo_desc,quantity,unit,eta,etb,etd,
-      responsible_officer,agency_notes,awarded_total,awarded_currency,created_by,created_at)
-      VALUES(?,?,?,?,?, 'agency_assigned', ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, '', ?, ?, ?, ?)`)
-      .run(opId, opNo, String(q.rfq_id), String(q.id), String(q.agency_id),
-        (rfq.op_type as string | null) ?? null, (rfq.direction as string | null) ?? null, (rfq.vessel_name as string | null) ?? null, (rfq.imo as string | null) ?? null,
-        (rfq.port_name as string | null) ?? null, (rfq.port_country as string | null) ?? null, (rfq.terminal as string | null) ?? null, (rfq.berth as string | null) ?? null,
-        (rfq.cargo_desc as string | null) ?? null, (rfq.quantity as number | null) ?? null, (rfq.unit as string | null) ?? null, (rfq.eta as string | null) ?? null, null, (rfq.etd as string | null) ?? null,
-        s.username, money2(q.total), String(q.currency || 'USD'), s.username, now);
+    const created = await insertOperation(db, rfq, String(q.agency_id), String(q.id), money2(q.total), String(q.currency || 'USD'), s.username,
+      `${rfq.rfq_no} talebi için ${q.quote_no} teklifi seçildi (rev ${q.revision}).`);
+    opNo = created.opNo; pcNo = created.pcNo; opId = created.opId;
     await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
-      .run(randomUUID(), opId, 'created', `${rfq.rfq_no} talebi için ${q.quote_no} teklifi seçildi (rev ${q.revision}).`, s.username, 'admin', now);
-    await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
-      .run(randomUUID(), opId, 'agency_assigned', `Acente atandı: ${agency.name}.`, s.username, 'admin', now);
+      .run(String(randomUUID()), created.opId, 'agency_assigned', `Acente atandı: ${agency.name}.`, s.username, 'admin', created.now);
   });
   audit('ship.rfq.awarded', { rfqNo: rfq.rfq_no, quoteNo: q.quote_no, agency: agency.name, opNo }, { agencyId: agency.id, agencyName: agency.name, actor: s.username });
-  audit('ship.operation.created', { opNo, rfqNo: rfq.rfq_no, agency: agency.name }, { agencyId: agency.id, agencyName: agency.name, actor: s.username });
-  res.status(201).json({ operationId: opId, opNo });
+  audit('ship.operation.created', { opNo, portCallNo: pcNo, rfqNo: rfq.rfq_no, agency: agency.name }, { agencyId: agency.id, agencyName: agency.name, actor: s.username });
+  res.status(201).json({ operationId: opId, opNo, portCallNo: pcNo });
+});
+
+/* ── Ek operasyon (24.B — yetkili kararı) ────────────────────────────────── */
+shipRouter.post('/operations', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const s = res.locals.shipUser as ShipSession;
+  const b = req.body || {};
+  const rfqId = String(b.rfqId || '');
+  const agencyId = String(b.agencyId || '');
+  if (!rfqId || !agencyId) { res.status(400).json({ error: 'rfqId ve agencyId zorunludur.' }); return; }
+  const rfq = await db.db.prepare("SELECT * FROM ship_rfqs WHERE id=? AND deleted_at IS NULL AND status='awarded'").get(rfqId) as Record<string, unknown> | undefined;
+  if (!rfq) { res.status(404).json({ error: 'Seçilmiş (awarded) talep bulunamadı — ek operasyon yalnız awarded talepten açılır.' }); return; }
+  const assigned = await db.db.prepare('SELECT id FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(rfqId, agencyId) as { id: string } | undefined;
+  if (!assigned) { res.status(400).json({ error: 'Acente bu talebe atanmadı.' }); return; }
+  const agency = await db.db.prepare('SELECT id,name FROM ship_agencies WHERE id=?').get(agencyId) as { id: string; name: string } | undefined;
+  if (!agency) { res.status(404).json({ error: 'Acente bulunamadı.' }); return; }
+  const awarded = await db.db.prepare("SELECT total,currency FROM ship_quotations WHERE rfq_id=? AND agency_id=? AND status='awarded' ORDER BY revision DESC LIMIT 1").get(rfqId, agencyId) as { total: number; currency: string } | undefined;
+  const extraNote = str(b.note, 500);
+  let opId = ''; let opNo = ''; let pcNo = '';
+  await db.transaction(async () => {
+    const created = await insertOperation(db, rfq, agencyId, null, awarded ? money2(awarded.total) : null,
+      awarded ? String(awarded.currency) : String(rfq.currency || 'USD'), s.username,
+      `${rfq.rfq_no} talebi için EK operasyon açıldı (yetkili kararı).${extraNote ? ' ' + extraNote : ''}`);
+    opId = created.opId; opNo = created.opNo; pcNo = created.pcNo;
+  });
+  audit('ship.operation.extra_created', { opNo, portCallNo: pcNo, rfqNo: rfq.rfq_no, agency: agency.name }, { agencyId, agencyName: agency.name, actor: s.username });
+  res.status(201).json({ operationId: opId, opNo, portCallNo: pcNo });
+});
+
+/* ── Port Call (S2) ───────────────────────────────────────────────────────── */
+shipRouter.get('/portcalls', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const where = s.internal ? 'WHERE pc.deleted_at IS NULL' : 'WHERE pc.agency_id=? AND pc.deleted_at IS NULL';
+  const params: any[] = s.internal ? [] : [s.agencyId];
+  const rows = await db.db.prepare(`SELECT pc.*, o.op_no, o.vessel_name, o.port_name, a.name AS agency_name
+      FROM ship_port_calls pc JOIN ship_operations o ON o.id=pc.operation_id JOIN ship_agencies a ON a.id=pc.agency_id
+      ${where} ORDER BY pc.created_at DESC LIMIT 200`).all(...params) as Record<string, unknown>[];
+  res.json({ portCalls: rows.map(r => ({
+    id: r.id, portCallNo: r.port_call_no, operationId: r.operation_id, opNo: r.op_no,
+    vesselName: r.vessel_name, portName: r.port_name, agencyName: s.internal ? r.agency_name : undefined,
+    pilotStation: r.pilot_station, prevPort: r.prev_port, nextPort: r.next_port, cargoOpType: r.cargo_op_type,
+    ata: r.ata, atb: r.atb, atd: r.atd, createdAt: r.created_at,
+  })) });
+});
+
+async function loadPortCallFor(s: ShipSession, id: string) {
+  const db = getShipStore();
+  const pc = await db.db.prepare('SELECT pc.*, o.agency_id AS op_agency_id, o.op_no, o.status AS op_status FROM ship_port_calls pc JOIN ship_operations o ON o.id=pc.operation_id WHERE pc.id=? AND pc.deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+  if (!pc || (!s.internal && pc.agency_id !== s.agencyId)) return undefined;
+  return pc;
+}
+
+shipRouter.get('/operations/:id/portcall', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const row = await db.db.prepare('SELECT id,agency_id,op_type FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!row || (!s.internal && row.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const pcs = await db.db.prepare('SELECT id,port_call_no,pilot_station,prev_port,next_port,cargo_op_type,ata,atb,atd,created_at,updated_at FROM ship_port_calls WHERE operation_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[];
+  const out = [] as Record<string, unknown>[];
+  for (const pc of pcs) {
+    const evs = await db.db.prepare('SELECT event,event_at,source,note,actor,actor_role,created_at FROM ship_port_call_events WHERE port_call_id=? ORDER BY event_at').all(String(pc.id)) as Record<string, unknown>[];
+    out.push({ id: pc.id, portCallNo: pc.port_call_no, pilotStation: pc.pilot_station, prevPort: pc.prev_port, nextPort: pc.next_port, cargoOpType: pc.cargo_op_type, ata: pc.ata, atb: pc.atb, atd: pc.atd, createdAt: pc.created_at, events: evs.map(e => ({ event: e.event, eventAt: e.event_at, source: e.source, note: e.note, actor: e.actor, role: e.actor_role, createdAt: e.created_at })) });
+  }
+  res.json({ portCalls: out, stages: opStagesFor(row.op_type as string | null) });
+});
+
+shipRouter.post('/operations/:id/portcall', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const row = await db.db.prepare('SELECT id,agency_id,op_type,port_name FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!row) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const b = req.body || {};
+  let pcNo = '';
+  await db.transaction(async () => {
+    pcNo = await insertPortCall(db, String(row.id), String(row.agency_id), {
+      pilot_station: str(b.pilotStation, 120), prev_port: str(b.prevPort, 120), next_port: str(b.nextPort, 120), op_type: (row.op_type as string | null) ?? null,
+    }, s.username);
+  });
+  audit('ship.portcall.created', { opNo: row.op_no, portCallNo: pcNo, port: row.port_name }, { agencyId: String(row.agency_id), actor: s.username });
+  res.status(201).json({ ok: true, portCallNo: pcNo });
+});
+
+shipRouter.post('/portcalls/:id/events', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const pc = await loadPortCallFor(s, String(req.params.id));
+  if (!pc) { res.status(404).json({ error: 'Port Call bulunamadı.' }); return; }
+  if (!s.internal && !requireAgencyPerm(req, res, CAN_OPS)) return;
+  const b = req.body || {};
+  const event = String(b.event || '');
+  if (!PORT_CALL_EVENT_KEYS.has(event)) { res.status(400).json({ error: 'Geçersiz Port Call olayı.' }); return; }
+  const eventAt = str(b.eventAt, 30);
+  if (!eventAt) { res.status(400).json({ error: 'Olay zamanı (eventAt) zorunludur.' }); return; }
+  const note = str(b.note, 500);
+  const now = new Date().toISOString();
+  const label = PORT_CALL_EVENTS.find(([k]) => k === event)?.[1] || event;
+  const source = s.internal ? 'admin' : 'agency';
+  const existing = await db.db.prepare('SELECT id FROM ship_port_call_events WHERE port_call_id=? AND event=?').get(String(pc.id), event) as { id: string } | undefined;
+  await db.db.prepare(existing ? 'UPDATE ship_port_call_events SET event_at=?, note=?, source=?, actor=?, actor_role=? WHERE id=?'
+    : 'INSERT INTO ship_port_call_events(id,port_call_id,event,event_at,source,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
+    .run(...(existing ? [eventAt, note, source, s.username, s.internal ? 'admin' : s.role, existing.id]
+      : [String(randomUUID()), String(pc.id), event, eventAt, source, note, s.username, s.internal ? 'admin' : s.role, now]));
+  // ATA/ATB/ATD otomatik eşleme (yalnız boş alan doldurulur)
+  const realMap: Record<string, string> = { pilot_on_board: 'ata', all_fast: 'atb', sailing: 'atd' };
+  if (realMap[event]) {
+    await db.db.prepare(`UPDATE ship_port_calls SET ${realMap[event]}=COALESCE(${realMap[event]},?), updated_at=? WHERE id=?`).run(eventAt, now, String(pc.id));
+  }
+  await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(String(randomUUID()), String(pc.operation_id), 'port_call', existing ? `${label} güncellendi: ${eventAt}` : `${label}: ${eventAt}`, s.username, s.internal ? 'admin' : s.role, now);
+  audit('ship.portcall.event', { portCallNo: pc.port_call_no, opNo: pc.op_no, event, eventAt, updated: !!existing }, { agencyId: String(pc.agency_id), actor: s.username });
+  res.json({ ok: true, event, eventAt, updated: !!existing });
+});
+
+shipRouter.patch('/portcalls/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const pc = await loadPortCallFor(s, String(req.params.id));
+  if (!pc) { res.status(404).json({ error: 'Port Call bulunamadı.' }); return; }
+  if (!s.internal && !requireAgencyPerm(req, res, CAN_OPS)) return;
+  const FIELDS: [string, string, number][] = [['ata', 'ata', 30], ['atb', 'atb', 30], ['atd', 'atd', 30], ['pilotStation', 'pilot_station', 120], ['prevPort', 'prev_port', 120], ['nextPort', 'next_port', 120]];
+  const sets: string[] = []; const vals: any[] = []; const changes: string[] = [];
+  for (const [key, col, max] of FIELDS) {
+    if (req.body?.[key] !== undefined) {
+      sets.push(`${col}=?`); vals.push(str(req.body[key], max));
+      changes.push(key);
+    }
+  }
+  if (!sets.length) { res.json({ ok: true }); return; }
+  sets.push('updated_at=?'); vals.push(new Date().toISOString(), String(pc.id));
+  await db.db.prepare(`UPDATE ship_port_calls SET ${sets.join(',')} WHERE id=?`).run(...vals);
+  audit('ship.portcall.updated', { portCallNo: pc.port_call_no, opNo: pc.op_no, fields: changes }, { agencyId: String(pc.agency_id), actor: s.username });
+  res.json({ ok: true, fields: changes });
+});
+
+/* ── Görevler (S2) ────────────────────────────────────────────────────────── */
+shipRouter.get('/operations/:id/tasks', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const row = await db.db.prepare('SELECT id,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!row || (!s.internal && row.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const where = s.internal ? '' : " AND assigned_role='agency'";
+  const rows = await db.db.prepare(`SELECT id,title,assigned_role,due_date,status,done_at,done_by,created_by,created_at FROM ship_operation_tasks WHERE operation_id=? AND deleted_at IS NULL${where} ORDER BY created_at`).all(String(row.id)) as Record<string, unknown>[];
+  res.json({ tasks: rows.map(t => ({ id: t.id, title: t.title, assignedRole: t.assigned_role, dueDate: t.due_date, status: t.status, doneAt: t.done_at, doneBy: t.done_by, createdBy: t.created_by, createdAt: t.created_at })) });
+});
+
+shipRouter.post('/operations/:id/tasks', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const row = await db.db.prepare('SELECT id,op_no,agency_id FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!row) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
+  const b = req.body || {};
+  const title = str(b.title, 300);
+  if (!title) { res.status(400).json({ error: 'Görev başlığı zorunludur.' }); return; }
+  const assignedRole = ['internal', 'agency'].includes(String(b.assignedRole)) ? String(b.assignedRole) : 'agency';
+  const id = randomUUID();
+  await db.db.prepare('INSERT INTO ship_operation_tasks(id,operation_id,title,assigned_role,due_date,status,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)')
+    .run(String(id), String(row.id), title, assignedRole, str(b.dueDate, 30), 'open', s.username, new Date().toISOString());
+  audit('ship.task.created', { opNo: row.op_no, title, assignedRole }, { agencyId: String(row.agency_id), actor: s.username });
+  res.status(201).json({ id, ok: true });
+});
+
+shipRouter.patch('/tasks/:id', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const t = await db.db.prepare('SELECT t.*, o.agency_id AS op_agency_id, o.op_no FROM ship_operation_tasks t JOIN ship_operations o ON o.id=t.operation_id WHERE t.id=? AND t.deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!t || (!s.internal && t.op_agency_id !== s.agencyId)) { res.status(404).json({ error: 'Görev bulunamadı.' }); return; }
+  const status = String(req.body?.status || '');
+  if (!TASK_STATUS_LABELS[status]) { res.status(400).json({ error: 'Geçersiz görev durumu.' }); return; }
+  if (!s.internal) {
+    if (!requireAgencyPerm(req, res, CAN_OPS)) return;
+    if (t.assigned_role !== 'agency') { res.status(403).json({ error: 'Bu görev acenteye atanmadı.' }); return; }
+    if (status === 'cancelled') { res.status(403).json({ error: 'Görev iptali EXIMERA iç birımı içindir.' }); return; }
+  }
+  const now = new Date().toISOString();
+  await db.db.prepare('UPDATE ship_operation_tasks SET status=?, done_at=?, done_by=?, updated_at=? WHERE id=?')
+    .run(status, status === 'done' ? now : null, status === 'done' ? s.username : null, now, String(t.id));
+  if (status === 'done') {
+    await db.db.prepare('INSERT INTO ship_operation_events(id,operation_id,event,note,actor,actor_role,created_at) VALUES(?,?,?,?,?,?,?)')
+      .run(String(randomUUID()), String(t.operation_id), 'task', `Görev tamamlandı: ${t.title}`, s.username, s.internal ? 'admin' : s.role, now);
+  }
+  audit('ship.task.updated', { opNo: t.op_no, title: t.title, to: status }, { agencyId: String(t.op_agency_id), actor: s.username });
+  res.json({ ok: true, status });
 });
 
 /* ── Operasyonlar ────────────────────────────────────────────────────────── */
@@ -698,7 +964,7 @@ function mapOpRow(r: Record<string, unknown>, internal: boolean) {
     eta: r.eta, etb: r.etb, etd: r.etd, ata: r.ata, atb: r.atb, atd: r.atd,
     awardedTotal: r.awarded_total, awardedCurrency: r.awarded_currency,
     responsibleOfficer: r.responsible_officer, agencyNotes: r.agency_notes,
-    ...(internal ? { internalNotes: r.internal_notes, agencyName: r.agency_name } : {}),
+    ...(internal ? { internalNotes: r.internal_notes, agencyName: r.agency_name, customer: r.customer } : {}),
     createdAt: r.created_at, updatedAt: r.updated_at,
   };
 }
@@ -709,20 +975,32 @@ shipRouter.get('/operations/:id', async (req, res) => {
   const row = await db.db.prepare('SELECT * FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as Record<string, unknown> | undefined;
   if (!row || (!s.internal && row.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
   const events = await db.db.prepare('SELECT event,note,actor,actor_role,created_at FROM ship_operation_events WHERE operation_id=? ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[];
+  const pcs = await db.db.prepare('SELECT id,port_call_no,pilot_station,prev_port,next_port,cargo_op_type,ata,atb,atd,created_at,updated_at FROM ship_port_calls WHERE operation_id=? AND deleted_at IS NULL ORDER BY created_at').all(String(row.id)) as Record<string, unknown>[];
+  const portCalls: Record<string, unknown>[] = [];
+  for (const pc of pcs) {
+    const evs = await db.db.prepare('SELECT event,event_at,source,note,actor,actor_role,created_at FROM ship_port_call_events WHERE port_call_id=? ORDER BY event_at').all(String(pc.id)) as Record<string, unknown>[];
+    portCalls.push({ id: pc.id, portCallNo: pc.port_call_no, pilotStation: pc.pilot_station, prevPort: pc.prev_port, nextPort: pc.next_port, cargoOpType: pc.cargo_op_type, ata: pc.ata, atb: pc.atb, atd: pc.atd, createdAt: pc.created_at, events: evs.map(e => ({ event: e.event, eventAt: e.event_at, source: e.source, note: e.note, actor: e.actor, role: e.actor_role, createdAt: e.created_at })) });
+  }
+  const taskWhere = s.internal ? '' : " AND assigned_role='agency'";
+  const tasks = await db.db.prepare(`SELECT id,title,assigned_role,due_date,status,done_at,done_by,created_by,created_at FROM ship_operation_tasks WHERE operation_id=? AND deleted_at IS NULL${taskWhere} ORDER BY created_at`).all(String(row.id)) as Record<string, unknown>[];
   res.json({
     ...mapOpRow(row, s.internal),
     ...(s.internal ? { agencyName: (await db.db.prepare('SELECT name FROM ship_agencies WHERE id=?').get(String(row.agency_id)) as { name: string } | undefined)?.name } : {}),
     timeline: events.map(e => ({ event: e.event, note: e.note, actor: e.actor, role: e.actor_role, createdAt: e.created_at })),
+    portCalls,
+    tasks: tasks.map(t => ({ id: t.id, title: t.title, assignedRole: t.assigned_role, dueDate: t.due_date, status: t.status, doneAt: t.done_at, doneBy: t.done_by, createdBy: t.created_by, createdAt: t.created_at })),
+    stages: opStagesFor(row.op_type as string | null),
   });
 });
 
 shipRouter.patch('/operations/:id/status', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   const db = getShipStore();
-  const row = await db.db.prepare('SELECT id,op_no,agency_id,status FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; op_no: string; agency_id: string; status: string } | undefined;
+  const row = await db.db.prepare('SELECT id,op_no,agency_id,status,op_type FROM ship_operations WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; op_no: string; agency_id: string; status: string; op_type: string | null } | undefined;
   if (!row || (!s.internal && row.agency_id !== s.agencyId)) { res.status(404).json({ error: 'Operasyon bulunamadı.' }); return; }
   const status = String(req.body?.status || '');
   if (!OP_STATUS_LABELS[status]) { res.status(400).json({ error: 'Geçersiz operasyon durumu.' }); return; }
+  if (!opStagesFor(row.op_type).includes(status)) { res.status(400).json({ error: 'Bu operasyon tipinde bu aşama uygulanmaz.' }); return; }
   if (!s.internal) {
     if (!requireAgencyPerm(req, res, CAN_OPS)) return;
     if (!OP_AGENCY_ALLOWED.has(status)) { res.status(403).json({ error: 'Acente bu durumu set edemez (kapatma/iptal EXIMERA iç birımı içindir).' }); return; }
@@ -793,6 +1071,8 @@ shipRouter.get('/dashboard', async (req, res) => {
       opsLate: await g(`SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND status NOT IN ('closed','cancelled') AND eta IS NOT NULL AND eta < '${today}'`),
       opsClosed: await g("SELECT COUNT(*) c FROM ship_operations WHERE deleted_at IS NULL AND status='closed'"),
       awardedValue: money2((await db.db.prepare("SELECT COALESCE(SUM(total),0) t FROM ship_quotations WHERE status='awarded'").get() as { t: number }).t),
+      rfqsExpired: await g("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status='expired'"),
+      rfqsDueSoon: Number((await db.db.prepare("SELECT COUNT(*) c FROM ship_rfqs WHERE deleted_at IS NULL AND status IN ('sent','viewed','in_preparation','quoted','partially_quoted') AND deadline IS NOT NULL AND deadline >= ? AND deadline <= ?").get(today, new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)) as { c: number }).c) || 0,
     };
     const recentRfqs = await db.db.prepare('SELECT id,rfq_no,title,status,deadline,port_name,vessel_name,created_at FROM ship_rfqs WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 6').all() as Record<string, unknown>[];
     const recentOps = await db.db.prepare('SELECT o.id,o.op_no,o.status,o.vessel_name,o.port_name,o.eta,a.name AS agency_name FROM ship_operations o JOIN ship_agencies a ON a.id=o.agency_id WHERE o.deleted_at IS NULL ORDER BY o.created_at DESC LIMIT 6').all() as Record<string, unknown>[];

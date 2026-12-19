@@ -31,12 +31,24 @@ interface RfqDetail {
 interface QuoteRow { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
 interface QuoteItem { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }
 interface OpRow { id: string; opNo: string; status: string; opType: string | null; direction: string | null; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; eta: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; awardedTotal: number | null; awardedCurrency: string | null; responsibleOfficer: string | null; agencyNotes: string | null; createdAt: string; updatedAt?: string; agencyName?: string }
-interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[] }
+interface PcEvent { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }
+interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: PcEvent[] }
+interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
+interface OpDetail extends OpRow { timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[] }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
 const QUOTE_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Gönderildi', under_evaluation: 'Değerlendiriliyor', awarded: 'Kazandı', rejected: 'Kazanamadı', expired: 'Süresi Doldu' };
 const OP_STATUS_LABELS: Record<string, string> = { created: 'Operasyon Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival Planlama', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamamlandı', arrival: 'Gemi Varışı', pilot_boarding: 'Rıhtım/Kılavuz', berthing: 'Yanaşma', cargo_started: 'Yük Operasyonu Başladı', cargo_completed: 'Yük Operasyonu Bitti', documentation_completed: 'Dokümantasyon Tamamlandı', unberthing: 'Sözme', departure: 'Gemi Ayrılışı', final_accounts: 'Final Hesaplar Bekleniyor', settlement: 'Finansal Mutabakat', closed: 'Operasyon Kapandı', cancelled: 'İptal Edildi' };
 const AGENCY_OP_STATUSES = Object.keys(OP_STATUS_LABELS).filter(s => s !== 'closed' && s !== 'cancelled');
+const PORT_CALL_EVENTS: [string, string][] = [
+  ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
+  ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
+  ['cargo_commenced', 'Yük Başladı'], ['cargo_completed', 'Yük Bitti'], ['last_line', 'Son Halat'],
+  ['pilot_away', 'Pilot Ayrıldı'], ['sailing', 'Gemi Ayrıldı (Sailing)'],
+];
+const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
+const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
+const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
 const MY_STATUS_LABELS: Record<string, string> = { sent: 'Yeni', viewed: 'Görüntülendi', in_preparation: 'Hazırlanıyor', quoted: 'Teklif Verildi', awarded: 'Kazandınız', declined: 'Vazgeçtiniz' };
 const SERVICE_LABELS: Record<string, string> = { port_agency: 'Port Agency', husbandry: 'Husbandry Services', berthing_assist: 'Berthing Assistance', pilotage: 'Pilotage Coordination', tugboat: 'Tugboat Coordination', mooring: 'Mooring / Unmooring', loading_super: 'Loading Supervision', discharging_super: 'Discharging Supervision', cargo_survey: 'Cargo Survey', customs: 'Customs Coordination', crew_change: 'Crew Change', crew_transport: 'Crew Transportation', crew_medical: 'Crew Medical Assistance', fresh_water: 'Fresh Water Supply', bunkering: 'Bunkering Coordination', ship_chandler: 'Ship Chandler', waste_disposal: 'Waste Disposal', launch_boat: 'Launch Boat', security: 'Security Services', transportation: 'Transportation', warehousing: 'Warehousing', stevedoring: 'Stevedoring', other: 'Other Services' };
 const CAN_QUOTE = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing']);
@@ -606,6 +618,7 @@ function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, e
   const [sched, setSched] = useState({ eta: '', etb: '', etd: '' });
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pcEdit, setPcEdit] = useState<{ pcId: string; event: string; at: string; note: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -705,6 +718,89 @@ function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, e
           ) : <p className="text-sm text-slate-500">Operasyon güncelleme rolünüzde değil — salt-okunur görüntülüyorsunuz.</p>}
         </div>
 
+        {(detail.stages || []).length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(detail.stages || []).map(st => (
+              <span key={st} className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap',
+                st === detail.status ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-400 border-slate-200')}>{OP_STATUS_LABELS[st] || st}</span>
+            ))}
+          </div>
+        )}
+
+        {(detail.portCalls || []).map(pc => (
+          <div key={pc.id} className="rounded-2xl border border-teal-200 bg-teal-50/40 p-5 lg:p-6 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-bold text-teal-700 uppercase tracking-wider flex items-center gap-1.5"><ShipIcon size={15} /> {pc.portCallNo}</h2>
+              <span className="text-xs text-slate-500">ATA {pc.ata || '—'} · ATB {pc.atb || '—'} · ATD {pc.atd || '—'}</span>
+              <span className="ml-auto text-[11px] text-slate-400">Pilot Stn {pc.pilotStation || '—'} · Prev {pc.prevPort || '—'} · Next {pc.nextPort || '—'}</span>
+            </div>
+            <p className="text-[11px] text-slate-500">Liman uğrağı olayları (NOR → Sailing) — zaman damgasıyla girin; Pilot On Board/All Fast/Sailing ATA/ATB/ATD&apos;yi otomatik doldurur.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+              {PORT_CALL_EVENTS.map(([k, label]) => {
+                const ev = pc.events.find(x => x.event === k);
+                return (
+                  <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', ev ? 'border-teal-300 bg-white' : 'border-slate-200 border-dashed')}>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold text-slate-700">{label}</div>
+                      <div className="text-[10px] text-slate-400">{ev ? `${fmtDateTime(ev.eventAt)}${ev.actor ? ` · ${ev.actor}` : ''}` : 'kayıt yok'}</div>
+                    </div>
+                    {ev && <span className="text-emerald-500"><Check size={13} /></span>}
+                    {canOps && (
+                      <button onClick={() => setPcEdit({ pcId: pc.id, event: k, at: ev ? String(ev.eventAt).slice(0, 16) : '', note: ev?.note || '' })}
+                        className="text-[10px] font-bold px-2 py-1 rounded-md border border-teal-300 text-teal-700 hover:bg-teal-50">
+                        {ev ? 'Düzelt' : '+ Gir'}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {pcEdit && pcEdit.pcId === pc.id && (
+              <div className="rounded-xl border border-teal-300 bg-white p-3 space-y-2">
+                <div className="text-xs font-bold text-slate-700">{PORT_CALL_EVENTS.find(([k]) => k === pcEdit.event)?.[1]} — kayıt</div>
+                <div className="flex flex-wrap gap-2">
+                  <input type="datetime-local" value={pcEdit.at} onChange={e => setPcEdit({ ...pcEdit, at: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
+                  <input value={pcEdit.note} onChange={e => setPcEdit({ ...pcEdit, note: e.target.value })} placeholder="not (opsiyonel)" className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs" />
+                  <button disabled={busy || !pcEdit.at} onClick={async () => {
+                    setBusy(true);
+                    try { await apiRequest(`/api/shipagency/portcalls/${pc.id}/events`, { method: 'POST', body: JSON.stringify({ event: pcEdit.event, eventAt: pcEdit.at, note: pcEdit.note || undefined }) }); flash('Port Call olayı kaydedildi.'); setPcEdit(null); await openDetail(detail.id); }
+                    catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+                    finally { setBusy(false); }
+                  }} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold disabled:opacity-50">Kaydet</button>
+                  <button onClick={() => setPcEdit(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-500">Vazgeç</button>
+                </div>
+              </div>
+            )}
+          </div>
+        ))}
+
+        {(detail.tasks || []).length > 0 && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
+            <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">EXIMERA Görevleri ({(detail.tasks || []).filter(t => t.status !== 'done').length} açık)</h2>
+            <div className="divide-y divide-slate-100">
+              {(detail.tasks || []).map(t => (
+                <div key={t.id} className="flex items-center gap-2 py-2">
+                  {canOps ? (
+                    <button title={t.status === 'done' ? 'Geri al' : 'Tamamlandı işaretle'} onClick={async () => {
+                      try { await apiRequest(`/api/shipagency/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: t.status === 'done' ? 'open' : 'done' }) }); await openDetail(detail.id); }
+                      catch (e) { flash(e instanceof Error ? e.message : 'Görev güncellenemedi.', true); }
+                    }} className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', t.status === 'done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300')}>
+                      {t.status === 'done' && <Check size={12} />}
+                    </button>
+                  ) : (
+                    <span className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', t.status === 'done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300')}>{t.status === 'done' && <Check size={12} />}</span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className={cn('text-sm font-semibold', t.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-800')}>{t.title}</div>
+                    <div className="text-[10px] text-slate-400">{t.dueDate ? `termin ${fmtDay(t.dueDate)}` : ''}{t.doneAt ? ` · ${fmtDateTime(t.doneAt)}` : ''}</div>
+                  </div>
+                  <span className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border', t.status === 'done' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : t.status === 'cancelled' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>{TASK_STATUS_LABELS[t.status] || t.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6">
           <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-4">Operasyon Timeline</h2>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
@@ -713,7 +809,7 @@ function MyOperations({ canOps, flash }: { canOps: boolean; flash: (m: string, e
                 <li key={i} className="ml-4">
                   <span className="absolute -left-[9px] w-3.5 h-3.5 rounded-full bg-blue-600 ring-2 ring-white" />
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{OP_STATUS_LABELS[t.event] || t.event}</span>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">{t.event === 'port_call' ? 'Port Call' : t.event === 'task' ? 'Görev' : OP_STATUS_LABELS[t.event] || t.event}</span>
                     <span className="text-xs text-slate-400">{fmtDateTime(t.createdAt)}</span>
                     <span className="text-[11px] text-slate-400">({t.actor}{t.role === 'admin' ? ' · EXIMERA' : ''})</span>
                   </div>

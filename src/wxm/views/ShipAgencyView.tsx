@@ -11,20 +11,23 @@ import { useState, useEffect, useCallback } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
+  Clock, CopyPlus,
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
-interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number }
+interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number; customer?: string | null }
 interface QuoteCompare { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; agencyName: string; agencyId: string; items: { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }[] }
-interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { name: string; status: string }[]; quotations?: QuoteCompare[] }
+interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; customer?: string | null; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { agencyId?: string; name: string; status: string }[]; quotations?: QuoteCompare[] }
+interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }[] }
+interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
 interface OpRow { id: string; opNo: string; status: string; vesselName: string | null; portName: string | null; eta: string | null; awardedTotal: number | null; awardedCurrency: string | null; agencyName?: string; internalNotes?: string | null; agencyNotes: string | null; createdAt: string }
-interface OpDetail extends OpRow { opType: string | null; direction: string | null; imo: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; responsibleOfficer: string | null; timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[] }
+interface OpDetail extends OpRow { opType: string | null; direction: string | null; imo: string | null; portCountry: string | null; terminal: string | null; berth: string | null; cargoDesc: string | null; quantity: number | null; unit: string | null; etb: string | null; etd: string | null; ata: string | null; atb: string | null; atd: string | null; responsibleOfficer: string | null; customer?: string | null; timeline: { event: string; note: string | null; actor: string; role: string; createdAt: string }[]; portCalls?: PortCallBox[]; tasks?: TaskRow[]; stages?: string[] }
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
 
-const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
+const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', published: 'Yayınlandı', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
 const OP_STATUS_LABELS: Record<string, string> = { created: 'Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamam', arrival: 'Gemi Varışı', pilot_boarding: 'Kılavuz/Rıhtım', berthing: 'Yanaşma', cargo_started: 'Yük Başladı', cargo_completed: 'Yük Bitti', documentation_completed: 'Dokümantasyon Tamam', unberthing: 'Sözme', departure: 'Ayrılış', final_accounts: 'Final Hesaplar', settlement: 'Mutabakat', closed: 'Kapandı', cancelled: 'İptal' };
 const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
@@ -32,7 +35,17 @@ const SHIP_ROLES: [string, string][] = [
 ];
 const SHIP_SERVICES: [string, string][] = [['port_agency', 'Port Agency'], ['husbandry', 'Husbandry Services'], ['berthing_assist', 'Berthing Assistance'], ['pilotage', 'Pilotage Coordination'], ['tugboat', 'Tugboat Coordination'], ['mooring', 'Mooring / Unmooring'], ['loading_super', 'Loading Supervision'], ['discharging_super', 'Discharging Supervision'], ['cargo_survey', 'Cargo Survey'], ['customs', 'Customs Coordination'], ['crew_change', 'Crew Change'], ['crew_transport', 'Crew Transportation'], ['crew_medical', 'Crew Medical Assistance'], ['fresh_water', 'Fresh Water Supply'], ['bunkering', 'Bunkering Coordination'], ['ship_chandler', 'Ship Chandler'], ['waste_disposal', 'Waste Disposal'], ['launch_boat', 'Launch Boat'], ['security', 'Security Services'], ['transportation', 'Transportation'], ['warehousing', 'Warehousing'], ['stevedoring', 'Stevedoring'], ['other', 'Other Services']];
 const OP_TYPES: [string, string][] = [['import_port_agency', 'Import Port Agency'], ['export_port_agency', 'Export Port Agency'], ['transit_port_agency', 'Transit Port Agency'], ['vessel_husbandry', 'Vessel Husbandry'], ['loading_operation', 'Loading Operation'], ['discharging_operation', 'Discharging Operation'], ['project_cargo', 'Project Cargo'], ['bulk_cargo', 'Bulk Cargo'], ['container_cargo', 'Container Cargo'], ['breakbulk_cargo', 'Breakbulk Cargo'], ['general_cargo', 'General Cargo'], ['ro_ro', 'Ro-Ro'], ['tanker_operations', 'Tanker Operations']];
-const AUDIT_LABELS: Record<string, string> = { 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi' };
+const PORT_CALL_EVENTS: [string, string][] = [
+  ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
+  ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
+  ['cargo_commenced', 'Yük Başladı'], ['cargo_completed', 'Yük Bitti'], ['last_line', 'Son Halat'],
+  ['pilot_away', 'Pilot Ayrıldı'], ['sailing', 'Gemi Ayrıldı (Sailing)'],
+];
+const PORT_CALL_EVENT_KEYS = new Set(PORT_CALL_EVENTS.map(([k]) => k));
+const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
+const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
+const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
+const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi' };
 
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
 const fmtDateTime = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }) : '—'; } catch { return '—'; } };
@@ -109,6 +122,8 @@ export function ShipAgencyView() {
             <StatCard label="Değerlendirme Bekleyen Teklif" value={dash.stats.quotesAwaiting ?? '…'} accent="text-orange-500" />
             <StatCard label="Aktif Operasyon" value={dash.stats.opsActive ?? '…'} accent="text-sky-500" />
             <StatCard label="Geciken Operasyon" value={dash.stats.opsLate ?? '…'} accent="text-red-500" />
+            <StatCard label="Termin Yakın RFQ (48s)" value={dash.stats.rfqsDueSoon ?? '…'} accent="text-orange-500" />
+            <StatCard label="Süresi Dolan RFQ" value={dash.stats.rfqsExpired ?? '…'} accent="text-rose-500" />
             <StatCard label="Kapanan Operasyon" value={dash.stats.opsClosed ?? '…'} accent="text-emerald-500" />
             <StatCard label="Seçilen Teklif Tutarı" value={fmtMoney(dash.stats.awardedValue, 'USD')} accent="text-emerald-600" />
           </div>
@@ -327,6 +342,7 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
   const [statusF, setStatusF] = useState('');
   const [showNew, setShowNew] = useState(false);
   const [sendTo, setSendTo] = useState<RfqRow | null>(null);
+  const [extraOp, setExtraOp] = useState<RfqRow | null>(null);
   const load = useCallback(async (p = page, q = query, st = statusF) => {
     try {
       const sp = new URLSearchParams({ page: String(p), pageSize: '10' });
@@ -368,9 +384,17 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
                 <td className="px-4 py-3 font-mono">{r.quotesCount}{r.minTotal !== undefined ? <div className="text-[10px] text-emerald-600">min {fmtMoney(r.minTotal, '')}</div> : ''}</td>
                 <td className="px-4 py-3"><span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap', statusTone(r.status))}>{RFQ_STATUS_LABELS[r.status] || r.status}</span></td>
                 <td className="px-4 py-3 text-right">
-                  {['draft', 'sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(r.status) && (
-                    <button onClick={() => setSendTo(r)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10 ml-auto"><Send size={13} /> Acentelere Gönder</button>
-                  )}
+                  <div className="flex items-center justify-end gap-1.5">
+                    {['sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(r.status) && (
+                      <button title="Süresini doldur (artık teklif alamaz)" onClick={async () => { if (!window.confirm(`${r.rfqNo} süresini doldurulsun mu? Acente teklif veremez.`)) return; try { await apiRequest(`/api/shipagency/rfqs/${r.id}/expire`, { method: 'POST', body: JSON.stringify({}) }); flash(`${r.rfqNo} süresi dolduruldu.`); load(1, query, statusF); } catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); } }} className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><Clock size={12} /> Süre Doldur</button>
+                    )}
+                    {r.status === 'awarded' && (
+                      <button onClick={() => setExtraOp(r)} className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-500/10"><CopyPlus size={12} /> Ek Operasyon</button>
+                    )}
+                    {['draft', 'sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(r.status) && (
+                      <button onClick={() => setSendTo(r)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-500/10"><Send size={13} /> Acentelere Gönder</button>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -383,6 +407,7 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
       </div>
       {showNew && <NewRfqModal onClose={() => setShowNew(false)} onDone={() => load(1, query, statusF)} flash={flash} />}
       {sendTo && <SendRfqModal rfq={sendTo} onClose={() => setSendTo(null)} onDone={() => load(1, query, statusF)} flash={flash} />}
+      {extraOp && <ExtraOpModal rfq={extraOp} onClose={() => setExtraOp(null)} onDone={() => load(1, query, statusF)} flash={flash} />}
     </div>
   );
 }
@@ -393,7 +418,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
     vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
     portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
     cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
-    attachmentsNote: '',
+    attachmentsNote: '', customer: '',
   });
   const [services, setServices] = useState<Record<string, { on: boolean; quantity: string; unit: string; description: string }>>(Object.fromEntries(SHIP_SERVICES.map(([k]) => [k, { on: k === 'port_agency', quantity: '', unit: '', description: '' }])));
   const [error, setError] = useState('');
@@ -428,6 +453,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
             <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
             <label><span className={lbl}>Son Teklif Tarihi</span><input value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp} placeholder="2026-01-25" /></label>
+            <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
             <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>
           </div>
         </div>
@@ -501,9 +527,19 @@ function SendRfqModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: (
   const [agencies, setAgencies] = useState<AgencyRow[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState('');
+  const [countryF, setCountryF] = useState('');
+  const [portF, setPortF] = useState('');
+  const [serviceF, setServiceF] = useState('');
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    try { const r = await apiRequest('/api/shipagency/agencies?page=1&pageSize=50&includeInactive=1'); setAgencies(r.agencies || []); }
+  const load = useCallback(async (cf = countryF, pf = portF, sf = serviceF) => {
+    try {
+      const sp = new URLSearchParams({ page: '1', pageSize: '50', includeInactive: '1' });
+      if (cf.trim()) sp.set('country', cf.trim());
+      if (pf.trim()) sp.set('port', pf.trim());
+      if (sf.trim()) sp.set('service', sf.trim());
+      const r = await apiRequest('/api/shipagency/agencies?' + sp.toString());
+      setAgencies(r.agencies || []);
+    }
     catch (e) { flash(e instanceof Error ? e.message : 'Acenteler alınamadı.', true); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flash]);
@@ -523,7 +559,17 @@ function SendRfqModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
       <div className="w-full max-w-xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Send size={16} className="text-blue-500" /> {rfq.rfqNo} — Acente Seçimi</h3>
-        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="acente adı / ülke / liman filtrele…" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+        <input value={filter} onChange={e => setFilter(e.target.value)} placeholder="acente adı filtrele…" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+        <div className="grid grid-cols-4 gap-1.5">
+          <input value={countryF} onChange={e => setCountryF(e.target.value)} placeholder="ülke" className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+          <input value={portF} onChange={e => setPortF(e.target.value)} placeholder="liman" className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+          <input value={serviceF} onChange={e => setServiceF(e.target.value)} placeholder="hizmet/bölge" className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+          <button onClick={() => load(countryF, portF, serviceF)} className="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">Filtrele</button>
+        </div>
+        <div className="flex items-center gap-2">
+          <button onClick={() => setSelected(new Set(list.filter(a => a.active).map(a => a.id)))} className="text-[11px] font-bold text-blue-600 hover:text-blue-700">Aktif tümünü seç ({list.filter(a => a.active).length})</button>
+          <button onClick={() => setSelected(new Set())} className="text-[11px] font-bold text-slate-400 hover:text-slate-600">Temizle</button>
+        </div>
         <div className="space-y-1.5 max-h-72 overflow-y-auto">
           {list.map(a => (
             <label key={a.id} className={cn('flex items-center gap-3 rounded-lg border px-3 py-2 cursor-pointer', selected.has(a.id) ? 'border-blue-400 bg-blue-50/60 dark:bg-blue-500/10' : 'border-slate-200 dark:border-slate-800', !a.active && 'opacity-50')}>
@@ -542,6 +588,55 @@ function SendRfqModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: (
             <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">Vazgeç</button>
             <button onClick={send} disabled={busy || selected.size === 0} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Gönderiliyor…' : 'Gönder'}</button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── S2: Ek Operasyon (24.B — yetkili kararı) ── */
+function ExtraOpModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [agencies, setAgencies] = useState<{ agencyId?: string; name: string; status: string }[]>([]);
+  const [agencyId, setAgencyId] = useState('');
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    (async () => {
+      try {
+        const d = await apiRequest(`/api/shipagency/rfqs/${rfq.id}`);
+        const list = (d.agencies || []) as { agencyId?: string; name: string; status: string }[];
+        setAgencies(list);
+        const awarded = list.find(a => a.status === 'awarded');
+        if (awarded?.agencyId) setAgencyId(awarded.agencyId);
+      } catch (e) { setError(e instanceof Error ? e.message : 'Dağıtım bilgisi alınamadı.'); }
+    })();
+  }, [rfq.id]);
+  const submit = async () => {
+    setBusy(true); setError('');
+    try {
+      const r = await apiRequest('/api/shipagency/operations', { method: 'POST', body: JSON.stringify({ rfqId: rfq.id, agencyId, note }) });
+      flash(`EK operasyon açıldı: ${r.opNo} (${r.portCallNo}) — yetkili kararı audit'e yazıldı.`);
+      onDone(); onClose();
+    } catch (e) { setError(e instanceof Error ? e.message : 'Ek operasyon açılamadı.'); }
+    finally { setBusy(false); }
+  };
+  const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4" onClick={e => e.stopPropagation()}>
+        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><CopyPlus size={16} className="text-violet-500" /> {rfq.rfqNo} — Ek Operasyon</h3>
+        <p className="text-xs text-slate-500">Aynı RFQ&apos;dan birden fazla operasyon açmak <b>yetkili kullanıcı kararıdır</b> (master prompt 24.B). Yeni operasyon + yeni Port Call açılır; karar audit&apos;e yazılır.</p>
+        {error && <div className="text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2">{error}</div>}
+        <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Operasyonu yürütecek acente *</span>
+          <select value={agencyId} onChange={e => setAgencyId(e.target.value)} className={inp}>
+            <option value="">Seçin…</option>
+            {agencies.map((a, i) => <option key={i} value={a.agencyId || ''}>{a.name} ({a.status})</option>)}
+          </select></label>
+        <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Gerekçe / not</span><textarea value={note} onChange={e => setNote(e.target.value)} rows={2} className={inp} placeholder="ör. ikinci ıscaya için ayrı operasyon" /></label>
+        <div className="flex gap-2 justify-end">
+          <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">Vazgeç</button>
+          <button onClick={submit} disabled={busy || !agencyId} className="px-4 py-2 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Açılıyor…' : 'Ek Operasyon Aç'}</button>
         </div>
       </div>
     </div>
@@ -686,6 +781,11 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
   const [statusNote, setStatusNote] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pcEdit, setPcEdit] = useState<{ pcId: string; event: string; at: string; note: string } | null>(null);
+  const [newPc, setNewPc] = useState({ pilotStation: '', prevPort: '', nextPort: '' });
+  const [showNewPc, setShowNewPc] = useState(false);
+  const [newTask, setNewTask] = useState({ title: '', assignedRole: 'agency', dueDate: '' });
+  const [showNewTask, setShowNewTask] = useState(false);
   const load = useCallback(async (p = page, q = query) => {
     try {
       const sp = new URLSearchParams({ page: String(p), pageSize: '10' });
@@ -727,8 +827,18 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
           <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">← Geri</button>
           <h3 className="font-mono font-bold text-lg text-slate-900 dark:text-slate-100">{detail.opNo}</h3>
           <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
-          <span className="ml-auto text-xs text-slate-500">{detail.agencyName}</span>
+          <span className="ml-auto text-xs text-slate-500">{detail.agencyName}{detail.customer ? ` · Müşteri: ${detail.customer}` : ''}</span>
         </div>
+        {detail.stages && detail.stages.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {detail.stages.map(st => (
+              <span key={st} className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap',
+                st === detail.status ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-400 border-slate-200 dark:bg-slate-950 dark:border-slate-800')}>
+                {OP_STATUS_LABELS[st] || st}
+              </span>
+            ))}
+          </div>
+        )}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
           <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 text-sm">
             <div><dt className="text-xs text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.vesselName || '—'} {detail.imo ? `(IMO ${detail.imo})` : ''}</dd></div>
@@ -755,6 +865,111 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
             <button disabled={busy} onClick={saveNotes} className="mt-1.5 px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold disabled:opacity-50">İç Notları Kaydet</button>
           </div>
         </div>
+        {/* ── S2: Port Call kartları ── */}
+        {(detail.portCalls || []).map(pc => (
+          <div key={pc.id} className="rounded-2xl border border-teal-200 dark:border-teal-500/20 bg-teal-50/40 dark:bg-teal-500/10 p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 flex items-center gap-1.5"><Ship size={14} /> {pc.portCallNo}</h4>
+              <span className="text-xs text-slate-500">ATA {pc.ata || '—'} · ATB {pc.atb || '—'} · ATD {pc.atd || '—'}</span>
+              <span className="ml-auto text-[11px] text-slate-400">Pilot Stn {pc.pilotStation || '—'} · Prev {pc.prevPort || '—'} · Next {pc.nextPort || '—'}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+              {PORT_CALL_EVENTS.map(([k, label]) => {
+                const ev = pc.events.find(x => x.event === k);
+                return (
+                  <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', ev ? 'border-teal-300 bg-white dark:bg-slate-950 dark:border-teal-500/30' : 'border-slate-200 border-dashed dark:border-slate-800')}>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{label}</div>
+                      <div className="text-[10px] text-slate-400">{ev ? `${fmtDateTime(ev.eventAt)} · ${ev.source === 'admin' ? 'EXIMERA' : 'acente'}${ev.actor ? ` (${ev.actor})` : ''}` : 'kayıt yok'}</div>
+                    </div>
+                    {ev && <span className="text-emerald-500"><Check size={13} /></span>}
+                    <button onClick={() => setPcEdit({ pcId: pc.id, event: k, at: ev ? String(ev.eventAt).slice(0, 16) : '', note: ev?.note || '' })}
+                      className="text-[10px] font-bold px-2 py-1 rounded-md border border-teal-300 text-teal-700 hover:bg-white dark:text-teal-400 dark:border-teal-500/30">
+                      {ev ? 'Düzelt' : '+ Gir'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {pcEdit && pcEdit.pcId === pc.id && (
+              <div className="rounded-xl border border-teal-300 dark:border-teal-500/30 bg-white dark:bg-slate-950 p-3 space-y-2">
+                <div className="text-xs font-bold text-slate-700 dark:text-slate-200">{PORT_CALL_EVENTS.find(([k]) => k === pcEdit.event)?.[1]} — kayıt</div>
+                <div className="flex flex-wrap gap-2">
+                  <input type="datetime-local" value={pcEdit.at} onChange={e => setPcEdit({ ...pcEdit, at: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+                  <input value={pcEdit.note} onChange={e => setPcEdit({ ...pcEdit, note: e.target.value })} placeholder="not (opsiyonel)" className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+                  <button disabled={busy || !pcEdit.at} onClick={async () => {
+                    setBusy(true);
+                    try { await apiRequest(`/api/shipagency/portcalls/${pc.id}/events`, { method: 'POST', body: JSON.stringify({ event: pcEdit.event, eventAt: pcEdit.at, note: pcEdit.note || undefined }) }); flash('Port Call olayı kaydedildi.'); setPcEdit(null); await openDetail(detail.id); }
+                    catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
+                    finally { setBusy(false); }
+                  }} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold disabled:opacity-50">Kaydet</button>
+                  <button onClick={() => setPcEdit(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-500">Vazgeç</button>
+                </div>
+                <p className="text-[10px] text-slate-400">Pilot On Board → ATA, All Fast → ATB, Sailing → ATD alanlarını otomatik doldurur (yalnız boşsa).</p>
+              </div>
+            )}
+          </div>
+        ))}
+        <div className="flex items-center gap-2">
+          <button onClick={() => setShowNewPc(!showNewPc)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-300 dark:border-teal-500/30 text-xs font-bold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-500/10"><Plus size={12} /> Ek Port Call</button>
+        </div>
+        {showNewPc && (
+          <div className="rounded-xl border border-teal-300 dark:border-teal-500/30 bg-white dark:bg-slate-950 p-3 space-y-2">
+            <div className="grid grid-cols-3 gap-2">
+              <input value={newPc.pilotStation} onChange={e => setNewPc({ ...newPc, pilotStation: e.target.value })} placeholder="Pilot Station" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <input value={newPc.prevPort} onChange={e => setNewPc({ ...newPc, prevPort: e.target.value })} placeholder="Previous Port" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <input value={newPc.nextPort} onChange={e => setNewPc({ ...newPc, nextPort: e.target.value })} placeholder="Next Port" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+            </div>
+            <button disabled={busy} onClick={async () => {
+              setBusy(true);
+              try { await apiRequest(`/api/shipagency/operations/${detail.id}/portcall`, { method: 'POST', body: JSON.stringify(newPc) }); flash('Ek Port Call açıldı.'); setNewPc({ pilotStation: '', prevPort: '', nextPort: '' }); setShowNewPc(false); await openDetail(detail.id); }
+              catch (e) { flash(e instanceof Error ? e.message : 'Açılamadı.', true); }
+              finally { setBusy(false); }
+            }} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold disabled:opacity-50">Port Call Aç</button>
+          </div>
+        )}
+        {/* ── S2: Görevler ── */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+          <div className="flex items-center gap-2">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><ClipboardList size={14} /> Görevler ({(detail.tasks || []).length})</h4>
+            <button onClick={() => setShowNewTask(!showNewTask)} className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300"><Plus size={11} /> Görev Ekle</button>
+          </div>
+          {showNewTask && (
+            <div className="flex flex-wrap gap-2">
+              <input value={newTask.title} onChange={e => setNewTask({ ...newTask, title: e.target.value })} placeholder="görev başlığı *" className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <select value={newTask.assignedRole} onChange={e => setNewTask({ ...newTask, assignedRole: e.target.value })} className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs">
+                <option value="agency">Acente görevi</option>
+                <option value="internal">İç birim görevi (acente görmez)</option>
+              </select>
+              <input type="date" value={newTask.dueDate} onChange={e => setNewTask({ ...newTask, dueDate: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <button disabled={busy || !newTask.title.trim()} onClick={async () => {
+                setBusy(true);
+                try { await apiRequest(`/api/shipagency/operations/${detail.id}/tasks`, { method: 'POST', body: JSON.stringify(newTask) }); flash('Görev eklendi.'); setNewTask({ title: '', assignedRole: 'agency', dueDate: '' }); setShowNewTask(false); await openDetail(detail.id); }
+                catch (e) { flash(e instanceof Error ? e.message : 'Eklenemedi.', true); }
+                finally { setBusy(false); }
+              }} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Ekle</button>
+            </div>
+          )}
+          {(detail.tasks || []).length === 0 ? <p className="text-sm text-slate-400">Görev yok. Pre-arrival, dokümantasyon vb. görevleri buradan takip edin.</p> : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {(detail.tasks || []).map(t => (
+                <div key={t.id} className="flex items-center gap-2 py-2">
+                  <button title={t.status === 'done' ? 'Geri al' : 'Tamamlandı işaretle'} onClick={async () => {
+                    try { await apiRequest(`/api/shipagency/tasks/${t.id}`, { method: 'PATCH', body: JSON.stringify({ status: t.status === 'done' ? 'open' : 'done' }) }); await openDetail(detail.id); }
+                    catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
+                  }} className={cn('w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0', t.status === 'done' ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-700')}>
+                    {t.status === 'done' && <Check size={12} />}
+                  </button>
+                  <div className="min-w-0 flex-1">
+                    <div className={cn('text-sm font-semibold', t.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-800 dark:text-slate-200')}>{t.title}</div>
+                    <div className="text-[10px] text-slate-400">{t.assignedRole === 'internal' ? 'İç birim görevi' : 'Acente görevi'}{t.dueDate ? ` · termin ${fmtDay(t.dueDate)}` : ''}{t.doneAt ? ` · ${fmtDateTime(t.doneAt)} (${t.doneBy})` : ''}</div>
+                  </div>
+                  <span className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border', t.status === 'done' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : t.status === 'cancelled' ? 'bg-red-50 text-red-700 border-red-200' : 'bg-amber-50 text-amber-700 border-amber-200')}>{TASK_STATUS_LABELS[t.status] || t.status}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
@@ -763,7 +978,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
                 <li key={i} className="ml-4">
                   <span className="absolute -left-[9px] w-3.5 h-3.5 rounded-full bg-blue-600 ring-2 ring-white dark:ring-slate-950" />
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20">{OP_STATUS_LABELS[t.event] || t.event}</span>
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20">{t.event === 'port_call' ? 'Port Call' : t.event === 'task' ? 'Görev' : OP_STATUS_LABELS[t.event] || t.event}</span>
                     <span className="text-xs text-slate-400">{fmtDateTime(t.createdAt)}</span>
                     <span className="text-[11px] text-slate-400">({t.actor}{t.role === 'admin' ? ' · EXIMERA' : ' · acente'})</span>
                   </div>

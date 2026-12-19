@@ -135,7 +135,7 @@ export class SQLiteStore {
           port_country TEXT, port_name TEXT, terminal TEXT, berth TEXT, eta TEXT, etd TEXT, prev_port TEXT, next_port TEXT,
           cargo_desc TEXT, commodity TEXT, hs_code TEXT, quantity REAL, unit TEXT, weight REAL, volume REAL,
           package_type TEXT, dangerous_goods TEXT NOT NULL DEFAULT '', imo_class TEXT, special_handling TEXT,
-          attachments_note TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+          attachments_note TEXT, customer TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_rfqs_status ON ship_rfqs(status, created_at);
         CREATE TABLE IF NOT EXISTS ship_rfq_agencies(
           id TEXT PRIMARY KEY, rfq_id TEXT NOT NULL REFERENCES ship_rfqs(id) ON DELETE CASCADE,
@@ -169,7 +169,7 @@ export class SQLiteStore {
           cargo_desc TEXT, quantity REAL, unit TEXT,
           eta TEXT, etb TEXT, etd TEXT, ata TEXT, atb TEXT, atd TEXT,
           responsible_officer TEXT, internal_notes TEXT, agency_notes TEXT,
-          awarded_total REAL, awarded_currency TEXT,
+          awarded_total REAL, awarded_currency TEXT, customer TEXT,
           created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_ops_agency ON ship_operations(agency_id, status);
         CREATE TABLE IF NOT EXISTS ship_operation_events(
@@ -180,8 +180,33 @@ export class SQLiteStore {
           id TEXT PRIMARY KEY, action TEXT NOT NULL, agency_id TEXT, agency_name TEXT,
           actor TEXT, payload TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_ship_audit ON ship_audit(created_at);
+        -- S2 (v44): Port Call + görev takibi
+        CREATE TABLE IF NOT EXISTS ship_port_calls(
+          id TEXT PRIMARY KEY, port_call_no TEXT UNIQUE NOT NULL,
+          operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          agency_id TEXT NOT NULL REFERENCES ship_agencies(id),
+          pilot_station TEXT, prev_port TEXT, next_port TEXT, cargo_op_type TEXT,
+          ata TEXT, atb TEXT, atd TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_port_calls_op ON ship_port_calls(operation_id);
+        CREATE TABLE IF NOT EXISTS ship_port_call_events(
+          id TEXT PRIMARY KEY, port_call_id TEXT NOT NULL REFERENCES ship_port_calls(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, event_at TEXT NOT NULL, source TEXT, note TEXT,
+          actor TEXT, actor_role TEXT, created_at TEXT NOT NULL,
+          UNIQUE(port_call_id, event));
+        CREATE INDEX IF NOT EXISTS idx_pc_events_call ON ship_port_call_events(port_call_id, event_at);
+        CREATE TABLE IF NOT EXISTS ship_operation_tasks(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES ship_operations(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, assigned_role TEXT NOT NULL DEFAULT 'agency',
+          due_date TEXT, status TEXT NOT NULL DEFAULT 'open', done_at TEXT, done_by TEXT,
+          created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_op_tasks ON ship_operation_tasks(operation_id, status);
         INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'));
+        INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
       `);
+      // S2: mevcut v1 ship DB'lerine customer kolonları
+      this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');
+      this.ensureColumn('ship_operations', 'customer', 'customer TEXT');
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

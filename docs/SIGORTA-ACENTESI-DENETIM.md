@@ -396,3 +396,27 @@ FAZ R, 275/275 idempotent.
 redaksiyonu); (2) belge arama LIKE girdileri escape'li (injection koruması); (3) export
 akışı mevcut oturum + rate limit kapsamında; (4) üç yeni uç requireInternal (acente 403
 — smoke'ta ×5 kanıtlandı). Smoke kanıtı: FAZ S, 292/292 idempotent.
+
+# v59 güncellemesi — FAZ I (akış tamamlama) uç/denetim envanteri
+
+**Yeni uçlar** (2):
+
+| Uç | Yöntem | Not |
+|---|---|---|
+| /api/insurance/rfqs/:id/history | GET | RFQ durum zaman çizelgesi (histOut: id/fromStatus/toStatus/actor/note/createdAt); acente kendi kaydı, iç birim hepsi |
+| /api/insurance/policies/:id/history | GET | poliçe zaman çizelgesi — aynı sözleşme |
+
+**Yeni tablo (şema v9):** `insurance_status_history(id PK, entity_type, entity_id,
+from_status NULL, to_status, actor NULL, note NULL, created_at)` +
+`idx_ins_hist_entity(entity_type, entity_id, created_at)`. Yazım arızası sessiz
+kayıp değil: audit `insurance.history_write_failed`.
+
+**Denetim kanıtları (FAZ T, +13):** (1) deadline sweep — RFQ sent/viewed/in_preparation
++ `quote_deadline<today` → expired; atamalar assigned/viewed/accepted/info_requested →
+expired; jobs/run `expiredRfqs≥1 + expiredAssignments≥2`; dashboard
+`assignmentsExpired≥2`; audit `insurance.assignment.expired`. (2) iptal — açık
+atamalar cancelled + bildirim + `cancelledAssignments==2` + history notu. (3) ilk
+görüntüleme bildirimi — tam 1 internal `rfq_viewed` kaydı (tekilleştirme kanıtlı).
+(4) poliçe geçiş zinciri preparation→pending_documents→issued, hem embedded hem uç
+kaynaklı. (5) portal `docsMissing` 1→0 (onaylı belge ile). (6) şema v9.
+Smoke: FAZ T, 308/308 idempotent ×2; production-check 16/16.

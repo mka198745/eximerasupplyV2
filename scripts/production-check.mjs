@@ -37,12 +37,12 @@ chk(fs.existsSync(DB), 'eximera-insurance.db mevcut', DB);
 try {
   const db = new DatabaseSync(DB, {});
   const mig = db.prepare('SELECT MAX(version) v FROM schema_migrations').get();
-  chk(Number(mig.v) === 8, 'şema migration v8', `v${mig.v}`);
+  chk(Number(mig.v) === 9, 'şema migration v9', `v${mig.v}`);
   const need = ['insurance_rfqs', 'insurance_quotes', 'insurance_policies', 'insurance_claims', 'insurance_shipments',
-    'insurance_rfq_items', 'insurance_api_events', 'insurance_inbox_events', 'insurance_outbox_events', 'insurance_job_queue', 'insurance_settings'];
+    'insurance_rfq_items', 'insurance_api_events', 'insurance_inbox_events', 'insurance_outbox_events', 'insurance_job_queue', 'insurance_settings', 'insurance_status_history'];
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
     chk(true, 'sigorta DB şeması açık + sorgulanır', '');
-    chk(need.every((t) => have.has(t)), 'kritik tablolar (iş akışı + entegrasyon)', need.filter((t) => !have.has(t)).join(',') || '10/10');
+    chk(need.every((t) => have.has(t)), 'kritik tablolar (iş akışı + entegrasyon)', need.filter((t) => !have.has(t)).join(',') || `${need.length}/${need.length}`);
   db.close();
 } catch (e) { chk(false, 'veritabanı açılıyor', e.message.slice(0, 80)); }
 

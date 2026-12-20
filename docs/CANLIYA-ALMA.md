@@ -639,3 +639,25 @@ python3 scripts/v50_ins_smoke.py
   Numaralar deterministik zincirdir — elle DB müdahalesi zinciri bozar; gerekirse
   kayıt silinmez, iptal edilir.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **292/292** (idempotent).
+
+# v59 güncellemesi — FAZ I (expired/cancelled + görüntülendi bildirimi + zaman çizelgesi v9 + docsMissing)
+
+- **Son tarih sweep:** açılış dashboard'ı ve `POST /api/insurance/jobs/run` otomatik
+  temizlik yapar: son tarihi geçen açık RFQ'lar → **expired**, geçen acente atamaları
+  → **expired**. Elle uğraşmaya gerek yok; dashboard'da `assignmentsExpired` sayacı,
+  jobs/run yanıtında `expiredRfqs`/`expiredAssignments` görünür.
+- **İptal akışı:** talep iptal edildiğinde açık acente atamaları otomatik **cancelled**
+  olur ve acenteye bildirim gider — acente artık iptal edilmiş talebi çalıştırmaz.
+- **Bildirim:** acente talebi **ilk kez** açtığında iç birime "talep görüntülendi"
+  bildirimi düşer (tekrar açma bildirim üretmez).
+- **Zaman çizelgesi (şema v9):** talep/teklif/poliçe/hasar durum geçişleri artık
+  `insurance_status_history` tablosunda kayıtlı. Admin detay ekranlarında dikey zaman
+  çizelgesi görünür (kim, ne zaman, nereden → nereye). Programatik erişim:
+  `GET /api/insurance/rfqs/:id/history` ve `/api/insurance/policies/:id/history`.
+- **Portal Özet yeni kart:** "Eksik Belgeli Dosya" — taslak-belge aşamasındaki veya
+  kesinleşip onaylı belgesi olmayan poliçeler. 0'a düşmesi için poliçeyi kesinleştirip
+  onaylı belge eklemek gerekir.
+- **Şema:** `data/eximera-insurance.db` şema v8 → **v9** (canlıda ilk restart'ta
+  otomatik göçer; yeni tablo `insurance_status_history`). production-check artık v9
+  bekler (16/16).
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **308/308** (idempotent).

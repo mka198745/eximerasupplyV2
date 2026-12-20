@@ -320,6 +320,36 @@ function rfqForAgency(r: RfqRec) {
     quoteDeadline: r.quote_deadline, status: r.status, priority: r.priority, createdAt: r.created_at,
   };
 }
+/* v59 FAZ I — durum zaman çizelgesi (§20): her yapılandırılmış geçiş buraya yazılır */
+async function insHistory(entityType: string, entityId: string, from: string | null, to: string, actor: string, note?: string): Promise<void> {
+  try {
+    await getInsuranceStore().db.prepare('INSERT INTO insurance_status_history(id,entity_type,entity_id,from_status,to_status,actor,note,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(randomUUID(), entityType, entityId, from, to, actor, note || null, new Date().toISOString());
+  } catch (e) { audit('insurance.history_write_failed', { entityType, entityId, error: String(e).slice(0, 120) }, { actor }); }
+}
+
+function histOut(rows: RfqRec[]) {
+  return rows.map(h => ({ id: String(h.id), fromStatus: (h.from_status as string) ?? null, toStatus: String(h.to_status), actor: (h.actor as string) ?? null, note: (h.note as string) ?? null, createdAt: String(h.created_at) }));
+}
+
+/* v59 FAZ I1 — atama sweep (§6.2 11 durum): deadline geçen açık talep/atamalar expired */
+async function sweepAssignments(): Promise<{ expiredAssignments: number; expiredRfqs: number }> {
+  const db = getInsuranceStore();
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  let expiredRfqs = 0; let expiredAssignments = 0;
+  const rfqRows = await db.db.prepare("SELECT id, rfq_no, status, quote_deadline FROM insurance_rfqs WHERE quote_deadline IS NOT NULL AND quote_deadline<? AND status IN ('sent','viewed','in_preparation')").all(today) as RfqRec[];
+  for (const r of rfqRows) {
+    const res = await db.db.prepare("UPDATE insurance_rfqs SET status='expired', updated_at=? WHERE id=? AND status IN ('sent','viewed','in_preparation')").run(now, String(r.id));
+    if (Number(res.changes) > 0) { expiredRfqs++; await insHistory('rfq', String(r.id), String(r.status), 'expired', 'system', `Teklif son tarihi geçti (${String(r.quote_deadline)}) — otomatik kapanış`); }
+  }
+  const res2 = await db.db.prepare(`UPDATE insurance_rfq_agencies SET status='expired' WHERE status IN ('assigned','viewed','accepted','info_requested')
+    AND rfq_id IN (SELECT id FROM insurance_rfqs WHERE quote_deadline IS NOT NULL AND quote_deadline < ?)`).run(today);
+  expiredAssignments = Number(res2.changes) || 0;
+  if (expiredAssignments) audit('insurance.assignment.expired', { count: expiredAssignments }, {});
+  return { expiredAssignments, expiredRfqs };
+}
+
 /* v57 FAZ G — çok kalemli RFQ (§20 items; A-6 ⚠6): kalem doğrulama + serializer */
 type RfqItemIn = { commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null;
   packageCount: number | null; grossWeightKg: number | null; cargoValue: number | null; note: string | null };
@@ -636,6 +666,7 @@ insuranceRouter.patch('/agencies/:id/users/:uid', requireInternal, async (req, r
 insuranceRouter.get('/dashboard', requireInternal, async (_req, res) => {
   const db = getInsuranceStore();
   const c = async (sql: string, ...params: any[]) => Number((await db.db.prepare(sql).get(...params) as { c: number }).c) || 0;
+  await sweepAssignments(); // v59 I1 — dashboard açılışında deadline sweep (idempotent)
   const premiumRows = await db.db.prepare("SELECT currency, COALESCE(SUM(gross_premium),0) t FROM insurance_policies WHERE status IN ('issued','active','endorsed') GROUP BY currency").all() as { currency: string; t: number }[];
   const today = new Date().toISOString().slice(0, 10);
   const in30 = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
@@ -645,6 +676,7 @@ insuranceRouter.get('/dashboard', requireInternal, async (_req, res) => {
       agenciesTotal: await c('SELECT COUNT(*) c FROM insurance_agencies WHERE deleted_at IS NULL'),
       agenciesActive: await c("SELECT COUNT(*) c FROM insurance_agencies WHERE deleted_at IS NULL AND status='approved' AND active=1"),
       rfqsOpen: await c("SELECT COUNT(*) c FROM insurance_rfqs WHERE status IN ('sent','viewed','in_preparation','quoted','under_evaluation')"),
+      assignmentsExpired: await c("SELECT COUNT(*) c FROM insurance_rfq_agencies WHERE status='expired'"),
       rfqsAwarded: await c("SELECT COUNT(*) c FROM insurance_rfqs WHERE status='awarded'"),
       quotesSubmitted: await c("SELECT COUNT(*) c FROM insurance_quotes WHERE status IN ('submitted','revision_requested')"),
       quotesSelected: await c("SELECT COUNT(*) c FROM insurance_quotes WHERE status='selected'"),
@@ -754,6 +786,7 @@ insuranceRouter.post('/rfqs', requireInternal, async (req, res) => {
     await db.db.prepare('INSERT INTO insurance_rfq_items(id,rfq_id,line_no,commodity,hs_code,quantity,unit,package_count,gross_weight_kg,cargo_value,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)')
       .run(randomUUID(), id, i, it.commodity, it.hsCode, it.quantity, it.unit, it.packageCount, it.grossWeightKg, it.cargoValue === null ? null : it.cargoValue * 100, it.note, now);
   }
+  await insHistory('rfq', id, null, 'draft', s.username, `Talep oluşturuldu (${rfqNo})`);
   audit('insurance.rfq.created', { rfqId: id, rfqNo, items: parsedItems.list.length }, { actor: s.username });
   res.json({ ok: true, id, rfqNo, itemCount: parsedItems.list.length });
 });
@@ -792,8 +825,10 @@ insuranceRouter.get('/rfqs/:id', requireInternal, async (req, res) => {
   // v50 — talep belgeleri (§5.7/§14)
   const documents = await db.db.prepare('SELECT id,category,title,doc_type,file_name,mime_type,file_size,version_no,doc_date,status,review_note,uploaded_by,uploaded_side,share_with_agency,created_at FROM insurance_documents WHERE request_id=? ORDER BY created_at DESC').all(String(req.params.id)) as RfqRec[];
   const itemRows = await db.db.prepare('SELECT * FROM insurance_rfq_items WHERE rfq_id=? ORDER BY line_no').all(String(req.params.id)) as RfqRec[];
+  const histRows = await db.db.prepare("SELECT * FROM insurance_status_history WHERE entity_type='rfq' AND entity_id=? ORDER BY created_at").all(String(req.params.id)) as RfqRec[];
   res.json({
     items: rfqItemsOut(itemRows),
+    history: histOut(histRows),
     rfq: rfqForInternal(rfq),
     assignments: assignments.map(a => ({
       id: a.id, agencyId: a.agency_id, agencyName: a.agency_name, status: a.status,
@@ -846,6 +881,7 @@ insuranceRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
   sets.push('updated_at=?'); params.push(new Date().toISOString(), rfq.id);
   await db.transaction(async () => {
     await db.db.prepare(`UPDATE insurance_rfqs SET ${sets.join(',')} WHERE id=?`).run(...params);
+    if (b.status !== undefined) await insHistory('rfq', String(rfq.id), String(rfq.status), String(b.status), s.username);
     if (itemsGiven) {
       await db.db.prepare('DELETE FROM insurance_rfq_items WHERE rfq_id=?').run(String(rfq.id));
       const nowI = new Date().toISOString();
@@ -895,9 +931,13 @@ insuranceRouter.post('/rfqs/:id/cancel', requireInternal, async (req, res) => {
   if (rfq.status === 'awarded') { res.status(400).json({ error: 'Seçim yapılmış talep iptal edilemez.' }); return; }
   if (rfq.status === 'cancelled') { res.status(400).json({ error: 'Talep zaten iptal edilmiş.' }); return; }
   await db.db.prepare("UPDATE insurance_rfqs SET status='cancelled', updated_at=? WHERE id=?").run(new Date().toISOString(), rfq.id);
+  // v59 I1 — açık atamalar da iptal olur (§6.2 Cancelled atama durumu); bildirim acentelere düşer
+  const cancelRes = await db.db.prepare("UPDATE insurance_rfq_agencies SET status='cancelled' WHERE rfq_id=? AND status NOT IN ('declined','cancelled')").run(String(rfq.id));
   const s = res.locals.insUser as InsSession;
-  audit('insurance.rfq.cancelled', { rfqId: rfq.id, rfqNo: rfq.rfq_no }, { actor: s.username });
-  res.json({ ok: true });
+  await insHistory('rfq', rfq.id, rfq.status, 'cancelled', s.username, cancelRes.changes ? `${Number(cancelRes.changes)} açık atama iptal edildi` : undefined);
+  await notifyRecipients({ audience: 'agency', rfqId: rfq.id, event: 'rfq_status_changed', entityType: 'rfq', entityId: rfq.id, title: `Talep iptal edildi: ${rfq.rfq_no}`, body: 'EXIMERA talebi iptal etti — yeni teklif çalışması gerekemez.' });
+  audit('insurance.rfq.cancelled', { rfqId: rfq.id, rfqNo: rfq.rfq_no, cancelledAssignments: Number(cancelRes.changes) || 0 }, { actor: s.username });
+  res.json({ ok: true, cancelledAssignments: Number(cancelRes.changes) || 0 });
 });
 
 insuranceRouter.post('/rfqs/:id/messages', requireInternal, async (req, res) => {
@@ -1055,7 +1095,9 @@ insuranceRouter.get('/policies/:id', requireInternal, async (req, res) => {
   const endorsements = await db.db.prepare('SELECT * FROM insurance_endorsements WHERE policy_id=? ORDER BY requested_at DESC').all(String(r.id)) as RfqRec[];
   const claims = await db.db.prepare('SELECT * FROM insurance_claims WHERE policy_id=? ORDER BY created_at DESC').all(String(r.id)) as RfqRec[];
   const documents = await db.db.prepare('SELECT id,category,title,doc_type,file_name,mime_type,file_size,version_no,doc_date,status,review_note,uploaded_by,uploaded_side,share_with_agency,created_at FROM insurance_documents WHERE policy_id=? ORDER BY created_at DESC').all(String(r.id)) as RfqRec[];
+  const polHist = await db.db.prepare("SELECT * FROM insurance_status_history WHERE entity_type='policy' AND entity_id=? ORDER BY created_at").all(String(r.id)) as RfqRec[];
   res.json({
+    history: histOut(polHist),
     policy: {
       id: r.id, policyNo: r.policy_no, quoteId: r.quote_id, rfqId: r.rfq_id, rfqNo: r.rfq_no, agencyId: r.agency_id, agencyName: r.agency_name,
       insurerCompany: r.insurer_company, branch: r.branch, iccClause: r.icc_clause,
@@ -1154,6 +1196,9 @@ insuranceRouter.get('/portal/overview', async (req, res) => {
       WHERE p.agency_id=? AND ct.status<>'approved'`, s.agencyId),
     claimsOpen: await c(`SELECT COUNT(*) c FROM insurance_claims cl JOIN insurance_policies p ON p.id=cl.policy_id
       WHERE p.agency_id=? AND cl.status NOT IN ('closed','paid','rejected')`, s.agencyId),
+    // v59 I4 — eksik belgeli dosyalar (§7.1): belge bekleyen + onaylı belgesiz düzenlenmiş poliçeler
+    docsMissing: await c(`SELECT COUNT(*) c FROM insurance_policies p WHERE p.agency_id=?
+      AND (p.status='pending_documents' OR (p.status IN ('issued','active','endorsed') AND NOT EXISTS (SELECT 1 FROM insurance_documents d WHERE d.policy_id=p.id AND d.status='approved')))`, s.agencyId),
   };
   const rfqs = await db.db.prepare(`SELECT r.*, ra.status AS my_status, ra.created_at AS assigned_at FROM insurance_rfqs r
     JOIN insurance_rfq_agencies ra ON ra.rfq_id=r.id AND ra.agency_id=?
@@ -1161,6 +1206,7 @@ insuranceRouter.get('/portal/overview', async (req, res) => {
     ORDER BY ra.created_at DESC LIMIT 8`).all(s.agencyId) as RfqRec[];
   res.json({
     stats: { openAssignments, myQuotes, mySelected, myPolicies, ...stats2 },
+    stats2, // v59 — ayrı alan: portal UI stats2 bekliyor; şimdiye kadar yalnız spread + fallback kullanılıyordu (latent tutarsızlık giderildi)
     openRfqs: rfqs.map(r => ({ ...rfqForAgency(r), myStatus: r.my_status, myStatusLabel: INS_ASSIGN_STATUS_LABELS[String(r.my_status)] || r.my_status, assignedAt: r.assigned_at })),
   });
 });
@@ -1208,6 +1254,9 @@ insuranceRouter.get('/portal/rfqs/:id', async (req, res) => {
     await db.db.prepare("UPDATE insurance_rfq_agencies SET status='viewed', viewed_at=? WHERE rfq_id=? AND agency_id=? AND status='assigned'").run(now, String(rfq.id), s.agencyId);
     await db.db.prepare("UPDATE insurance_rfqs SET status='viewed', updated_at=? WHERE id=? AND status='sent'").run(now, String(rfq.id));
     rfq.my_status = 'viewed';
+    // v59 I2 — "Talep görüntülendi" (§16): yalnız İLK görüntülemede tetiklenir (assigned→viewed geçişi)
+    const _vr = await db.db.prepare('SELECT rfq_no FROM insurance_rfqs WHERE id=?').get(String(rfq.id)) as { rfq_no: string } | undefined;
+    await notifyRecipients({ audience: 'internal', event: 'rfq_viewed', entityType: 'rfq', entityId: String(rfq.id), title: `Talep görüntülendi: ${_vr?.rfq_no || rfq.id}`, body: `${s.agencyName || s.username} talebi görüntüledi.` });
   }
   const myQuoteRows = await db.db.prepare('SELECT * FROM insurance_quotes WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC').all(String(rfq.id), s.agencyId) as RfqRec[];
   const latest = myQuoteRows[0];
@@ -2026,6 +2075,7 @@ insuranceRouter.patch('/policies/:id/status', requireInternal, async (req, res) 
   // Sevkiyat sigorta durumuyla senkron (revize §11.2 — poliçe durumu AYRI, sevkiyat insurance_status kendi alanı)
   if (to === 'issued') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='policy_issued', updated_at=? WHERE request_id=? AND insurance_status IN ('requested','quotation_pending','quotation_received','quotation_approved','policy_preparation')").run(now, String(p.rfq_id));
   if (to === 'active') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='insurance_active', updated_at=? WHERE request_id=? AND insurance_status IN ('policy_issued','policy_preparation','requested')").run(now, String(p.rfq_id));
+  await insHistory('policy', String(p.id), from, to, s.username);
   audit('insurance.policy.status_changed', { policyId: p.id, policyNo: p.policy_no, from, to }, { agencyId: String(p.agency_id), actor: s.username });
   if (to === 'issued') await fireOutbox('policy.issued', 'policy', String(p.id), { policyNo: p.policy_no, insurerPolicyNo: p.insurer_policy_no, startDate: p.start_date, endDate: p.end_date, grossPremium: dec(p.gross_premium as number), currency: p.currency }, s.username);
   await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'policy_status_changed', entityType: 'policy', entityId: String(p.id), title: `Poliçe durumu güncellendi: ${p.policy_no}`, body: `${INS_POLICY_STATUS_LABELS[from] || from} → ${INS_POLICY_STATUS_LABELS[to] || to}` });
@@ -2468,6 +2518,7 @@ insuranceRouter.patch('/claims/:id/status', requireInternal, async (req, res) =>
   const s = res.locals.insUser as InsSession;
   const now = new Date().toISOString();
   await db.db.prepare('UPDATE insurance_claims SET status=?, updated_at=? WHERE id=?').run(to, now, String(cl.id));
+  await insHistory('claim', String(cl.id), from, to, s.username);
   await db.db.prepare('INSERT INTO insurance_claim_events(id,claim_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), String(cl.id), 'status_changed', `Durum: ${INS_CLAIM_STATUS_LABELS[from] || from} → ${INS_CLAIM_STATUS_LABELS[to] || to}${req.body?.note ? ` — ${str(req.body.note, 500)}` : ''}`, s.username, 'internal', now);
   if (to === 'closed' && cl.request_id) await db.db.prepare("UPDATE insurance_shipments SET insurance_status='closed', updated_at=? WHERE request_id=? AND insurance_status='claim_reported'").run(now, String(cl.request_id));
@@ -3389,8 +3440,9 @@ insuranceRouter.get('/integration/jobs', requireInternal, async (req, res) => {
 insuranceRouter.post('/integration/jobs/run', requireInternal, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   const run = await runDueJobs(intIn(req.body?.limit, 1, 100) ?? 20);
-  audit('insurance.integration.jobs_run', run, { actor: s.username });
-  res.json({ ok: true, ...run });
+  const sweepI = await sweepAssignments(); // v59 I1
+  audit('insurance.integration.jobs_run', { ...run, ...sweepI }, { actor: s.username });
+  res.json({ ok: true, ...run, ...sweepI });
 });
 
 insuranceRouter.post('/integration/outbox/:id/requeue', requireInternal, async (req, res) => {
@@ -3544,6 +3596,7 @@ insuranceRouter.post('/policies/:id/renew', requireInternal, async (req, res) =>
         p.cargo_value, p.freight_value, p.other_charges, p.valuation_method, p.requested_insured_value, String(p.currency),
         p.coverage_requested, p.requested_limit, String(p.end_date), p.special_notes, renewalNote,
         String(p.id), now, 'draft', 'normal', s.username, now, now);
+    await insHistory('rfq', id, null, 'draft', s.username, `Yenileme — kaynak poliçe ${String(p.policy_no)}`);
     // v57 — kaynak talebin kalem satırları da kopyalanır (çok kalemli RFQ uyumu)
     const srcItems = await db.db.prepare('SELECT commodity,hs_code,quantity,unit,package_count,gross_weight_kg,cargo_value,note FROM insurance_rfq_items WHERE rfq_id=? ORDER BY line_no').all(String(p.src_rfq_id || '')) as RfqRec[];
     for (let i = 0; i < srcItems.length; i++) {
@@ -3668,6 +3721,18 @@ insuranceRouter.get('/documents', requireInternal, async (req, res) => {
       rfqNo: d.rfq_no || null, policyNo: d.policy_no || null, claimNo: d.claim_no || null,
     })),
   });
+});
+
+insuranceRouter.get('/rfqs/:id/history', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const rows = await db.db.prepare("SELECT * FROM insurance_status_history WHERE entity_type='rfq' AND entity_id=? ORDER BY created_at").all(String(req.params.id)) as RfqRec[];
+  res.json({ total: rows.length, history: histOut(rows) });
+});
+
+insuranceRouter.get('/policies/:id/history', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const rows = await db.db.prepare("SELECT * FROM insurance_status_history WHERE entity_type='policy' AND entity_id=? ORDER BY created_at").all(String(req.params.id)) as RfqRec[];
+  res.json({ total: rows.length, history: histOut(rows) });
 });
 
 insuranceRouter.get('/system-info', requireInternal, async (req, res) => {

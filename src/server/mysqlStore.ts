@@ -471,6 +471,15 @@ export class MySQLStore {
         created_at VARCHAR(30) NOT NULL,
         INDEX idx_ins_items_rfq (rfq_id, line_no)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_status_history(
+        id VARCHAR(64) PRIMARY KEY,
+        entity_type VARCHAR(30) NOT NULL,
+        entity_id VARCHAR(64) NOT NULL,
+        from_status VARCHAR(40) NULL, to_status VARCHAR(40) NOT NULL,
+        actor VARCHAR(100) NULL, note VARCHAR(300) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_hist_entity (entity_type, entity_id, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       CREATE TABLE IF NOT EXISTS insurance_rfq_agencies(
         id VARCHAR(64) PRIMARY KEY,
         rfq_id VARCHAR(64) NOT NULL,

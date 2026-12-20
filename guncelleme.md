@@ -2998,3 +2998,53 @@ sistem).
 bildirimi · I3 durum zaman çizelgesi v9 · I4 portal docsMissing sayacı). Sonrasında
 **FAZ J (v60)** — sertleştirme/ops (J1 Origin doğrulama · J2 parola/TTL dokümantasyonu ·
 J3 subdomain host tatbikatı).
+
+## 51) v59 — FAZ I: Akış tamamlama (expired/cancelled + görüntülendi bildirimi + durum zaman çizelgesi v9 + portal docsMissing)
+
+**Tarih:** 2026-12-20 · **Kaynak:** MASTER-PROMPT-SON-DENETIM-v57.md — FAZ I (I1/I2/I3/I4)
+
+### 51.1) Ne eklendi
+
+- **I1 — Son tarih sweep + iptalde açık atamalar:** `sweepAssignments()` (dashboard
+  GET başı + `POST /api/insurance/jobs/run`): RFQ `sent/viewed/in_preparation` ve
+  `quote_deadline < bugün` → **expired** (history: system aktörü + "Teklif son tarihi
+  geçti (…)" notu); atamalar `assigned/viewed/accepted/info_requested` → **expired**
+  (audit `insurance.assignment.expired`). Dashboard yanıtı `assignmentsExpired`
+  sayacıyla; jobs/run yanıtı `expiredRfqs`/`expiredAssignments`. Talep iptalinde açık
+  atamalar `cancelled` yapılır + acenteye bildirim + yanıt `cancelledAssignments`
+  sayısı — acente artık ölü atamayı görmez (status `declined/cancelled` koruması).
+- **I2 — "Talep görüntülendi" bildirimi:** acente portalı RFQ ilk kez açtığında
+  (`assigned → viewed` ilk geçişi) iç birime **internal** `rfq_viewed` bildirimi.
+  Tekrar görüntüleme tetiklemez — yalnız ilk geçiş, spam yok.
+- **I3 — Durum zaman çizelgesi (şema v9):** yeni tablo `insurance_status_history`
+  (`entity_type/entity_id/from_status/to_status/actor/note/created_at` +
+  `idx_ins_hist_entity`). Tüm yapılandırılmış geçişler kaydedilir: RFQ (oluşturma,
+  admin düzenleme, gönderme, görüntüleme, hazırlık, iptal, expire), teklif gönderimi,
+  poliçe (preparation → pending_documents → issued → active + zeyilname), yenileme
+  (türetilen RFQ), hasar durumları. Yazım hataları sessizce düşmez — audit'e
+  `insurance.history_write_failed` yazılır. **Uçlar:** `GET /api/insurance/rfqs/:id/history`
+  + `GET /api/insurance/policies/:id/history` (system-info bloğu önü; acente kendi
+  kaydını, iç birim hepsini görür); detay yanıtlarında **embedded** `history` alanı.
+  Admin UI (RfqDetail/PolicyDetail) dikey zaman çizelgesi render eder.
+- **I4 — Portal "Eksik Belgeli Dosya" sayacı:** `docsMissing` = `pending_documents`
+  poliçeler + (`issued/active/endorsed` ama **onaylı belgesi** olmayanlar). Portal
+  Özet kartı + latent düzeltme: overview yanıtı artık `stats2`'yi ayrı alan gönderiyor
+  (önce `stats` içinde birleştiriliyordu; UI'daki `stats2?.` erişimleri hep undefined
+  kalıyordu).
+
+### 51.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ T (+13 check): **308/308, idempotent** (iki koşum;
+koşumlar arası 65 sn). Kapsam: deadline'lı RFQ → jobs/run (`expiredRfqs≥1 +
+expiredAssignments≥2`) → RFQ expired + dashboard sayacı; RFQ history (draft doğum +
+expired — system aktörü + son tarihi notu); iptal → `cancelledAssignments==2` +
+atamalar cancelled + history "2 açık atama" notu; portal ilk görüntüleme → tam 1
+`rfq_viewed` bildirimi; poliçe history preparation→pending_documents→issued
+(embedded + uç); belge yükle+onayla+issued → **portal docsMissing 1→0**;
+audit `insurance.assignment.expired`; şema v9. production-check.mjs **16/16**
+(şema v9 + 12/12 tablo).
+
+### 51.3) Sonraki faz
+
+**FAZ J (v60)** — sertleştirme/ops (J1 Origin doğrulama · J2 parola/TTL
+dokümantasyonu · J3 subdomain host tatbikatı) — denetim planındaki son faz.

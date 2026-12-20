@@ -741,6 +741,20 @@ export class SQLiteStore {
       this.ensureColumn('insurance_quotes', 'duty_amount', 'duty_amount INTEGER NOT NULL DEFAULT 0');
       this.ensureColumn('insurance_policies', 'duty_amount', 'duty_amount INTEGER NOT NULL DEFAULT 0');
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(8, datetime('now'))").run();
+      // v59 FAZ I — durum zaman çizelgesi (master §20; denetim FAZ I3): yapılandırılmış geçiş kaydı (audit silinmez yanına)
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_status_history(
+          id TEXT PRIMARY KEY,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          from_status TEXT,
+          to_status TEXT NOT NULL,
+          actor TEXT,
+          note TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_hist_entity ON insurance_status_history(entity_type, entity_id, created_at);
+      `);
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(9, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

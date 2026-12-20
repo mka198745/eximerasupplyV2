@@ -941,9 +941,72 @@ sysS = api('GET', '/api/insurance/system-info', headers=A).json()
 chk(sysS.get('smtp', {}).get('enabled') is False, 'sistem: SMTP durumu salt-okunur raporlanır (sandboxta devre dışı)', json.dumps(sysS.get('smtp')))
 chk(len(sysS.get('series', [])) == 6 and sysS['series'][0]['nextNo'] == 'EXM-INS-2026-000013', 'numara serileri: 6 seri + sıradaki EXM-INS-2026-000013 (deterministik)', json.dumps(sysS.get('series'))[:150])
 chk(sysS.get('integration', {}).get('mode') == 'mock' and sysS['integration']['enabled'] is False, 'sistem: entegrasyon özeti (mock + kapalı — FAZ G sonrası temiz durum)', json.dumps(sysS.get('integration')))
-chk(sysS.get('counts', {}).get('schemaVersion') == 8, 'sistem: şema sürümü v8 görünür', json.dumps(sysS.get('counts')))
+chk(sysS.get('counts', {}).get('schemaVersion') == 9, 'sistem: şema sürümü v9 görünür', json.dumps(sysS.get('counts')))
 rS4 = api('GET', '/api/insurance/system-info', expect=None, headers=H1)
 chk(rS4.status_code == 403, 'sistem ayarları: acente → 403', str(rS4.status_code))
+
+s('FAZ T — v59 FAZ I: atama sweep (expired/cancelled) + görüntüleme bildirimi + durum zaman çizelgesi + docsMissing')
+# T1 (I1) — deadline geçmiş RFQ: jobs/run sweep → rfq expired + atama expired + sayaç
+rfqX = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V59 Süresi Geçen Talep', 'commodity': 'Test Emtia', 'transportMode': 'sea', 'currency': 'USD',
+    'coverageRequested': 'ICC (C)', 'quoteDeadline': '2026-12-19'}), headers=A).json()
+chk(rfqX.get('rfqNo') == 'EXM-INS-2026-000013', 'deadline testi talebi (EXM-INS-2026-000013; son tarih dün)', json.dumps(rfqX))
+ridX = rfqX['id']
+api('POST', f'/api/insurance/rfqs/{ridX}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id'], ag2['id']]}), headers={**A, 'Idempotency-Key': 'v59-smoke-sweep-send-01'})
+runX = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data='{}', headers=A).json()
+chk(runX.get('expiredRfqs', 0) >= 1 and runX.get('expiredAssignments', 0) >= 2, 'sweep: deadline geçti → rfq expired + 2 açık atama expired', json.dumps({k: runX.get(k) for k in ('expiredRfqs', 'expiredAssignments')}))
+dX = api('GET', f'/api/insurance/rfqs/{ridX}', headers=A).json()
+chk(dX['rfq']['status'] == 'expired', 'RFQ otomatik expired (sent → expired)', dX['rfq']['status'])
+dashX = api('GET', '/api/insurance/dashboard', headers=A).json()
+chk(dashX['stats'].get('assignmentsExpired', 0) >= 2, 'dashboard: assignmentsExpired sayacı', str(dashX['stats'].get('assignmentsExpired')))
+# T2 (I3) — expired geçişi zaman çizelgesinde (created + expired)
+hX = api('GET', f'/api/insurance/rfqs/{ridX}/history', headers=A).json()
+chk(hX['total'] >= 2 and hX['history'][0]['toStatus'] == 'draft' and hX['history'][-1]['toStatus'] == 'expired', 'zaman çizelgesi: draft doğum + expired geçişi (sistem aktörü)', json.dumps([{k: x[k] for k in ('fromStatus', 'toStatus', 'actor')} for x in hX['history']]))
+chk('son tarihi geçti' in str(hX['history'][-1].get('note')), 'expired kaydında otomatik kapanış notu', str(hX['history'][-1].get('note')))
+# T3 (I1) — iptal: açık atamalar cancelled + acente bildirimi
+rfqC = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V59 İptal Testi', 'commodity': 'Test İptal', 'transportMode': 'road', 'currency': 'USD'}), headers=A).json()
+ridC = rfqC['id']
+api('POST', f'/api/insurance/rfqs/{ridC}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id'], ag2['id']]}), headers={**A, 'Idempotency-Key': 'v59-smoke-cancel-send-01'})
+canC = api('POST', f'/api/insurance/rfqs/{ridC}/cancel', json_body=1, data='{}', headers=A).json()
+chk(canC.get('cancelledAssignments') == 2, 'talep iptali: 2 açık atama cancelled (§6.2)', json.dumps(canC))
+dC = api('GET', f'/api/insurance/rfqs/{ridC}', headers=A).json()
+chk(all(a['status'] == 'cancelled' for a in dC['assignments']), 'atamalar cancelled durumunda', json.dumps([a['status'] for a in dC['assignments']]))
+hC = api('GET', f'/api/insurance/rfqs/{ridC}/history', headers=A).json()
+chk(hC['history'][-1]['toStatus'] == 'cancelled' and '2 açık atama' in str(hC['history'][-1].get('note')), 'iptal geçişi zaman çizelgesinde (notlu)', str(hC['history'][-1].get('note')))
+# T4 (I2) — ilk görüntülemede iç bildirim (rfq_viewed)
+rfqV = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V59 Görüntüleme Bildirimi', 'commodity': 'Test Görüntüleme', 'transportMode': 'sea', 'currency': 'USD'}), headers=A).json()
+ridV = rfqV['id']
+api('POST', f'/api/insurance/rfqs/{ridV}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers={**A, 'Idempotency-Key': 'v59-smoke-viewed-send-01'})
+api('GET', f'/api/insurance/portal/rfqs/{ridV}', headers=H1)
+api('GET', f'/api/insurance/portal/rfqs/{ridV}', headers=H1)  # ikinci görüntüleme — bildirim YOK (yalnız ilk)
+notifV = api('GET', '/api/insurance/notifications?pageSize=100', headers=A).json()
+viewedEvents = [n for n in notifV['notifications'] if n.get('event') == 'rfq_viewed' and n.get('entityId') == ridV]
+chk(len(viewedEvents) == 1, '"Talep görüntülendi" bildirimi: yalnız İLK görüntülemede 1 kayıt (§16)', json.dumps({'rfqViewed': len(viewedEvents)}))
+# T5 (I3) — poliçe zaman çizelgesi: yeni geçiş kaydedilir + detay embedded
+api('PATCH', f'/api/insurance/policies/{pid8}/status', json_body=1, data=json.dumps({'status': 'pending_documents'}), headers=A)
+polH = api('GET', f'/api/insurance/policies/{pid8}/history', headers=A).json()
+chk(polH['total'] >= 1 and polH['history'][-1]['fromStatus'] == 'preparation' and polH['history'][-1]['toStatus'] == 'pending_documents', 'poliçe zaman çizelgesi: preparation → pending_documents', json.dumps(polH['history'][-1], default=str))
+pd8H = api('GET', f'/api/insurance/policies/{pid8}', headers=A).json()
+chk(any(x['toStatus'] == 'pending_documents' for x in pd8H.get('history', [])), 'poliçe detayı embedded history alanı', str(len(pd8H.get('history', []))))
+# T6 (I4) — portal docsMissing: belge bekleyen 1 → belge yükle+onayla+issued → 0 (gerçek sayım)
+ovA = api('GET', '/api/insurance/portal/overview', headers=H1).json()
+chk(ovA['stats2'].get('docsMissing') == 1, 'portal docsMissing: belge bekleyen poliçe sayılı (§7.1)', str(ovA['stats2'].get('docsMissing')))
+api('POST', f'/api/insurance/portal/policies/{pid8}/documents', headers={**H1, 'x-upload-ticket': upload_ticket(H1, 'policy')},
+    files={'file': ('v59-police-belgesi.pdf', io.BytesIO(PDF), 'application/pdf')},
+    data={'category': 'policy', 'title': 'V59 Poliçe Belgesi', 'shareWithAgency': '1'})
+docUp = api('GET', f'/api/insurance/portal/policies/{pid8}', headers=H1).json()
+docUpId = next(d['id'] for d in docUp['policy']['documents'] if d['title'] == 'V59 Poliçe Belgesi')
+api('PATCH', f'/api/insurance/documents/{docUpId}', json_body=1, data=json.dumps({'status': 'approved'}), headers=A)
+api('PATCH', f'/api/insurance/policies/{pid8}/status', json_body=1, data=json.dumps({'status': 'issued'}), headers=A)
+ovB = api('GET', '/api/insurance/portal/overview', headers=H1).json()
+chk(ovB['stats2'].get('docsMissing') == 0, 'portal docsMissing: belge onaylı + issued → 0 (gerçek koşullara bağlı sayım)', str(ovB['stats2'].get('docsMissing')))
+polH2 = api('GET', f'/api/insurance/policies/{pid8}/history', headers=A).json()
+chk(any(x['toStatus'] == 'issued' for x in polH2['history']), 'poliçe zaman çizelgesi: issued geçişi de kayıtlı', json.dumps([x['toStatus'] for x in polH2['history']]))
+# T7 — audit izi
+actsT = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
+chk('insurance.assignment.expired' in actsT, 'denetim izi: insurance.assignment.expired (sweep)')
 
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')

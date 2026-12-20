@@ -910,6 +910,41 @@ chk(pr2.get('parsed') is False and bool(pr2.get('reason')), 'görsel/taranmış 
 actsR = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
 chk('insurance.document.parsed' in actsR, 'denetim izi: insurance.document.parsed')
 
+s('FAZ S — v58 FAZ H: admin Raporlar + Belgeler + Sistem Ayarları (§18/§22.2)')
+# S1 — rapor: yapı + acente 403
+repS = api('GET', '/api/insurance/reports', headers=A).json()
+chk(repS.get('quotes', {}).get('submitted', 0) >= 2 and 'winRatePct' in repS['quotes'], 'admin rapor: teklif özeti + winRate', json.dumps(repS.get('quotes', {k: repS['quotes'][k] for k in ('submitted', 'selected', 'winRatePct')})))
+chk(len(repS.get('agencyPerformance', [])) == 2 and repS['agencyPerformance'][0]['submitted'] >= 2, 'acente performansı: 2 acente + teklif sayıları', json.dumps([{k: a[k] for k in ('agencyName', 'submitted', 'selected', 'policies')} for a in repS['agencyPerformance']]))
+chk(any(p['status'] == 'active' or p['status'] == 'endorsed' for p in repS.get('policies', [])), 'poliçe kırılımı (aktif/zeyilnameli)', json.dumps(repS.get('policies')))
+rS1 = api('GET', '/api/insurance/reports', expect=None, headers=H1)
+chk(rS1.status_code == 403, 'rapor: acente → 403 (admin yüzeyi)', str(rS1.status_code))
+# S2 — export: CSV + XLSX + acente 403
+csvS = api('GET', '/api/insurance/reports?format=csv', expect=None, headers=A)
+chk(csvS.status_code == 200 and 'Acente;Gönderilen Teklif' in csvS.text and 'V50 Deniz Sigorta Acentesi' in csvS.text, 'admin CSV export: başlık + acente satırları', csvS.text.split(chr(10))[0][:60])
+xlsxS = api('GET', '/api/insurance/reports?format=xlsx', expect=None, headers=A)
+chk(xlsxS.status_code == 200 and xlsxS.content[:2] == b'PK' and len(xlsxS.content) > 2000, 'admin XLSX export: geçerli OOXML (PK + Özet sheet)', f'{len(xlsxS.content)} bytes')
+rS2 = api('GET', '/api/insurance/reports?format=csv', expect=None, headers=H2)
+chk(rS2.status_code == 403, 'admin export: acente → 403', str(rS2.status_code))
+# S3 — belgeler: liste + filtreler + acente 403
+docsS = api('GET', '/api/insurance/documents', headers=A).json()
+chk(docsS.get('total', 0) >= 6 and all(('rfqNo' in d or 'policyNo' in d) for d in docsS['documents']), 'admin belge listesi: tüm belgeler + bağlı kayıt no', json.dumps({'total': docsS.get('total')}))
+docsF = api('GET', '/api/insurance/documents?category=policy', headers=A).json()
+chk(docsF['total'] >= 1 and all(d['category'] == 'policy' for d in docsF['documents']), 'belge filtresi: kategori=policy', json.dumps({'total': docsF['total']}))
+docsQ = api('GET', '/api/insurance/documents?q=V57', headers=A).json()
+chk(docsQ['total'] == 2 and any(d['title'] == 'V57 Sigortacı Poliçe Belgesi' for d in docsQ['documents']), 'belge arama: başlıkta V57 → 2 kayıt (OCR pdf + görsel)', json.dumps({'total': docsQ['total']}))
+docsK = api('GET', '/api/insurance/documents?kind=standalone', headers=A).json()
+chk(docsK['total'] == 0, 'belge filtresi: bağımsız (ilgisiz) belge yok — her belge bir varlığa bağlı (§14)', json.dumps({'total': docsK['total']}))
+rS3 = api('GET', '/api/insurance/documents', expect=None, headers=H2)
+chk(rS3.status_code == 403, 'admin belgeler: acente → 403 (kendi Belgelerim ucu ayrı)', str(rS3.status_code))
+# S4 — sistem ayarları: smtp + seriler + entegrasyon özeti + acente 403
+sysS = api('GET', '/api/insurance/system-info', headers=A).json()
+chk(sysS.get('smtp', {}).get('enabled') is False, 'sistem: SMTP durumu salt-okunur raporlanır (sandboxta devre dışı)', json.dumps(sysS.get('smtp')))
+chk(len(sysS.get('series', [])) == 6 and sysS['series'][0]['nextNo'] == 'EXM-INS-2026-000013', 'numara serileri: 6 seri + sıradaki EXM-INS-2026-000013 (deterministik)', json.dumps(sysS.get('series'))[:150])
+chk(sysS.get('integration', {}).get('mode') == 'mock' and sysS['integration']['enabled'] is False, 'sistem: entegrasyon özeti (mock + kapalı — FAZ G sonrası temiz durum)', json.dumps(sysS.get('integration')))
+chk(sysS.get('counts', {}).get('schemaVersion') == 8, 'sistem: şema sürümü v8 görünür', json.dumps(sysS.get('counts')))
+rS4 = api('GET', '/api/insurance/system-info', expect=None, headers=H1)
+chk(rS4.status_code == 403, 'sistem ayarları: acente → 403', str(rS4.status_code))
+
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')
 for f in FAIL: print('  FAIL:', f)

@@ -14,7 +14,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Building2, Plus, RefreshCw, Users, Activity, Search,
-  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell, BadgeCheck as CertIcon, Plug, RotateCw, Play,
+  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell, BadgeCheck as CertIcon, Plug, RotateCw, Play, BarChart3, FolderOpen, Server,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -49,6 +49,9 @@ interface IntegOverview {
   lastOutbound: { at: string; endpoint: string; statusCode: number; eventType: string | null } | null;
   supportedInboundTypes: string[];
 }
+interface AdminReport { filters: { from: string | null; to: string | null }; requests: { byStatus: { status: string; statusLabel: string; count: number }[]; byPriority: { priority: string; count: number }[] }; quotes: { byStatus: { status: string; statusLabel: string; count: number }[]; submitted: number; selected: number; winRatePct: number | null }; policies: { status: string; statusLabel: string; count: number; premiumTotal: number }[]; premiumByCurrency: { currency: string; total: number; policyCount: number }[]; monthly: { month: string; currency: string; total: number; policyCount: number }[]; claims: { status: string; statusLabel: string; count: number }[]; certificates: { status: string; statusLabel: string; count: number }[]; shipmentsInTransit: number; agencyPerformance: { agencyId: string; agencyName: string; submitted: number; selected: number; winRatePct: number | null; policies: number }[] }
+interface AdminDocRow { id: string; category: string; categoryLabel: string; title: string; docType: string | null; fileName: string; mimeType: string; fileSize: number; versionNo: number; docDate: string | null; status: string; reviewNote: string | null; uploadedBy: string; uploadedSide: string; shareWithAgency: boolean; createdAt: string; requestId: string | null; policyId: string | null; claimId: string | null; endorsementId: string | null; rfqNo: string | null; policyNo: string | null; claimNo: string | null }
+interface AdminSysInfo { smtp: { enabled: boolean; host: string | null; port: number | null; from: string | null; status: string }; integration: { enabled: boolean; mode: string; hasSecret: boolean; coreUrl: string; replayWindowSec: number; maxAttempts: number }; series: { prefix: string; label: string; issued: number; nextNo: string }[]; counts: { auditEntries: number; notifications: number; schemaVersion: number } }
 interface IntegInboxRow { id: string; eventId: string; eventType: string; occurredAt: string | null; signatureValid: boolean; status: string; note: string | null; processedAt: string | null; createdAt: string }
 interface IntegOutboxRow { id: string; eventType: string; entityType: string; entityId: string; status: string; attempts: number; lastError: string | null; deliveredAt: string | null; createdAt: string }
 interface IntegJobRow { id: string; type: string; status: string; attempts: number; maxAttempts: number; nextRunAt: string | null; lastError: string | null; createdAt: string }
@@ -129,7 +132,7 @@ const emptyEndorseForm = () => ({ type: 'route', reason: '', oldValue: '', newVa
 const emptyClaimForm = () => ({ claimDate: '', shipmentRef: '', description: '', estimatedAmount: '', currency: 'USD' });
 
 export function InsuranceAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar' | 'entegrasyon'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar' | 'entegrasyon' | 'raporlar' | 'belgeler' | 'sistem'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4000); };
 
@@ -161,6 +164,14 @@ export function InsuranceAgencyView() {
   const [sendNote, setSendNote] = useState('');
   const [assistTrk, setAssistTrk] = useState<AssistTrk | null>(null);
   const [certs, setCerts] = useState<CertRow[]>([]);
+  /* v58 FAZ H — admin tamamlama: Raporlar + Belgeler + Sistem Ayarları (§18/§22.2) */
+  const [rep, setRep] = useState<AdminReport | null>(null);
+  const [repFrom, setRepFrom] = useState('');
+  const [repTo, setRepTo] = useState('');
+  const [docsRows, setDocsRows] = useState<AdminDocRow[]>([]);
+  const [docsTotal, setDocsTotal] = useState(0);
+  const [docF, setDocF] = useState({ category: '', status: '', kind: '', q: '', from: '', to: '' });
+  const [sysInfo, setSysInfo] = useState<AdminSysInfo | null>(null);
   /* v57 FAZ G — kural tabanlı ayrıştırma (§14.3) + çok kalemli RFQ (§20) */
   const [parseOut, setParseOut] = useState<{ docTitle: string; parsed: boolean; reason: string | null; suggestions: { field: string; label: string; value: string }[]; note: string } | null>(null);
   const [rfqItems, setRfqItems] = useState<{ commodity: string; hsCode: string; quantity: string; unit: string; cargoValue: string; note: string }[]>([]);
@@ -268,6 +279,47 @@ export function InsuranceAgencyView() {
   };
   useEffect(() => { if (tab === 'entegrasyon') void loadInteg(); }, [tab]);
 
+  /* v58 FAZ H yükleyicileri */
+  const loadReports = async (from = repFrom, to = repTo) => {
+    try {
+      const q = new URLSearchParams();
+      if (from) q.set('from', from); if (to) q.set('to', to);
+      setRep(await apiRequest(`/api/insurance/reports?${q.toString()}`) as AdminReport);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'Rapor yüklenemedi'); }
+  };
+  const dlAdminReport = async (format: 'csv' | 'xlsx') => {
+    try {
+      const q = new URLSearchParams(); if (repFrom) q.set('from', repFrom); if (repTo) q.set('to', repTo);
+      q.set('format', format);
+      const token = getStoredAuthToken();
+      const res = await fetch(`/api/insurance/reports?${q.toString()}`, { credentials: 'same-origin', headers: { 'X-WXM-Request': '1', ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `eximera-sigorta-raporu-${repFrom || 'tum'}.${format}`;
+      a.click(); URL.revokeObjectURL(a.href);
+      notify('ok', `Rapor indirildi (${format.toUpperCase()})`);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'İndirme hatası'); }
+  };
+  const loadDocs = async (f = docF) => {
+    try {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
+      const r = await apiRequest(`/api/insurance/documents?${q.toString()}`) as { total: number; documents: AdminDocRow[] };
+      setDocsRows(r.documents || []); setDocsTotal(r.total);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'Belgeler yüklenemedi'); }
+  };
+  const loadSysInfo = async () => {
+    try { setSysInfo(await apiRequest('/api/insurance/system-info') as AdminSysInfo); }
+    catch (e) { notify('err', e instanceof Error ? e.message : 'Sistem bilgisi yüklenemedi'); }
+  };
+  useEffect(() => {
+    if (tab === 'raporlar' && !rep) void loadReports();
+    if (tab === 'belgeler') void loadDocs();
+    if (tab === 'sistem') void loadSysInfo();
+  }, [tab]);
+
   const createRfq = () => act(async () => {
     const body = { ...rfqForm, cargoValue: rfqForm.cargoValue || undefined, requestedLimit: rfqForm.requestedLimit || undefined,
       items: rfqItems.filter(it => it.commodity.trim() || it.hsCode.trim()).map(it => ({ commodity: it.commodity || undefined, hsCode: it.hsCode || undefined, quantity: it.quantity || undefined, unit: it.unit || undefined, cargoValue: it.cargoValue || undefined, note: it.note || undefined })) };
@@ -303,7 +355,7 @@ export function InsuranceAgencyView() {
       {flash && <div className={cn('rounded-lg border px-4 py-2 text-sm', flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800')}>{flash.text}</div>}
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar'], ['entegrasyon', 'Core Entegrasyon']] as const).map(([k, l]) => (
+        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar'], ['entegrasyon', 'Core Entegrasyon'], ['raporlar', 'Raporlar'], ['belgeler', 'Belgeler'], ['sistem', 'Sistem Ayarları']] as const).map(([k, l]) => (
           <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1281,6 +1333,133 @@ export function InsuranceAgencyView() {
                 {!certs.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">Sertifika kaydı yok.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── v58 FAZ H — Raporlar (§18.1/§22.2 Raporlar; portal deseninde, tüm acenteler) ── */}
+      {tab === 'raporlar' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-slate-600">Başlangıç<input type="date" className={cn(inp, 'mt-0.5')} value={repFrom} onChange={e => setRepFrom(e.target.value)} /></label>
+            <label className="text-xs font-semibold text-slate-600">Bitiş<input type="date" className={cn(inp, 'mt-0.5')} value={repTo} onChange={e => setRepTo(e.target.value)} /></label>
+            <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => void loadReports(repFrom, repTo)}><BarChart3 className="h-4 w-4" /> Raporla</button>
+            <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void dlAdminReport('csv')}>CSV İndir</button>
+            <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void dlAdminReport('xlsx')}>Excel İndir</button>
+          </div>
+          {rep && (
+            <>
+              <div className="grid gap-2 md:grid-cols-4">
+                <div className={card}><p className="text-xs text-slate-500">Teklif Kazanma</p><p className="text-xl font-bold text-slate-900">{rep.quotes.winRatePct === null ? '—' : `%${rep.quotes.winRatePct}`}<span className="ml-1 text-xs font-normal text-slate-400">({rep.quotes.selected}/{rep.quotes.submitted})</span></p></div>
+                <div className={card}><p className="text-xs text-slate-500">Yoldaki Sevkiyat</p><p className="text-xl font-bold text-slate-900">{rep.shipmentsInTransit}</p></div>
+                {rep.premiumByCurrency.map(p => <div key={p.currency} className={card}><p className="text-xs text-slate-500">Prim Hacmi ({p.currency})</p><p className="text-xl font-bold text-slate-900">{amt(p.total, p.currency)}</p><p className="text-xs text-slate-400">{p.policyCount} poliçe</p></div>)}
+                {rep.requests.byStatus.filter(x => x.status === 'draft').map(x => <div key={x.status} className={card}><p className="text-xs text-slate-500">Taslak Talep</p><p className="text-xl font-bold text-slate-900">{x.count}</p></div>)}
+              </div>
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div className={card}>
+                  <p className="mb-2 text-sm font-bold text-slate-700">Talepler (durum)</p>
+                  <div className="flex flex-wrap gap-1.5">{rep.requests.byStatus.map(x => <span key={x.status} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">{x.statusLabel}: <b>{x.count}</b></span>)}</div>
+                  <p className="mb-2 mt-3 text-sm font-bold text-slate-700">Teklifler (durum)</p>
+                  <div className="flex flex-wrap gap-1.5">{rep.quotes.byStatus.map(x => <span key={x.status} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">{x.statusLabel}: <b>{x.count}</b></span>)}</div>
+                  <p className="mb-2 mt-3 text-sm font-bold text-slate-700">Hasarlar</p>
+                  <div className="flex flex-wrap gap-1.5">{rep.claims.length ? rep.claims.map(x => <span key={x.status} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">{x.statusLabel}: <b>{x.count}</b></span>) : <span className="text-xs text-slate-400">Kayıt yok.</span>}</div>
+                </div>
+                <div className={card}>
+                  <p className="mb-2 text-sm font-bold text-slate-700">Poliçeler (durum)</p>
+                  <div className="flex flex-wrap gap-1.5">{rep.policies.map(x => <span key={x.status} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">{x.statusLabel}: <b>{x.count}</b> · {amt(x.premiumTotal)}</span>)}</div>
+                  <p className="mb-2 mt-3 text-sm font-bold text-slate-700">Aylık Prim</p>
+                  {rep.monthly.slice(0, 6).map((m, i) => <p key={i} className="text-xs text-slate-600">{m.month} · {m.currency}: <b>{amt(m.total, m.currency)}</b> · {m.policyCount} poliçe</p>)}
+                  <p className="mb-2 mt-3 text-sm font-bold text-slate-700">Sertifikalar</p>
+                  <div className="flex flex-wrap gap-1.5">{rep.certificates.length ? rep.certificates.map(x => <span key={x.status} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-slate-600">{x.statusLabel}: <b>{x.count}</b></span>) : <span className="text-xs text-slate-400">Kayıt yok.</span>}</div>
+                </div>
+              </div>
+              <div className={card}>
+                <p className="mb-2 text-sm font-bold text-slate-700">Acente Performansı</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead><tr className="border-b border-slate-200 bg-slate-50 text-left uppercase text-slate-500"><th className="px-2 py-1.5">Acente</th><th className="px-2 py-1.5">Gönderilen</th><th className="px-2 py-1.5">Seçilen</th><th className="px-2 py-1.5">Kazanma</th><th className="px-2 py-1.5">Poliçe</th></tr></thead>
+                    <tbody>{rep.agencyPerformance.map(r => (
+                      <tr key={r.agencyId} className="border-b border-slate-100">
+                        <td className="px-2 py-1.5 font-semibold text-slate-700">{r.agencyName}</td>
+                        <td className="px-2 py-1.5">{r.submitted}</td><td className="px-2 py-1.5">{r.selected}</td>
+                        <td className="px-2 py-1.5">{r.winRatePct === null ? '—' : `%${r.winRatePct}`}</td><td className="px-2 py-1.5">{r.policies}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ── v58 FAZ H — Belgeler (§14/§18: tüm belgeler tek tablo + filtreler) ── */}
+      {tab === 'belgeler' && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="text-xs font-semibold text-slate-600">Kategori<select className={cn(inp, 'mt-0.5')} value={docF.category} onChange={e => setDocF({ ...docF, category: e.target.value })}><option value="">Tümü</option>{[['request', 'Talep'], ['cargo', 'Emtia'], ['shipment', 'Sevkiyat'], ['quote', 'Teklif'], ['policy', 'Poliçe'], ['certificate', 'Sertifika'], ['endorsement', 'Zeyilname'], ['claim', 'Hasar'], ['payment', 'Ödeme'], ['other', 'Diğer']].map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+            <label className="text-xs font-semibold text-slate-600">Durum<select className={cn(inp, 'mt-0.5')} value={docF.status} onChange={e => setDocF({ ...docF, status: e.target.value })}><option value="">Tümü</option><option value="pending">Beklemede</option><option value="approved">Onaylı</option><option value="rejected">Reddedildi</option></select></label>
+            <label className="text-xs font-semibold text-slate-600">Bağlı Kayıt<select className={cn(inp, 'mt-0.5')} value={docF.kind} onChange={e => setDocF({ ...docF, kind: e.target.value })}><option value="">Tümü</option><option value="request">Talep</option><option value="policy">Poliçe</option><option value="claim">Hasar</option><option value="endorsement">Zeyilname</option><option value="standalone">Bağımsız</option></select></label>
+            <label className="text-xs font-semibold text-slate-600">Arama<input className={cn(inp, 'mt-0.5')} placeholder="başlık / dosya adı" value={docF.q} onChange={e => setDocF({ ...docF, q: e.target.value })} /></label>
+            <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => void loadDocs()}><FolderOpen className="h-4 w-4" /> Filtrele</button>
+            <span className="pb-1.5 text-xs text-slate-400">{docsTotal} belge (en fazla 500 gösterilir)</span>
+          </div>
+          <div className={card}>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead><tr className="border-b border-slate-200 bg-slate-50 text-left uppercase text-slate-500"><th className="px-2 py-1.5">Başlık</th><th className="px-2 py-1.5">Kategori</th><th className="px-2 py-1.5">Bağlı Kayıt</th><th className="px-2 py-1.5">Yükleyen</th><th className="px-2 py-1.5">Tarih</th><th className="px-2 py-1.5">Durum</th><th className="px-2 py-1.5">Acente Paylaşımı</th><th className="px-2 py-1.5"></th></tr></thead>
+                <tbody>{docsRows.map(d => (
+                  <tr key={d.id} className="border-b border-slate-100">
+                    <td className="px-2 py-1.5"><b className="text-slate-700">{d.title}</b><span className="ml-1 text-slate-400">v{d.versionNo} · {d.fileName}</span></td>
+                    <td className="px-2 py-1.5">{d.categoryLabel}</td>
+                    <td className="px-2 py-1.5 font-mono text-slate-500">{d.rfqNo || d.policyNo || d.claimNo || '—'}</td>
+                    <td className="px-2 py-1.5">{d.uploadedBy}{d.uploadedSide === 'agency' ? ' (acente)' : ''}</td>
+                    <td className="px-2 py-1.5">{dt(d.createdAt)}</td>
+                    <td className="px-2 py-1.5"><span className={cn('rounded-full border px-1.5 font-semibold', d.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : d.status === 'rejected' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>{d.status === 'approved' ? 'Onaylı' : d.status === 'rejected' ? 'Reddedildi' : 'Beklemede'}</span></td>
+                    <td className="px-2 py-1.5"><input type="checkbox" checked={d.shareWithAgency} onChange={e => act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ shareWithAgency: e.target.checked }) }); void loadDocs(); }, 'Paylaşım güncellendi')} /></td>
+                    <td className="px-2 py-1.5 text-right">
+                      <a className={cn(btn, 'border border-slate-300 bg-white')} href={`/api/insurance/documents/${d.id}/file`} target="_blank" rel="noreferrer">İndir</a>
+                      {d.status !== 'approved' && <button className={cn(btn, 'ml-1 border border-emerald-300 bg-emerald-50 text-emerald-700')} onClick={() => act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'approved' }) }); void loadDocs(); }, 'Belge onaylandı')}>Onayla</button>}
+                      {d.status !== 'rejected' && <button className={cn(btn, 'ml-1 border border-red-300 bg-red-50 text-red-700')} onClick={() => { const n = window.prompt('Red gerekçesi (acente görür):'); if (n !== null) void act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'rejected', reviewNote: n }) }); void loadDocs(); }, 'Belge reddedildi'); }}>Reddet</button>}
+                    </td>
+                  </tr>
+                ))}
+                {!docsRows.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">Filtreye uyan belge yok.</td></tr>}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── v58 FAZ H — Sistem Ayarları (§22.2: entegrasyon özeti + SMTP + numara serileri) ── */}
+      {tab === 'sistem' && sysInfo && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <div className={card}>
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Server className="h-4 w-4" /> E-posta (SMTP) — salt-okunur</p>
+            <p className="text-sm text-slate-600"><b>Durum:</b> {sysInfo.smtp.enabled ? 'yapılandırılmış' : 'devre dışı (bildirimler yalnız portal içi)'}</p>
+            <p className="text-sm text-slate-600"><b>Sunucu:</b> {sysInfo.smtp.host || '—'} {sysInfo.smtp.port ? `· ${sysInfo.smtp.port}` : ''}</p>
+            <p className="text-sm text-slate-600"><b>Gönderen:</b> {sysInfo.smtp.from || '—'}</p>
+          </div>
+          <div className={card}>
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Plug className="h-4 w-4" /> Core Entegrasyonu — özet</p>
+            <p className="text-sm text-slate-600"><b>Durum:</b> {sysInfo.integration.enabled ? 'açık' : 'kapalı'} · <b>Mod:</b> {sysInfo.integration.mode} · <b>Sır:</b> {sysInfo.integration.hasSecret ? 'tanımlı' : 'yok'}</p>
+            <p className="text-sm text-slate-600"><b>Core URL:</b> {sysInfo.integration.coreUrl || '—'} · <b>Replay:</b> {sysInfo.integration.replayWindowSec} sn · <b>Maks deneme:</b> {sysInfo.integration.maxAttempts}</p>
+            <button className={cn(btn, 'mt-2 border border-slate-300')} onClick={() => setTab('entegrasyon')}>Entegrasyon sekmesine git</button>
+          </div>
+          <div className={card}>
+            <p className="mb-2 text-sm font-bold text-slate-700">Numara Serileri (deterministik EXM-…-2026-NNNNNN)</p>
+            <table className="w-full text-xs">
+              <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-slate-500"><th className="py-1 pr-2">Ön Ek</th><th className="py-1 pr-2">Kayıt</th><th className="py-1 pr-2">Verilen</th><th className="py-1 pr-2">Sıradaki</th></tr></thead>
+              <tbody>{sysInfo.series.map(sr => (
+                <tr key={sr.prefix} className="border-b border-slate-100"><td className="py-1 pr-2 font-mono">{sr.prefix}</td><td className="py-1 pr-2">{sr.label}</td><td className="py-1 pr-2">{sr.issued}</td><td className="py-1 pr-2 font-mono">{sr.nextNo}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <div className={card}>
+            <p className="mb-2 text-sm font-bold text-slate-700">Kayıt Sayıları</p>
+            <p className="text-sm text-slate-600"><b>Şema sürümü:</b> v{sysInfo.counts.schemaVersion}</p>
+            <p className="text-sm text-slate-600"><b>Denetim izi kaydı:</b> {sysInfo.counts.auditEntries.toLocaleString('tr-TR')}</p>
+            <p className="text-sm text-slate-600"><b>Bildirim kaydı:</b> {sysInfo.counts.notifications.toLocaleString('tr-TR')}</p>
           </div>
         </div>
       )}

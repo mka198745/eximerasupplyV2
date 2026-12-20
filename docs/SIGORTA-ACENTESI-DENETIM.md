@@ -381,3 +381,18 @@ mevcut kancalarla akar; quote.submitted payload'ı brüt prim içerir — harç 
 yok); (2) harç brüt prim formülünün parçasıdır — eski kayıtlarda 0 (nötr); (3) ayrıştırma
 önerileri asla kayda yazılmaz (§14.3 kullanıcı doğrulaması). **Şema:** v8. Smoke kanıtı:
 FAZ R, 275/275 idempotent.
+
+# v58 güncellemesi — FAZ H uç/denetim envanteri
+
+**Yeni uçlar** (tümü requireInternal; acente → 403):
+
+| Uç | Yöntem | Not |
+|---|---|---|
+| /api/insurance/reports | GET | from/to filtreli kırılımlar + acente performansı; format=csv/xlsx export |
+| /api/insurance/documents | GET | tüm belgeler; filtreler: category/status/kind/q(LIKE escape'li)/from/to; bağlı kayıt no'ları join'li |
+| /api/insurance/system-info | GET | SMTP + entegrasyon özeti (sır değeri YOK — yalnız hasSecret bayrağı) + 6 numara serisi + sayaçlar |
+
+**Güvenlik notları:** (1) system-info sır değerini asla döndürmez (§22 hassas veri
+redaksiyonu); (2) belge arama LIKE girdileri escape'li (injection koruması); (3) export
+akışı mevcut oturum + rate limit kapsamında; (4) üç yeni uç requireInternal (acente 403
+— smoke'ta ×5 kanıtlandı). Smoke kanıtı: FAZ S, 292/292 idempotent.

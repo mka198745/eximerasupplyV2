@@ -3558,5 +3558,143 @@ insuranceRouter.post('/policies/:id/renew', requireInternal, async (req, res) =>
   res.json({ ok: true, id, rfqNo, policyNo: p.policy_no, sourceRfqNo: p.src_rfq_no });
 });
 
+
+/* ── v58 FAZ H — admin tamamlama: Raporlar (§18.1/§22.2), Belgeler (§14/§18), Sistem Ayarları ── */
+insuranceRouter.get('/reports', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const from = dateOnly(req.query.from);
+  const to = dateOnly(req.query.to);
+  const fCond = (col: string) => (from ? ` AND ${col}>=?` : '') + (to ? ` AND ${col}<?` : '');
+  const fVals = (col: string) => [...(from ? [from] : []), ...(to ? [`${to}\ufbff`] : [])];
+  // H1 — talep kırılımı (tüm acenteler)
+  const rfqsByStatus = await db.db.prepare(`SELECT status, COUNT(*) c FROM insurance_rfqs WHERE 1=1${fCond('created_at')} GROUP BY status`).all(...fVals('created_at')) as RfqRec[];
+  const rfqsByPriority = await db.db.prepare(`SELECT priority, COUNT(*) c FROM insurance_rfqs WHERE 1=1${fCond('created_at')} GROUP BY priority`).all(...fVals('created_at')) as RfqRec[];
+  const quotesByStatus = await db.db.prepare(`SELECT status, COUNT(*) c FROM insurance_quotes WHERE 1=1${fCond('created_at')} GROUP BY status`).all(...fVals('created_at')) as RfqRec[];
+  const submitted = ['submitted', 'selected', 'not_selected'].reduce((a, st) => a + Number((quotesByStatus.find(x => String(x.status) === st) || { c: 0 }).c), 0);
+  const selected = Number((quotesByStatus.find(x => String(x.status) === 'selected') || { c: 0 }).c);
+  const policiesByStatus = await db.db.prepare(`SELECT status, COUNT(*) c, COALESCE(SUM(gross_premium),0) s FROM insurance_policies WHERE 1=1${fCond('created_at')} GROUP BY status`).all(...fVals('created_at')) as RfqRec[];
+  const premiumByCurrency = await db.db.prepare(`SELECT currency, COALESCE(SUM(gross_premium),0) t, COUNT(*) c FROM insurance_policies WHERE 1=1${fCond('created_at')} AND status IN ('issued','active','endorsed') GROUP BY currency`).all(...fVals('created_at')) as RfqRec[];
+  const monthly = await db.db.prepare(`SELECT substr(created_at,1,7) m, currency, COALESCE(SUM(gross_premium),0) t, COUNT(*) c FROM insurance_policies WHERE 1=1${fCond('created_at')} AND status IN ('issued','active','endorsed') GROUP BY m, currency ORDER BY m DESC LIMIT 12`).all(...fVals('created_at')) as RfqRec[];
+  const claimsByStatus = await db.db.prepare(`SELECT status, COUNT(*) c FROM insurance_claims WHERE 1=1${fCond('created_at')} GROUP BY status`).all(...fVals('created_at')) as RfqRec[];
+  const certsByStatus = await db.db.prepare(`SELECT status, COUNT(*) c FROM insurance_certificates WHERE 1=1${fCond('created_at')} GROUP BY status`).all(...fVals('created_at')) as RfqRec[];
+  const shipmentsInTransit = Number((await db.db.prepare("SELECT COUNT(*) c FROM insurance_shipments WHERE shipment_status IN ('in_transit','loading','discharging')").get() as { c: number }).c) || 0;
+  // H1 — acente performans (acente bazlı teklif/seçim/poliçe)
+  const agenciesAll = await db.db.prepare('SELECT id, name FROM insurance_agencies WHERE deleted_at IS NULL ORDER BY name').all() as RfqRec[];
+  const agencyPerf = [];
+  for (const a of agenciesAll) {
+    const qRow = await db.db.prepare("SELECT SUM(CASE WHEN status IN ('submitted','selected','not_selected') THEN 1 ELSE 0 END) sub, SUM(CASE WHEN status='selected' THEN 1 ELSE 0 END) sel FROM insurance_quotes WHERE agency_id=?").get(String(a.id)) as RfqRec;
+    const polRow = await db.db.prepare("SELECT COUNT(*) c FROM insurance_policies WHERE agency_id=? AND status IN ('issued','active','endorsed')").get(String(a.id)) as { c: number };
+    const sub = Number(qRow.sub) || 0; const sel = Number(qRow.sel) || 0;
+    agencyPerf.push({ agencyId: a.id, agencyName: a.name, submitted: sub, selected: sel, winRatePct: sub ? Math.round((sel / sub) * 100) : null, policies: Number(polRow.c) || 0 });
+  }
+  const fmtDate = (iso: unknown) => String(iso || '').slice(0, 10) || '';
+  const format = String(req.query.format || 'json');
+  if (format === 'csv' || format === 'xlsx') {
+    const headers = ['Acente', 'Gönderilen Teklif', 'Seçilen Teklif', 'Kazanma %', 'Poliçe'];
+    const rows = agencyPerf.map(r => [String(r.agencyName), r.submitted, r.selected, r.winRatePct ?? '', r.policies]);
+    if (format === 'csv') {
+      const body = '\ufeff' + [headers.join(';'), ...rows.map(r => r.map(INS_CSV).join(';'))].join('\r\n');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="eximera-sigorta-raporu-${from || 'tum'}.csv"`);
+      res.send(body);
+      return;
+    }
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook(); wb.creator = 'EXIMERA Supply Chain'; wb.created = new Date();
+    const ws = wb.addWorksheet('Acente Performans');
+    ws.columns = ([['Acente', 30], ['Gönderilen Teklif', 16], ['Seçilen Teklif', 16], ['Kazanma %', 12], ['Poliçe', 10]] as [string, number][]).map(([header, width]) => ({ header, key: header, width }));
+    for (const r of rows) ws.addRow({ 'Acente': r[0], 'Gönderilen Teklif': r[1], 'Seçilen Teklif': r[2], 'Kazanma %': r[3], 'Poliçe': r[4] });
+    const ws2 = wb.addWorksheet('Özet');
+    ws2.columns = ([['Başlık', 30], ['Değer', 24]] as [string, number][]).map(([header, width]) => ({ header, key: header, width }));
+    for (const r of policiesByStatus) ws2.addRow({ 'Başlık': `Poliçe ${INS_POLICY_STATUS_LABELS[String(r.status)] || r.status}`, 'Değer': `${r.c} adet · brüt ${dec(r.s as number)}` });
+    for (const r of premiumByCurrency) ws2.addRow({ 'Başlık': `Prim hacmi (${r.currency})`, 'Değer': `${dec(r.t as number)} · ${r.c} poliçe` });
+    ws2.addRow({ 'Başlık': 'Teklif kazanma oranı', 'Değer': submitted ? `%${Math.round((selected / submitted) * 100)} (${selected}/${submitted})` : '—' });
+    ws2.addRow({ 'Başlık': 'Yoldaki sevkiyat', 'Değer': shipmentsInTransit });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="eximera-sigorta-raporu-${from || 'tum'}.xlsx"`);
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+    return;
+  }
+  res.json({
+    filters: { from, to },
+    requests: { byStatus: rfqsByStatus.map(r => ({ status: r.status, statusLabel: INS_RFQ_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })), byPriority: rfqsByPriority.map(r => ({ priority: r.priority, count: Number(r.c) })) },
+    quotes: { byStatus: quotesByStatus.map(r => ({ status: r.status, statusLabel: INS_QUOTE_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })), submitted, selected, winRatePct: submitted ? Math.round((selected / submitted) * 100) : null },
+    policies: policiesByStatus.map(r => ({ status: r.status, statusLabel: INS_POLICY_STATUS_LABELS[String(r.status)] || r.status, count: Number(r.c), premiumTotal: dec(r.s as number) })),
+    premiumByCurrency: premiumByCurrency.map(r => ({ currency: r.currency, total: dec(r.t as number), policyCount: Number(r.c) })),
+    monthly: monthly.map(r => ({ month: r.m, currency: r.currency, total: dec(r.t as number), policyCount: Number(r.c) })),
+    claims: claimsByStatus.map(r => ({ status: r.status, statusLabel: INS_CLAIM_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })),
+    certificates: certsByStatus.map(r => ({ status: r.status, statusLabel: INS_CERT_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })),
+    shipmentsInTransit,
+    agencyPerformance: agencyPerf,
+  });
+});
+
+insuranceRouter.get('/documents', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const cat = str(req.query.category, 30);
+  if (cat && !INS_DOC_CATEGORY_KEYS.has(cat)) { res.status(400).json({ error: 'Geçersiz kategori.' }); return; }
+  const st = str(req.query.status, 20);
+  const q = str(req.query.q, 80);
+  const from = dateOnly(req.query.from);
+  const to = dateOnly(req.query.to);
+  const kind = str(req.query.kind, 20);
+  const where: string[] = [];
+  const params: string[] = [];
+  if (cat) { where.push('d.category=?'); params.push(cat); }
+  if (st) { where.push('d.status=?'); params.push(st); }
+  if (q) { where.push('(d.title LIKE ? ESCAPE \'\\\' OR d.file_name LIKE ? ESCAPE \'\\\')'); params.push(`%${q.replace(/[\\%_]/g, m => '\\' + m)}%`, `%${q.replace(/[\\%_]/g, m => '\\' + m)}%`); }
+  if (from) { where.push('d.created_at>=?'); params.push(from); }
+  if (to) { where.push('d.created_at<?'); params.push(`${to}\ufbff`); }
+  if (kind === 'request') where.push("d.request_id IS NOT NULL AND d.request_id!=''");
+  if (kind === 'policy') where.push("d.policy_id IS NOT NULL AND d.policy_id!=''");
+  if (kind === 'claim') where.push("d.claim_id IS NOT NULL AND d.claim_id!=''");
+  if (kind === 'endorsement') where.push("d.endorsement_id IS NOT NULL AND d.endorsement_id!=''");
+  if (kind === 'standalone') where.push("(d.request_id IS NULL OR d.request_id='') AND (d.policy_id IS NULL OR d.policy_id='') AND (d.claim_id IS NULL OR d.claim_id='') AND (d.endorsement_id IS NULL OR d.endorsement_id='')");
+  const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM insurance_documents d ${whereSql}`).get(...params) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT d.*, r.rfq_no, p.policy_no, c.claim_no FROM insurance_documents d
+    LEFT JOIN insurance_rfqs r ON r.id=d.request_id
+    LEFT JOIN insurance_policies p ON p.id=d.policy_id
+    LEFT JOIN insurance_claims c ON c.id=d.claim_id
+    ${whereSql} ORDER BY d.created_at DESC LIMIT 500`).all(...params) as RfqRec[];
+  res.json({
+    total,
+    documents: rows.map(d => ({
+      id: d.id, category: d.category, categoryLabel: INS_DOC_CATEGORIES.find(([k]) => k === d.category)?.[1] || d.category,
+      title: d.title, docType: d.doc_type, fileName: d.file_name, mimeType: d.mime_type, fileSize: d.file_size,
+      versionNo: d.version_no, docDate: d.doc_date, status: d.status, reviewNote: d.review_note,
+      uploadedBy: d.uploaded_by, uploadedSide: d.uploaded_side, shareWithAgency: !!Number(d.share_with_agency), createdAt: d.created_at,
+      requestId: d.request_id || null, policyId: d.policy_id || null, claimId: d.claim_id || null, endorsementId: d.endorsement_id || null,
+      rfqNo: d.rfq_no || null, policyNo: d.policy_no || null, claimNo: d.claim_no || null,
+    })),
+  });
+});
+
+insuranceRouter.get('/system-info', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const st = await integrationSettings();
+  const SERIES: [string, string, string, string][] = [
+    ['EXM-INS', 'Sigorta Talebi', 'insurance_rfqs', 'rfq_no'],
+    ['EXM-INQ', 'Teklif', 'insurance_quotes', 'quote_no'],
+    ['EXM-INP', 'Poliçe Talimatı', 'insurance_policies', 'policy_no'],
+    ['EXM-IND', 'Zeyilname', 'insurance_endorsements', 'endorsement_no'],
+    ['EXM-INC', 'Hasar Dosyası', 'insurance_claims', 'claim_no'],
+    ['EXM-ICRT', 'Sertifika', 'insurance_certificates', 'cert_no'],
+  ];
+  const series = [];
+  for (const [prefix, label, table, col] of SERIES) {
+    const c = Number((await db.db.prepare(`SELECT COALESCE(MAX(CAST(SUBSTR(${col},-6) AS INTEGER)),0) c FROM ${table} WHERE ${col} LIKE '${prefix}-%'`).get() as { c: number }).c) || 0;
+    series.push({ prefix, label, issued: c, nextNo: padNo(prefix, c + 1) });
+  }
+  const auditCount = Number((await db.db.prepare('SELECT COUNT(*) c FROM insurance_audit').get() as { c: number }).c) || 0;
+  const notifCount = Number((await db.db.prepare('SELECT COUNT(*) c FROM insurance_notifications').get() as { c: number }).c) || 0;
+  res.json({
+    smtp: { ...smtpStatus(), status: smtpStatus().enabled ? 'yapılandırılmış' : 'devre dışı (bildirimler yalnız portal içi)' },
+    integration: { enabled: st.enabled, mode: st.mode, hasSecret: !!st.secret, coreUrl: st.coreUrl, replayWindowSec: st.replayWindowSec, maxAttempts: st.maxAttempts },
+    series,
+    counts: { auditEntries: auditCount, notifications: notifCount, schemaVersion: Number((await db.db.prepare('SELECT MAX(version) v FROM schema_migrations').get() as { v: number }).v) },
+  });
+});
+
 export { insuranceRouter };
 

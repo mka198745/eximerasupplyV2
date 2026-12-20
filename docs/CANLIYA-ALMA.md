@@ -624,3 +624,18 @@ python3 scripts/v50_ins_smoke.py
   hiçbir alan otomatik yazılmaz. Taranmış/görsel belgelerde "metin katmanı okunamadı"
   yanıtı normaldir (dürüst davranış — uydurma yok). LLM/outer servis KULLANILMAZ.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **275/275** (idempotent).
+
+# v58 güncellemesi — FAZ H (admin Raporlar + Belgeler + Sistem Ayarları)
+
+- **Yeni admin sekmeleri:** Raporlar (tarih filtreli özet + acente performansı +
+  CSV/Excel indirme), Belgeler (tüm belgeler tek tablo; kategori/durum/bağlı kayıt/
+  arama/tarih filtreleri; onayla-reddet-paylaş-İndir), Sistem Ayarları (SMTP durumu,
+  Core entegrasyon özeti, numara serileri — hepsi salt-okunur).
+- **Yetki:** bu üç ucu yalnız iç birim (admin) kullanır; acente → 403. Acentenin kendi
+  raporu (portal → Raporlar) ve kendi belgeleri (portal → Belgelerim) ayrı uçlardadır.
+- **Sır güvenliği:** system-info entegrasyon özetinde sır DEĞERİ dönmez; yalnız
+  "tanımlı/yok" bayrağı. Sır yenileme yalnız Entegrasyon sekmesindeki rotate akışıyla.
+- **Numara serileri:** sistem sekmesi sıradaki numarayı gösterir (EXM-INS-2026-0000NN).
+  Numaralar deterministik zincirdir — elle DB müdahalesi zinciri bozar; gerekirse
+  kayıt silinmez, iptal edilir.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **292/292** (idempotent).

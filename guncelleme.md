@@ -2950,3 +2950,51 @@ PDF metin katmanı ayrıştırma (poliçe no + para birimi + bedel + tarih + tem
 - BACKLOG'ta kalan: yalnız responsive grid-cols iyileştirmeleri (görsel — §23 dışı).
 - Tam yenileme modülü / OCR'ın acente yüzeyine açılması / S7 finans fazı: talep
   üzerine ayrı tur.
+
+---
+
+## 50) v58 — FAZ H: Admin tamamlama (Raporlar + Belgeler + Sistem Ayarları, §18/§22.2)
+
+**Tarih:** 2026-12-20 · **Kaynak:** MASTER-PROMPT-SON-DENETIM-v57.md — FAZ H (H1/H2/H3)
+
+### 50.1) Ne eklendi
+
+- **H1 — Admin Raporlar:** `GET /api/insurance/reports` (requireInternal; from/to
+  filtreleri) — talep kırılımı (durum + öncelik), teklif özeti (submitted/selected/
+  **winRatePct**), poliçe kırılımı + prim hacmi (para birimi bazlı) + aylık prim,
+  hasar/sertifika kırılımı, yoldaki sevkiyat ve **acente performansı** tablosu
+  (acente bazlı gönderilen/seçilen/kazanma%/poliçe). **Export:** `format=csv`
+  (UTF-8 BOM, noktalı virgül — portal deseni) ve `format=xlsx` (exceljs; "Acente
+  Performans" + "Özet" iki sheet). Admin UI'da yeni **Raporlar** sekmesi (tarih
+  filtreleri + kartlar + kırılımlar + performans tablosu + CSV/Excel indirme —
+  oturumlu blob indirme akışı).
+- **H2 — Admin Belgeler:** `GET /api/insurance/documents` (requireInternal) — tüm
+  belgeler tek listede; filtreler: kategori (10 kategori), durum, **bağlı kayıt türü**
+  (talep/poliçe/hasar/zeyilname/bağımsız), serbest metin (başlık/dosya adı, LIKE
+  escape'li), tarih aralığı; her satırda bağlı kayıt numarası (rfqNo/policyNo/claimNo)
+  + onayla/reddet/paylaş/indirme aksiyonları (mevcut PATCH/file uçları). Admin UI'da
+  **Belgeler** sekmesi.
+- **H3 — Sistem Ayarları:** `GET /api/insurance/system-info` (requireInternal,
+  salt-okunur) — SMTP durumu (mailer cfg), Core entegrasyon özeti (enabled/mode/
+  hasSecret/coreUrl/replay/maxAttempts — **sır değeri asla dönmez, yalnız boolean**),
+  **6 numara serisi** (EXM-INS/INQ/INP/IND/INC/ICRT — verilen adet + sıradaki no,
+  deterministik zincir) + sayaçlar (audit, bildirim, şema sürümü). Admin UI'da
+  **Sistem Ayarları** sekmesi + "Entegrasyon sekmesine git" kısayolu.
+- **Menü (§22.2):** admin sekme sayısı 11 → **14** (Raporlar, Belgeler, Sistem
+  Ayarları eklendi) — master admin menüsünün tamamı karşılandı.
+
+### 50.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ S (+17 check): **292/292, idempotent** (iki koşum).
+Kapsam: rapor yapısı + winRate + acente performansı; CSV başlık/satır + XLSX OOXML
+(PK + Özet sheet); belge listesi/filtreler (kategori, arama, bağımsız-kayıt=0 — her
+belge bir varlığa bağlı, §14); sistem info (SMTP, 6 seri + sıradaki EXM-INS-2026-
+000013, entegrasyon mock+kapalı, şema v8); acente 403 ×5 (rapor/export/belgeler/
+sistem).
+
+### 50.3) Sonraki fazlar
+
+**FAZ I (v59)** — akış tamamlama (I1 atama expired/cancelled · I2 talep görüntülendi
+bildirimi · I3 durum zaman çizelgesi v9 · I4 portal docsMissing sayacı). Sonrasında
+**FAZ J (v60)** — sertleştirme/ops (J1 Origin doğrulama · J2 parola/TTL dokümantasyonu ·
+J3 subdomain host tatbikatı).

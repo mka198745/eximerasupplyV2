@@ -5,7 +5,7 @@ dağıtım → taslak teklif (EXM-INQ) → gönder → geri çekme talebi/red �
 poliçe talimatı (EXM-INP, preparation) → acente girer + belge → EXIMERA onaylar →
 issued/active → sevkiyat + 8 uyarı kuralı → zeyilname akışı → hasar (12 durum).
 """
-import io, json, os, sys, requests
+import io, json, os, sys, time, requests
 
 BASE = 'http://127.0.0.1:3000'
 OK = 0
@@ -29,6 +29,7 @@ def _cleanup():
     for t in ['insurance_claim_events','insurance_claims','insurance_coverage_alerts','insurance_endorsements',
               'insurance_shipment_events','insurance_shipments','insurance_certificates','insurance_documents','insurance_request_coverages',
               'insurance_idempotency','insurance_user_prefs',
+              'insurance_api_events','insurance_inbox_events','insurance_outbox_events','insurance_job_queue','insurance_settings',
               'insurance_audit','insurance_rfq_messages','insurance_policy_coverages','insurance_policies',
               'insurance_quote_coverages','insurance_quotes','insurance_rfq_agencies','insurance_rfqs','insurance_agencies']:
         try: i.execute(f'DELETE FROM {t}')
@@ -646,6 +647,90 @@ chk(any(x['id'] == sid for x in shS['shipments']), 'portal sevkiyat filtre insur
 acts3 = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
 for need in ('insurance.rate_limited', 'insurance.agency.self_updated', 'insurance.agency.user.self_created', 'insurance.agency.user.self_updated'):
     chk(need in acts3, f'denetim izi: {need}')
+
+s('FAZ N — v54 FAZ D: Core entegrasyon sözleşmesi (HMAC+replay+idempotency) + kuyruk + mock adapter')
+# N1 — ayarlar: admin-only + varsayılanlar
+nSet0 = api('GET', '/api/insurance/integration/settings', headers=A).json()
+chk(nSet0.get('mode') == 'mock' and nSet0.get('enabled') is False, 'entegrasyon varsayılan: mock + kapalı (uydurma yok)', json.dumps(nSet0))
+badNs = api('GET', '/api/insurance/integration/settings', expect=403, headers=H1)
+chk(badNs.status_code == 403, 'entegrasyon ayarları acenteye kapalı (403 — settings sadece admin)', str(badNs.status_code))
+badNw = api('PATCH', '/api/insurance/integration/settings', expect=403, json_body=1, data=json.dumps({'enabled': True}), headers=H1)
+chk(badNw.status_code == 403, 'entegrasyon ayar yazımı acenteye kapalı (403)', str(badNw.status_code))
+# N2 — sır tanımla + rotate (yeni sır bir kez döner; API yüzeyi maskeli)
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'secret': 'v54-smoke-integration-secret-01', 'enabled': True, 'mode': 'mock', 'maxAttempts': 2}), headers=A)
+sec1 = api('POST', '/api/insurance/integration/secret/rotate', json_body=1, data='{}', headers=A).json()
+chk(bool(sec1.get('secret')) and len(sec1.get('secret', '')) >= 20, 'sır rotate: yeni sır yalnız bu yanıtta döner', f"len {len(sec1.get('secret', ''))}")
+st1 = api('GET', '/api/insurance/integration/settings', headers=A).json()
+chk(bool(st1.get('secretMasked')) and sec1['secret'][:4] in st1['secretMasked'] and sec1['secret'] not in st1['secretMasked'], 'sır API yüzeyinde maskeli (tam değer asla dönmez)', str(st1.get('secretMasked')))
+SECRET = sec1['secret']
+
+def core_sign(raw: str, t_ms=None):
+    import hmac as _hm, hashlib as _hl
+    tt = str(t_ms if t_ms is not None else int(time.time() * 1000))
+    return f't={tt},v1=' + _hm.new(SECRET.encode(), f"{tt}.{raw}".encode(), _hl.sha256).hexdigest()
+
+# N3 — imza: yanlış → 401; replay penceresi dışı → 401; geçerli → işlenir; tekrar → dedupe
+raw1 = json.dumps({'eventId': 'core-evt-0001', 'type': 'core.ping', 'occurredAt': '2026-12-20T17:00:00Z', 'payload': {'note': 'bağlantı testi'}}, ensure_ascii=False, separators=(',', ':'))
+rN1 = api('POST', '/api/insurance/integration/inbound', expect=None, json_body=1, data=raw1, headers={'x-ins-signature': 't=123,v1=' + '0' * 64})
+chk(rN1.status_code == 401, 'webhook: yanlış imza → 401 (§24.14)', str(rN1.status_code))
+rN2 = api('POST', '/api/insurance/integration/inbound', expect=None, json_body=1, data=raw1, headers={'x-ins-signature': core_sign(raw1, int(time.time() * 1000) - 10 * 60 * 1000)})
+chk(rN2.status_code == 401, 'webhook: replay penceresi dışı timestamp → 401', str(rN2.status_code))
+rN3 = api('POST', '/api/insurance/integration/inbound', json_body=1, data=raw1, headers={'x-ins-signature': core_sign(raw1)}).json()
+chk(rN3.get('ok') is True and rN3.get('inboxStatus') == 'processed', 'webhook: geçerli imza + core.ping işlendi (inbox→job→processed)', json.dumps({'inboxStatus': rN3.get('inboxStatus'), 'jobs': rN3.get('jobs')}))
+rN4 = api('POST', '/api/insurance/integration/inbound', json_body=1, data=raw1, headers={'x-ins-signature': core_sign(raw1)}).json()
+chk(rN4.get('deduped') is True, 'webhook: aynı event_id tekrar → dedupe (idempotent işleme)', json.dumps(rN4))
+ibN = api('GET', '/api/insurance/integration/inbox', headers=A).json()
+chk(sum(1 for x in ibN['inbox'] if x['eventId'] == 'core-evt-0001') == 1, 'inbox: dedupe sonrası tek kayıt', str(len(ibN['inbox'])))
+# N4 — shipment.updated → sevkiyat olayı + Core'a ack (inbox→iş→outbox)
+raw2 = json.dumps({'eventId': 'core-evt-0002', 'type': 'shipment.updated', 'occurredAt': '2026-12-20T17:10:00Z', 'payload': {'shipmentRef': 'EXM-SH-2026-900123', 'shipmentStatus': 'in_transit', 'event': 'departed', 'note': 'Core: gemi hareket etti'}}, ensure_ascii=False, separators=(',', ':'))
+rN5 = api('POST', '/api/insurance/integration/inbound', json_body=1, data=raw2, headers={'x-ins-signature': core_sign(raw2)}).json()
+chk(rN5.get('inboxStatus') == 'processed' and 'sevkiyat olayı işlendi' in str(rN5.get('inboxNote')), 'shipment.updated: sevkiyata olay işlendi + ack kuyruğa', str(rN5.get('inboxNote')))
+trRowsN = api('GET', '/api/insurance/tracking', headers=A).json()
+chk(any(x['shipmentRef'] == 'EXM-SH-2026-900123' and x['shipmentStatus'] == 'in_transit' for x in trRowsN['rows']), "Core sevkiyat durumu güncellendi (shipment_status=in_transit; sigorta durumu AYRI — §11.2)", json.dumps({'shipmentStatus': 'in_transit'}))
+obN = api('GET', '/api/insurance/integration/outbox', headers=A).json()
+ackN = next((x for x in obN['outbox'] if x['eventType'] == 'shipment.insurance_ack'), None)
+chk(ackN is not None and ackN['status'] == 'sent', 'outbox ack: mock adapter teslim etti (inbox→iş→outbox zinciri)', json.dumps({'status': ackN['status'] if ackN else None}))
+raw3 = json.dumps({'eventId': 'core-evt-0003', 'type': 'unknown.kind', 'payload': {}}, ensure_ascii=False, separators=(',', ':'))
+rN6 = api('POST', '/api/insurance/integration/inbound', json_body=1, data=raw3, headers={'x-ins-signature': core_sign(raw3)}).json()
+chk(rN6.get('inboxStatus') == 'ignored', 'desteklenmeyen olay türü: ignored (sessiz uydurma yok)', str(rN6.get('inboxStatus')))
+# N5 — outbound kancalar: FAZ M submit + FAZ A-G olayları mock teslimle gönderildi
+obSentN = api('GET', '/api/insurance/integration/outbox?status=sent', headers=A).json()
+chk(any(x['eventType'] == 'quote.submitted' for x in obSentN['outbox']), "outbound kanca: quote.submitted Core'a teslim (mock)", json.dumps(sorted({x['eventType'] for x in obSentN['outbox']})[:8]))
+chk(any(x['eventType'] == 'policy.issued' for x in obSentN['outbox']), 'outbound kanca: policy.issued teslim', '')
+chk(any(x['eventType'] == 'claim.reported' for x in obSentN['outbox']), 'outbound kanca: claim.reported teslim', '')
+# N6 — canlı mod: erişilemez Core → retry (backoff) → dead-letter → requeue recovery
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'mode': 'live', 'coreUrl': 'http://127.0.0.1:59999'}), headers=A)
+api('POST', '/api/insurance/integration/test-dispatch', json_body=1, data=json.dumps({'note': 'canlı hata testi'}), headers=A)
+runN1 = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data='{}', headers=A).json()
+chk(runN1.get('retried', 0) >= 1, 'canlı mod erişilemez Core: 1. deneme başarısız → backoff retry', json.dumps(runN1))
+time.sleep(3)
+runN2 = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data='{}', headers=A).json()
+chk(runN2.get('dead', 0) >= 1, 'maks deneme (2) aşımı → dead-letter', json.dumps(runN2))
+obDeadN = api('GET', '/api/insurance/integration/outbox?status=dead', headers=A).json()
+deadN = next((x for x in obDeadN['outbox'] if x['eventType'] == 'integration.test'), None)
+chk(deadN is not None, 'outbox: dead olay listede (kayıp yok)', json.dumps({'eventType': deadN['eventType'] if deadN else None}))
+rqN = api('POST', f"/api/insurance/integration/outbox/{deadN['id']}/requeue", json_body=1, data='{}', headers=A).json()
+chk(rqN.get('ok') is True and bool(rqN.get('jobId')), 'dead olay yeniden kuyruğa alındı (recovery)', json.dumps(rqN))
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'mode': 'mock'}), headers=A)
+runN3 = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data='{}', headers=A).json()
+chk(runN3.get('done', 0) >= 1, 'mock moda dönüş: kuyruktaki olay teslim edildi', json.dumps(runN3))
+obSentN2 = api('GET', '/api/insurance/integration/outbox?status=sent', headers=A).json()
+chk(any(x['id'] == deadN['id'] for x in obSentN2['outbox']), 'requeue→teslim zinciri tamam (sent)', deadN['id'][:8])
+# N7 — api_events günlüğü + overview
+evN = api('GET', '/api/insurance/integration/events', headers=A).json()
+dirsN = {e['direction'] for e in evN['events']}
+chk('inbound' in dirsN and 'outbound' in dirsN, 'api_events: gelen + giden günlüğü', json.dumps(sorted(dirsN)))
+chk(any(e['statusCode'] == 401 for e in evN['events']), 'api_events: başarısız imza girişleri günlükte', '401 kaydı var')
+ovN = api('GET', '/api/insurance/integration/overview', headers=A).json()
+chk(ovN.get('settings', {}).get('hasSecret') is True and bool(ovN.get('lastOutbound')), 'overview: ayar özeti + son giden teslim', json.dumps({'mode': ovN['settings']['mode'], 'lastOutbound': (ovN.get('lastOutbound') or {}).get('eventType')}))
+# N8 — test sonrası temiz durum: kapalı + mock
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'enabled': False, 'mode': 'mock'}), headers=A)
+stN = api('GET', '/api/insurance/integration/settings', headers=A).json()
+chk(stN.get('enabled') is False and stN.get('mode') == 'mock', 'test sonrası: entegrasyon kapalı + mock (temiz teslim durumu)', json.dumps({'enabled': stN['enabled'], 'mode': stN['mode']}))
+# N9 — denetim izi
+actsN = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
+for need in ('insurance.integration.inbound_received', 'insurance.integration.settings_updated', 'insurance.integration.secret_rotated', 'insurance.integration.jobs_run', 'insurance.integration.outbox_requeued', 'insurance.integration.test_dispatched'):
+    chk(need in actsN, f'denetim izi: {need}')
 
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')

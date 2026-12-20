@@ -660,6 +660,64 @@ export class SQLiteStore {
       `);
       this.ensureColumn('insurance_agencies', 'mfa_required', 'mfa_required INTEGER NOT NULL DEFAULT 0');
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'))").run();
+      // v54 FAZ D — EXIMERA Core entegrasyon sistem tabloları (master §20 Sistem, §24.14)
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_api_events(
+          id TEXT PRIMARY KEY,
+          direction TEXT NOT NULL,
+          endpoint TEXT NOT NULL,
+          event_id TEXT,
+          event_type TEXT,
+          signature_valid INTEGER,
+          status_code INTEGER NOT NULL,
+          request_hash TEXT,
+          response_summary TEXT,
+          error TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_api_events_dir ON insurance_api_events(direction, created_at);
+        CREATE TABLE IF NOT EXISTS insurance_inbox_events(
+          id TEXT PRIMARY KEY,
+          event_id TEXT UNIQUE NOT NULL,
+          event_type TEXT NOT NULL,
+          occurred_at TEXT,
+          payload TEXT NOT NULL,
+          signature_valid INTEGER NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'received',
+          note TEXT,
+          processed_at TEXT,
+          created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS insurance_outbox_events(
+          id TEXT PRIMARY KEY,
+          event_type TEXT NOT NULL,
+          entity_type TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'pending',
+          attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT,
+          delivered_at TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_outbox_status ON insurance_outbox_events(status, created_at);
+        CREATE TABLE IF NOT EXISTS insurance_job_queue(
+          id TEXT PRIMARY KEY,
+          type TEXT NOT NULL,
+          payload TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'queued',
+          attempts INTEGER NOT NULL DEFAULT 0,
+          max_attempts INTEGER NOT NULL DEFAULT 5,
+          next_run_at TEXT,
+          last_error TEXT,
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_jobs_due ON insurance_job_queue(status, next_run_at);
+        CREATE TABLE IF NOT EXISTS insurance_settings(
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_by TEXT,
+          updated_at TEXT NOT NULL);
+      `);
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(6, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

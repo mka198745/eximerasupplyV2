@@ -341,7 +341,11 @@ function quoteOut(r: RfqRec, agencyName?: string, coverages?: unknown[]) {
 }
 
 const insuranceRouter = Router();
-insuranceRouter.use(((req: Request, res: Response, next: NextFunction) => { void requireInsSession(req, res, next); }) as never);
+insuranceRouter.use(((req: Request, res: Response, next: NextFunction) => {
+  // §24.14: EXIMERA Core webhook makine-makinedir — oturum değil HMAC imzasıyla korunur (D2).
+  if (req.path === '/integration/inbound') { next(); return; }
+  void requireInsSession(req, res, next);
+}) as never);
 
 /* ══ v53 FAZ C — Güvenlik sertleştirme (master §21) ══════════════════════════
  * Rate limiting: işlem-bazlı sabit sınırlar (IP + principal bazlı, dakika penceresi).
@@ -1826,6 +1830,7 @@ insuranceRouter.post('/portal/quotes/:id/submit', insRateLimit(30, 'quote-submit
     }
   });
   audit('insurance.quote.submitted', { quoteId: q.id, quoteNo: q.quote_no, rfqId: q.rfq_id, insuredValue: dec(q.insured_value as number), currency: q.currency, premiumRateBp: q.premium_rate_bp, rateSource: q.rate_source, net: dec(net), tax: dec(tax), gross: dec(gross) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  await fireOutbox('quote.submitted', 'quote', String(q.id), { quoteNo: q.quote_no, rfqId: q.rfq_id, grossPremium: dec(gross), currency: q.currency }, s.username);
   await notifyRecipients({ audience: 'internal', event: 'quote_submitted', entityType: 'quote', entityId: String(q.id), title: `Teklif gönderildi: ${q.quote_no}`, body: `Brüt prim ${dec(gross)} ${q.currency} — karşılaştırmaya alındı.` });
   res.json({ ok: true, premium: { net: dec(net), tax: dec(tax), charges: dec(q.charges_amount as number), gross: dec(gross) } });
 });
@@ -1940,6 +1945,7 @@ insuranceRouter.patch('/policies/:id/status', requireInternal, async (req, res) 
   if (to === 'issued') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='policy_issued', updated_at=? WHERE request_id=? AND insurance_status IN ('requested','quotation_pending','quotation_received','quotation_approved','policy_preparation')").run(now, String(p.rfq_id));
   if (to === 'active') await db.db.prepare("UPDATE insurance_shipments SET insurance_status='insurance_active', updated_at=? WHERE request_id=? AND insurance_status IN ('policy_issued','policy_preparation','requested')").run(now, String(p.rfq_id));
   audit('insurance.policy.status_changed', { policyId: p.id, policyNo: p.policy_no, from, to }, { agencyId: String(p.agency_id), actor: s.username });
+  if (to === 'issued') await fireOutbox('policy.issued', 'policy', String(p.id), { policyNo: p.policy_no, insurerPolicyNo: p.insurer_policy_no, startDate: p.start_date, endDate: p.end_date, grossPremium: dec(p.gross_premium as number), currency: p.currency }, s.username);
   await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'policy_status_changed', entityType: 'policy', entityId: String(p.id), title: `Poliçe durumu güncellendi: ${p.policy_no}`, body: `${INS_POLICY_STATUS_LABELS[from] || from} → ${INS_POLICY_STATUS_LABELS[to] || to}` });
   res.json({ ok: true, status: to });
 });
@@ -2018,6 +2024,7 @@ insuranceRouter.patch('/shipments/:id', async (req, res) => {
   await db.db.prepare('INSERT INTO insurance_shipment_events(id,shipment_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), String(sh.id), s.internal ? 'internal_update' : 'update', `Değişen alanlar: ${changed.join(', ')}`, s.username, s.internal ? 'internal' : 'agency', now);
   audit('insurance.shipment.updated', { shipmentId: sh.id, shipmentRef: sh.shipment_ref, changed, bySide: s.internal ? 'internal' : 'agency' }, { agencyId: s.internal ? null : s.agencyId, actor: s.username });
+  await fireOutbox('shipment.updated', 'shipment', String(sh.id), { shipmentRef: sh.shipment_ref, changes: changed }, s.username);
   if (!s.internal) await notifyRecipients({ audience: 'internal', event: 'shipment_updated', entityType: 'shipment', entityId: String(sh.id), title: `Sevkiyat güncellendi: ${sh.shipment_ref}`, body: `Değişen alanlar: ${changed.join(', ')}` });
   res.json({ ok: true });
 });
@@ -2294,6 +2301,7 @@ insuranceRouter.post('/policies/:id/claims', requireInternal, insRateLimit(30, '
   await db.db.prepare('INSERT INTO insurance_claim_events(id,claim_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), id, 'reported', `Hasar bildirimi oluşturuldu (${claimNo})`, s.username, 'internal', now);
   audit('insurance.claim.reported', { claimId: id, claimNo, policyNo: p.policy_no, claimDate, estimatedAmount: dec(estimatedAmount) }, { agencyId: String(p.agency_id), actor: s.username });
+  await fireOutbox('claim.reported', 'claim', id, { claimNo, policyNo: p.policy_no, estimatedAmount: dec(estimatedAmount), currency: str(b.currency, 10) || String(p.currency) }, s.username);
   await notifyRecipients({ audience: 'agency', agencyId: String(p.agency_id), event: 'claim_reported', entityType: 'claim', entityId: id, title: `Hasar bildirimi: ${claimNo}`, body: description.slice(0, 300) });
   res.json({ ok: true, id, claimNo });
 });
@@ -3024,6 +3032,312 @@ insuranceRouter.patch('/portal/prefs', async (req, res) => {
   await db.db.prepare('INSERT INTO insurance_user_prefs(username, agency_id, muted_events, updated_at) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET muted_events=excluded.muted_events, updated_at=excluded.updated_at')
     .run(s.username, s.agencyId, JSON.stringify(muted), new Date().toISOString());
   res.json({ ok: true, mutedEvents: muted });
+});
+
+/* ══ v54 FAZ D — EXIMERA Core entegrasyonu (master §20 Sistem tabloları, §24.14) ════════
+ * Sözleşme: HMAC-SHA256 imza + timestamp (replay penceresi) + event_id idempotency.
+ * Gelen: POST /integration/inbound (webhook) → insurance_inbox_events (dedupe) → job →
+ * işleme → giden onay insurance_outbox_events → job (mock adapter / canlı HTTP) →
+ * insurance_api_events günlüğü. Kuyruk: retry (backoff) + dead-letter. Ayarlar admin-only. */
+
+type InsIntegrationSettings = { enabled: boolean; mode: 'mock' | 'live'; coreUrl: string; replayWindowSec: number; maxAttempts: number; secret: string | null };
+
+async function getSetting(key: string): Promise<string | null> {
+  const row = await getInsuranceStore().db.prepare('SELECT value FROM insurance_settings WHERE key=?').get(key) as { value: string } | undefined;
+  return row ? String(row.value) : null;
+}
+async function setSetting(key: string, value: string, by: string): Promise<void> {
+  await getInsuranceStore().db.prepare('INSERT INTO insurance_settings(key,value,updated_by,updated_at) VALUES(?,?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_by=excluded.updated_by, updated_at=excluded.updated_at')
+    .run(key, value, by, new Date().toISOString());
+}
+async function integrationSettings(): Promise<InsIntegrationSettings> {
+  const [enabled, mode, coreUrl, rw, ma, secret] = await Promise.all([
+    getSetting('integration.enabled'), getSetting('integration.mode'), getSetting('integration.core_url'),
+    getSetting('integration.replay_window_sec'), getSetting('integration.max_attempts'), getSetting('integration.secret'),
+  ]);
+  return {
+    enabled: enabled === '1',
+    mode: mode === 'live' ? 'live' : 'mock',
+    coreUrl: coreUrl || '',
+    replayWindowSec: Math.min(3600, Math.max(30, Number(rw) || 300)),
+    maxAttempts: Math.min(10, Math.max(1, Number(ma) || 5)),
+    secret: secret || null,
+  };
+}
+const maskSecret = (sec: string): string => sec.length <= 8 ? '****' : `${sec.slice(0, 4)}…${sec.slice(-2)} (uzunluk ${sec.length})`;
+
+async function logApiEvent(input: { direction: 'inbound' | 'outbound'; endpoint: string; eventId?: string | null; eventType?: string | null; signatureValid?: boolean | null; statusCode: number; requestHash?: string | null; summary?: string | null; error?: string | null }): Promise<void> {
+  await getInsuranceStore().db.prepare('INSERT INTO insurance_api_events(id,direction,endpoint,event_id,event_type,signature_valid,status_code,request_hash,response_summary,error,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)')
+    .run(randomUUID(), input.direction, input.endpoint.slice(0, 120), input.eventId || null, input.eventType || null,
+      input.signatureValid === null || input.signatureValid === undefined ? null : input.signatureValid ? 1 : 0,
+      input.statusCode, input.requestHash || null, (input.summary || '').slice(0, 300) || null, (input.error || '').slice(0, 300) || null, new Date().toISOString());
+}
+
+function insSign(secret: string, raw: string): string {
+  const t = Date.now().toString();
+  return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${raw}`).digest('hex')}`;
+}
+function insVerify(secret: string, raw: string, header: string, windowSec: number): boolean {
+  const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header);
+  if (!m) return false;
+  const t = Number(m[1]);
+  if (!Number.isFinite(t) || Math.abs(Date.now() - t) > windowSec * 1000) return false;
+  const expected = createHmac('sha256', secret).update(`${m[1]}.${raw}`).digest('hex');
+  try { return timingSafeEqual(Buffer.from(m[2], 'hex'), Buffer.from(expected, 'hex')); } catch { return false; }
+}
+
+async function enqueueJob(type: string, payload: Record<string, unknown>, by: string, maxAttempts: number): Promise<string> {
+  const id = randomUUID();
+  await getInsuranceStore().db.prepare('INSERT INTO insurance_job_queue(id,type,payload,status,attempts,max_attempts,next_run_at,created_by,created_at,updated_at) VALUES(?,?,?,?,0,?,?,?,?,?)')
+    .run(id, type, JSON.stringify(payload), 'queued', maxAttempts, new Date().toISOString(), by, new Date().toISOString(), new Date().toISOString());
+  return id;
+}
+async function enqueueOutbox(eventType: string, entityType: string, entityId: string, payload: Record<string, unknown>, by: string): Promise<string> {
+  const st = await integrationSettings();
+  const id = randomUUID();
+  await getInsuranceStore().db.prepare('INSERT INTO insurance_outbox_events(id,event_type,entity_type,entity_id,payload,status,attempts,created_at) VALUES(?,?,?,?,?,?,0,?)')
+    .run(id, eventType, entityType, entityId, JSON.stringify(payload), 'pending', new Date().toISOString());
+  await enqueueJob('outbox.dispatch', { outboxId: id }, by, st.maxAttempts);
+  return id;
+}
+/* Outbound kanca: modül durum değişimlerini Core'a aktarım kuyruğuna yazar (FAZ D). */
+async function fireOutbox(eventType: string, entityType: string, entityId: string, payload: Record<string, unknown>, by: string): Promise<void> {
+  try { await enqueueOutbox(eventType, entityType, entityId, payload, by); }
+  catch (e) { audit('insurance.outbox.enqueue_failed', { eventType, entityId, error: String(e).slice(0, 120) }, { actor: by }); }
+}
+
+const INS_INBOUND_TYPES = new Set(['core.ping', 'shipment.updated', 'request.cancelled']);
+
+async function processInboxEvent(inboxId: string): Promise<{ status: string; note: string; ackOutboxId?: string }> {
+  const db = getInsuranceStore();
+  const ev = await db.db.prepare('SELECT * FROM insurance_inbox_events WHERE id=?').get(inboxId) as RfqRec | undefined;
+  if (!ev) return { status: 'failed', note: 'inbox kaydı yok' };
+  if (String(ev.status) === 'processed') return { status: 'processed', note: 'zaten işlendi (idempotent)' };
+  let status = 'ignored'; let note = 'desteklenmeyen olay türü'; let ackOutboxId: string | undefined;
+  const payload = (() => { try { return JSON.parse(String(ev.payload)) as Record<string, unknown>; } catch { return {}; } })();
+  if (String(ev.event_type) === 'core.ping') {
+    status = 'processed'; note = 'pong — Core bağlantı testi işlendi';
+  } else if (String(ev.event_type) === 'shipment.updated') {
+    const ref = str(payload.shipmentRef, 60);
+    const sh = ref ? await db.db.prepare('SELECT id, shipment_ref, insurance_status, shipment_status FROM insurance_shipments WHERE shipment_ref=? ORDER BY created_at DESC LIMIT 1').get(ref) as RfqRec | undefined : undefined;
+    if (!sh) { status = 'ignored'; note = `sevkiyat bulunamadı (${ref || 'ref boş'}) — uydurma kayıt açılmaz`; }
+    else {
+      const newStatus = str(payload.shipmentStatus, 30);
+      if (newStatus && INS_SHIPMENT_STATUS[String(newStatus)]) {
+        await db.db.prepare('UPDATE insurance_shipments SET shipment_status=?, updated_at=? WHERE id=?').run(newStatus, new Date().toISOString(), String(sh.id));
+      }
+      await db.db.prepare('INSERT INTO insurance_shipment_events(id,shipment_id,event,note,actor,side,created_at) VALUES(?,?,?,?,?,?,?)')
+        .run(randomUUID(), String(sh.id), str(payload.event, 40) || 'core_updated', str(payload.note, 400) || `Core olayı: ${String(ev.event_type)}`, 'core', 'internal', new Date().toISOString());
+      status = 'processed'; note = `sevkiyat olayı işlendi (${String(sh.shipment_ref)})`;
+      ackOutboxId = await enqueueOutbox('shipment.insurance_ack', 'shipment', String(sh.id), {
+        refEventId: String(ev.event_id), shipmentRef: sh.shipment_ref,
+        insuranceStatus: String(sh.insurance_status), shipmentStatus: newStatus || String(sh.shipment_status),
+        insuranceStatusLabel: INS_SHIPMENT_INS_STATUS[String(sh.insurance_status)] || String(sh.insurance_status),
+      }, 'core-webhook');
+    }
+  } else if (String(ev.event_type) === 'request.cancelled') {
+    status = 'ignored'; note = 'talep iptali insan kararıdır — otomatik işlenmez (§9.2), iç birime bildirim kuyruğunda';
+  }
+  await db.db.prepare('UPDATE insurance_inbox_events SET status=?, note=?, processed_at=? WHERE id=?').run(status, note, new Date().toISOString(), inboxId);
+  return { status, note, ackOutboxId };
+}
+
+async function runDueJobs(limit = 20): Promise<{ ran: number; done: number; retried: number; dead: number }> {
+  const db = getInsuranceStore();
+  const out = { ran: 0, done: 0, retried: 0, dead: 0 };
+  for (let i = 0; i < limit; i++) {
+    const job = await db.db.prepare("SELECT * FROM insurance_job_queue WHERE status='queued' AND (next_run_at IS NULL OR next_run_at<=?) ORDER BY created_at LIMIT 1").get(new Date().toISOString()) as RfqRec | undefined;
+    if (!job) break;
+    out.ran++;
+    await db.db.prepare("UPDATE insurance_job_queue SET status='running', updated_at=? WHERE id=?").run(new Date().toISOString(), String(job.id));
+    const payload = (() => { try { return JSON.parse(String(job.payload)) as Record<string, unknown>; } catch { return {}; } })();
+    const finish = async (status: string, err: string | null, retryInMs?: number) => {
+      const attempts = Number(job.attempts) + (status === 'queued' ? 1 : 0);
+      if (status === 'queued' && attempts >= Number(job.max_attempts)) status = 'dead';
+      await db.db.prepare('UPDATE insurance_job_queue SET status=?, attempts=?, last_error=?, next_run_at=?, updated_at=? WHERE id=?')
+        .run(status, attempts, err, status === 'queued' ? new Date(Date.now() + (retryInMs || 0)).toISOString() : (status === 'dead' ? new Date().toISOString() : null), new Date().toISOString(), String(job.id));
+      if (status === 'dead' && String(job.type) === 'outbox.dispatch' && payload.outboxId) {
+        await db.db.prepare("UPDATE insurance_outbox_events SET status='dead', attempts=?, last_error=? WHERE id=?").run(attempts, err, String(payload.outboxId));
+      }
+    };
+    try {
+      if (String(job.type) === 'inbox.process') {
+        const r = await processInboxEvent(String(payload.inboxId));
+        await finish(r.status === 'processed' ? 'done' : 'done', r.status === 'processed' ? null : r.note);
+        out.done++;
+      } else if (String(job.type) === 'outbox.dispatch') {
+        const ob = await db.db.prepare('SELECT * FROM insurance_outbox_events WHERE id=?').get(String(payload.outboxId)) as RfqRec | undefined;
+        if (!ob) { await finish('done', 'outbox kaydı yok'); out.done++; continue; }
+        if (String(ob.status) !== 'pending' && String(ob.status) !== 'failed') { await finish('done', null); out.done++; continue; }
+        const st = await integrationSettings();
+        if (!st.enabled) { await finish('done', 'entegrasyon kapalı — olay pending bekletildi'); out.done++; continue; }
+        const raw = JSON.stringify({ eventId: String(ob.id), type: String(ob.event_type), occurredAt: String(ob.created_at), payload: JSON.parse(String(ob.payload)) as Record<string, unknown> });
+        if (st.mode === 'mock') {
+          await db.db.prepare("UPDATE insurance_outbox_events SET status='sent', attempts=attempts+1, delivered_at=? WHERE id=?").run(new Date().toISOString(), String(ob.id));
+          await logApiEvent({ direction: 'outbound', endpoint: 'mock://eximera-core/events', eventId: String(ob.id), eventType: String(ob.event_type), signatureValid: true, statusCode: 200, requestHash: createHash('sha256').update(raw).digest('hex'), summary: `mock adapter teslim etti (${String(ob.event_type)})` });
+          await finish('done', null); out.done++;
+        } else {
+          if (!st.coreUrl || !st.secret) throw new Error('canlı mod: coreUrl/secret yapılandırılmamış');
+          const url = `${st.coreUrl.replace(/\/+$/, '')}/events`;
+          const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ins-signature': insSign(st.secret, raw) }, body: raw, signal: AbortSignal.timeout(5000) });
+          if (!r.ok) throw new Error(`Core ${r.status}: ${(await r.text().catch(() => '')).slice(0, 120)}`);
+          await db.db.prepare("UPDATE insurance_outbox_events SET status='sent', attempts=attempts+1, delivered_at=? WHERE id=?").run(new Date().toISOString(), String(ob.id));
+          await logApiEvent({ direction: 'outbound', endpoint: url, eventId: String(ob.id), eventType: String(ob.event_type), signatureValid: true, statusCode: r.status, summary: `canlı teslim (${String(ob.event_type)})` });
+          await finish('done', null); out.done++;
+        }
+      } else {
+        await finish('failed', `bilinmeyen iş tipi: ${String(job.type)}`);
+        out.done++;
+      }
+    } catch (e) {
+      const msg = String(e instanceof Error ? e.message : e).slice(0, 280);
+      await finish('queued', msg, 2000 * Math.pow(2, Number(job.attempts)));
+      out.retried++;
+      if (Number(job.attempts) + 1 >= Number(job.max_attempts)) out.dead++;
+      await logApiEvent({ direction: 'outbound', endpoint: 'job:outbox.dispatch', statusCode: 0, error: msg, summary: `teslim başarısız — deneme ${Number(job.attempts) + 1}/${Number(job.max_attempts)}` });
+    }
+  }
+  return out;
+}
+
+/* ── Webhook (makine-makine): oturum yok, HMAC var ── */
+insuranceRouter.post('/integration/inbound', async (req, res) => {
+  const st = await integrationSettings();
+  const raw = JSON.stringify(req.body || {});
+  const sig = typeof req.headers['x-ins-signature'] === 'string' ? (req.headers['x-ins-signature'] as string).trim() : '';
+  const db = getInsuranceStore();
+  if (!st.secret) { await logApiEvent({ direction: 'inbound', endpoint: '/integration/inbound', signatureValid: false, statusCode: 401, summary: 'sır yapılandırılmamış' }); res.status(401).json({ error: 'Entegrasyon sırrı yapılandırılmamış — admin panelinden tanımlayın.' }); return; }
+  if (!sig || !insVerify(st.secret, raw, sig, st.replayWindowSec)) {
+    await logApiEvent({ direction: 'inbound', endpoint: '/integration/inbound', eventId: String((req.body as { eventId?: string })?.eventId || '') || null, eventType: String((req.body as { type?: string })?.type || '') || null, signatureValid: false, statusCode: 401, requestHash: createHash('sha256').update(raw).digest('hex'), summary: 'imza/timestamp doğrulaması başarısız' });
+    res.status(401).json({ error: 'İmza doğrulanamadı (imza, timestamp veya replay penceresi geçersiz).' });
+    return;
+  }
+  const body = (req.body || {}) as { eventId?: unknown; type?: unknown; occurredAt?: unknown; payload?: unknown };
+  const eventId = str(body.eventId, 80);
+  const eventType = str(body.type, 60);
+  if (!eventId || !eventType) { await logApiEvent({ direction: 'inbound', endpoint: '/integration/inbound', signatureValid: true, statusCode: 400, summary: 'eventId/type zorunlu' }); res.status(400).json({ error: 'eventId ve type zorunludur.' }); return; }
+  const id = randomUUID();
+  let deduped = false;
+  try {
+    await db.db.prepare('INSERT INTO insurance_inbox_events(id,event_id,event_type,occurred_at,payload,signature_valid,status,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(id, eventId, eventType, str(body.occurredAt, 30) || null, JSON.stringify(body.payload ?? {}), 1, 'received', new Date().toISOString());
+  } catch {
+    deduped = true;
+    await logApiEvent({ direction: 'inbound', endpoint: '/integration/inbound', eventId, eventType, signatureValid: true, statusCode: 200, summary: 'tekrar event — dedupe (idempotent)' });
+    res.json({ ok: true, deduped: true, note: 'Bu event daha önce alındı — tek işleme garantisi (§24.14).' });
+    return;
+  }
+  audit('insurance.integration.inbound_received', { eventId, eventType }, { actor: 'core-webhook' });
+  const st2 = await integrationSettings();
+  const jobId = await enqueueJob('inbox.process', { inboxId: id }, 'core-webhook', st2.maxAttempts);
+  const run = await runDueJobs();
+  const row = await db.db.prepare('SELECT status, note FROM insurance_inbox_events WHERE id=?').get(id) as { status: string; note: string } | undefined;
+  await logApiEvent({ direction: 'inbound', endpoint: '/integration/inbound', eventId, eventType, signatureValid: true, statusCode: 200, summary: `alındı → iş ${run.ran ? 'koştu' : 'kuyrukta'} (${row?.status || 'received'})` });
+  res.json({ ok: true, deduped, inboxId: id, jobId, inboxStatus: row?.status || 'received', inboxNote: row?.note || null, jobs: run });
+});
+
+insuranceRouter.get('/integration/overview', requireInternal, async (_req, res) => {
+  const db = getInsuranceStore();
+  const byStatus = async (t: string) => Object.fromEntries((await db.db.prepare(`SELECT status, COUNT(*) c FROM ${t} GROUP BY status`).all() as RfqRec[]).map(r => [String(r.status), Number(r.c)]));
+  const lastOut = await db.db.prepare("SELECT * FROM insurance_api_events WHERE direction='outbound' ORDER BY created_at DESC LIMIT 1").get() as RfqRec | undefined;
+  const lastIn = await db.db.prepare("SELECT * FROM insurance_api_events WHERE direction='inbound' ORDER BY created_at DESC LIMIT 1").get() as RfqRec | undefined;
+  const st = await integrationSettings();
+  res.json({
+    settings: { enabled: st.enabled, mode: st.mode, coreUrl: st.coreUrl, replayWindowSec: st.replayWindowSec, maxAttempts: st.maxAttempts, hasSecret: !!st.secret, secretMasked: st.secret ? maskSecret(st.secret) : null },
+    inbox: await byStatus('insurance_inbox_events'), outbox: await byStatus('insurance_outbox_events'), jobs: await byStatus('insurance_job_queue'),
+    apiEvents24h: Number((await db.db.prepare('SELECT COUNT(*) c FROM insurance_api_events WHERE created_at>=?').get(new Date(Date.now() - 86400000).toISOString()) as { c: number }).c) || 0,
+    lastInbound: lastIn ? { at: lastIn.created_at, endpoint: lastIn.endpoint, statusCode: lastIn.status_code, eventType: lastIn.event_type } : null,
+    lastOutbound: lastOut ? { at: lastOut.created_at, endpoint: lastOut.endpoint, statusCode: lastOut.status_code, eventType: lastOut.event_type } : null,
+    supportedInboundTypes: [...INS_INBOUND_TYPES],
+  });
+});
+
+insuranceRouter.get('/integration/settings', requireInternal, async (_req, res) => {
+  const st = await integrationSettings();
+  res.json({ enabled: st.enabled, mode: st.mode, coreUrl: st.coreUrl, replayWindowSec: st.replayWindowSec, maxAttempts: st.maxAttempts, hasSecret: !!st.secret, secretMasked: st.secret ? maskSecret(st.secret) : null });
+});
+
+insuranceRouter.patch('/integration/settings', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const b = req.body || {};
+  const changes: string[] = [];
+  if (b.enabled !== undefined) { await setSetting('integration.enabled', b.enabled ? '1' : '0', s.username); changes.push('enabled'); }
+  if (b.mode !== undefined) {
+    if (!['mock', 'live'].includes(String(b.mode))) { res.status(400).json({ error: 'Mod yalnız mock veya live olabilir.' }); return; }
+    await setSetting('integration.mode', String(b.mode), s.username); changes.push('mode');
+  }
+  if (b.coreUrl !== undefined) { const u = str(b.coreUrl, 200) || ''; if (u && !/^https?:\/\//.test(u)) { res.status(400).json({ error: 'Core URL http(s) olmalıdır.' }); return; } await setSetting('integration.core_url', u, s.username); changes.push('coreUrl'); }
+  if (b.replayWindowSec !== undefined) { const v = intIn(b.replayWindowSec, 30, 3600); if (v === null) { res.status(400).json({ error: 'Replay penceresi 30-3600 sn olmalıdır.' }); return; } await setSetting('integration.replay_window_sec', String(v), s.username); changes.push('replayWindowSec'); }
+  if (b.maxAttempts !== undefined) { const v = intIn(b.maxAttempts, 1, 10); if (v === null) { res.status(400).json({ error: 'Maks deneme 1-10 olmalıdır.' }); return; } await setSetting('integration.max_attempts', String(v), s.username); changes.push('maxAttempts'); }
+  if (b.secret !== undefined) { const sec = str(b.secret, 200); if (!sec || sec.length < 16) { res.status(400).json({ error: 'Sır en az 16 karakter olmalıdır.' }); return; } await setSetting('integration.secret', sec, s.username); changes.push('secret'); }
+  audit('insurance.integration.settings_updated', { changes }, { actor: s.username });
+  const st = await integrationSettings();
+  res.json({ ok: true, changes, settings: { enabled: st.enabled, mode: st.mode, coreUrl: st.coreUrl, replayWindowSec: st.replayWindowSec, maxAttempts: st.maxAttempts, secretMasked: st.secret ? maskSecret(st.secret) : null } });
+});
+
+insuranceRouter.post('/integration/secret/rotate', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const secret = randomBytes(32).toString('base64url');
+  await setSetting('integration.secret', secret, s.username);
+  audit('insurance.integration.secret_rotated', {}, { actor: s.username });
+  res.json({ ok: true, secret, note: 'Sır yalnız bu yanıtta bir kez gösterilir — Core tarafına güvenli kanaldan aktarın.' });
+});
+
+insuranceRouter.get('/integration/inbox', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const status = str(req.query.status, 20);
+  const rows = (status ? await db.db.prepare('SELECT * FROM insurance_inbox_events WHERE status=? ORDER BY created_at DESC LIMIT 100').all(status) : await db.db.prepare('SELECT * FROM insurance_inbox_events ORDER BY created_at DESC LIMIT 100').all()) as RfqRec[];
+  res.json({ total: rows.length, inbox: rows.map(r => ({ id: r.id, eventId: r.event_id, eventType: r.event_type, occurredAt: r.occurred_at, signatureValid: !!Number(r.signature_valid), status: r.status, note: r.note, processedAt: r.processed_at, createdAt: r.created_at, payload: r.payload })) });
+});
+
+insuranceRouter.get('/integration/outbox', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const status = str(req.query.status, 20);
+  const rows = (status ? await db.db.prepare('SELECT * FROM insurance_outbox_events WHERE status=? ORDER BY created_at DESC LIMIT 100').all(status) : await db.db.prepare('SELECT * FROM insurance_outbox_events ORDER BY created_at DESC LIMIT 100').all()) as RfqRec[];
+  res.json({ total: rows.length, outbox: rows.map(r => ({ id: r.id, eventType: r.event_type, entityType: r.entity_type, entityId: r.entity_id, status: r.status, attempts: r.attempts, lastError: r.last_error, deliveredAt: r.delivered_at, createdAt: r.created_at, payload: r.payload })) });
+});
+
+insuranceRouter.get('/integration/jobs', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const status = str(req.query.status, 20);
+  const rows = (status ? await db.db.prepare('SELECT * FROM insurance_job_queue WHERE status=? ORDER BY created_at DESC LIMIT 100').all(status) : await db.db.prepare('SELECT * FROM insurance_job_queue ORDER BY created_at DESC LIMIT 100').all()) as RfqRec[];
+  res.json({ total: rows.length, jobs: rows.map(r => ({ id: r.id, type: r.type, status: r.status, attempts: r.attempts, maxAttempts: r.max_attempts, nextRunAt: r.next_run_at, lastError: r.last_error, createdAt: r.created_at, payload: r.payload })) });
+});
+
+insuranceRouter.post('/integration/jobs/run', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const run = await runDueJobs(intIn(req.body?.limit, 1, 100) ?? 20);
+  audit('insurance.integration.jobs_run', run, { actor: s.username });
+  res.json({ ok: true, ...run });
+});
+
+insuranceRouter.post('/integration/outbox/:id/requeue', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const ob = await db.db.prepare('SELECT id, status FROM insurance_outbox_events WHERE id=?').get(String(req.params.id)) as RfqRec | undefined;
+  if (!ob) { res.status(404).json({ error: 'Outbox kaydı bulunamadı.' }); return; }
+  if (!['failed', 'dead'].includes(String(ob.status))) { res.status(400).json({ error: 'Yalnız failed/dead olaylar yeniden kuyruğa alınabilir.' }); return; }
+  const st = await integrationSettings();
+  await db.db.prepare("UPDATE insurance_outbox_events SET status='pending', attempts=0, last_error=NULL WHERE id=?").run(String(ob.id));
+  const jobId = await enqueueJob('outbox.dispatch', { outboxId: String(ob.id) }, s.username, st.maxAttempts);
+  audit('insurance.integration.outbox_requeued', { outboxId: String(ob.id) }, { actor: s.username });
+  res.json({ ok: true, jobId });
+});
+
+insuranceRouter.post('/integration/test-dispatch', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const outboxId = await enqueueOutbox('integration.test', 'system', 'core', { note: str(req.body?.note, 200) || 'Entegrasyon test olayı', at: new Date().toISOString() }, s.username);
+  audit('insurance.integration.test_dispatched', { outboxId }, { actor: s.username });
+  res.json({ ok: true, outboxId });
+});
+
+insuranceRouter.get('/integration/events', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const dir = str(req.query.direction, 10);
+  const rows = (dir === 'inbound' || dir === 'outbound'
+    ? await db.db.prepare('SELECT * FROM insurance_api_events WHERE direction=? ORDER BY created_at DESC LIMIT 100').all(dir)
+    : await db.db.prepare('SELECT * FROM insurance_api_events ORDER BY created_at DESC LIMIT 100').all()) as RfqRec[];
+  res.json({ total: rows.length, events: rows.map(r => ({ id: r.id, direction: r.direction, endpoint: r.endpoint, eventId: r.event_id, eventType: r.event_type, signatureValid: r.signature_valid === null ? null : !!Number(r.signature_valid), statusCode: r.status_code, responseSummary: r.response_summary, error: r.error, createdAt: r.created_at })) });
 });
 
 export { insuranceRouter };

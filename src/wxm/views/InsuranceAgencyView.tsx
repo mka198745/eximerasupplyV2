@@ -14,7 +14,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Building2, Plus, RefreshCw, Users, Activity, Search,
-  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell, BadgeCheck as CertIcon,
+  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell, BadgeCheck as CertIcon, Plug, RotateCw, Play,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -41,6 +41,18 @@ interface PolicyDetail extends PolicyRow { endorsements?: { id: string; endorsem
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
 interface NotifRow { id: string; event: string; entityType: string; entityId: string | null; title: string; body: string | null; emailStatus: string; readAt: string | null; createdAt: string }
 interface TaskRow { id: string; assignedTo: string; entityType: string | null; entityId: string | null; title: string; dueAt: string | null; status: string; createdBy: string | null; createdAt: string }
+interface IntegOverview {
+  settings: { enabled: boolean; mode: 'mock' | 'live'; coreUrl: string; replayWindowSec: number; maxAttempts: number; hasSecret: boolean; secretMasked: string | null };
+  inbox: Record<string, number>; outbox: Record<string, number>; jobs: Record<string, number>;
+  apiEvents24h: number;
+  lastInbound: { at: string; endpoint: string; statusCode: number; eventType: string | null } | null;
+  lastOutbound: { at: string; endpoint: string; statusCode: number; eventType: string | null } | null;
+  supportedInboundTypes: string[];
+}
+interface IntegInboxRow { id: string; eventId: string; eventType: string; occurredAt: string | null; signatureValid: boolean; status: string; note: string | null; processedAt: string | null; createdAt: string }
+interface IntegOutboxRow { id: string; eventType: string; entityType: string; entityId: string; status: string; attempts: number; lastError: string | null; deliveredAt: string | null; createdAt: string }
+interface IntegJobRow { id: string; type: string; status: string; attempts: number; maxAttempts: number; nextRunAt: string | null; lastError: string | null; createdAt: string }
+interface IntegEventRow { id: string; direction: string; endpoint: string; eventId: string | null; eventType: string | null; signatureValid: boolean | null; statusCode: number; responseSummary: string | null; error: string | null; createdAt: string }
 interface CertRow { id: string; certNo: string; policyNo: string; agencyName: string; shipmentRef: string | null; status: string; statusLabel: string; docId: string | null; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null; createdAt: string }
 interface AssistTrk { expiringPolicies: { policyNo: string; endDate: string; status: string; agencyName: string }[]; shipmentsWithoutPolicy: { shipmentRef: string; commodity: string | null; insuranceStatus: string; estLoadDate: string | null }[]; missingCertificates: { policyNo: string; status: string; agencyName: string }[]; pendingEndorsements: { endorsementNo: string; status: string; policyNo: string }[]; claimWaiting: { claimNo: string; status: string; daysOpen: number }[]; note: string }
 interface DashStats { agenciesTotal: number; agenciesActive: number; rfqsOpen: number; rfqsAwarded: number; quotesSubmitted: number; quotesSelected: number; policiesActive: number; policiesIssued: number; requestsTotal?: number; requestsNew?: number; quotesAwaiting?: number; revisionsPending?: number; policiesPreparation?: number; shipmentsInTransit?: number; policiesExpiring?: number; claimsOpen?: number; missingDocs?: number }
@@ -117,7 +129,7 @@ const emptyEndorseForm = () => ({ type: 'route', reason: '', oldValue: '', newVa
 const emptyClaimForm = () => ({ claimDate: '', shipmentRef: '', description: '', estimatedAmount: '', currency: 'USD' });
 
 export function InsuranceAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar' | 'entegrasyon'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4000); };
 
@@ -149,6 +161,13 @@ export function InsuranceAgencyView() {
   const [sendNote, setSendNote] = useState('');
   const [assistTrk, setAssistTrk] = useState<AssistTrk | null>(null);
   const [certs, setCerts] = useState<CertRow[]>([]);
+  /* v54 FAZ D — Core entegrasyon */
+  const [integ, setInteg] = useState<IntegOverview | null>(null);
+  const [integForm, setIntegForm] = useState<{ enabled: boolean; mode: 'mock' | 'live'; coreUrl: string; replayWindowSec: number; maxAttempts: number } | null>(null);
+  const [integInbox, setIntegInbox] = useState<IntegInboxRow[]>([]);
+  const [integOutbox, setIntegOutbox] = useState<IntegOutboxRow[]>([]);
+  const [integJobs, setIntegJobs] = useState<IntegJobRow[]>([]);
+  const [integEvents, setIntegEvents] = useState<IntegEventRow[]>([]);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -177,6 +196,7 @@ export function InsuranceAgencyView() {
       setAssistTrk(atk);
       const cts = await apiRequest('/api/insurance/certificates');
       setCerts(cts.certificates || []);
+      if (tab === 'entegrasyon') await loadInteg();
       const al = await apiRequest('/api/insurance/tracking/alerts');
       setAlerts(al.alerts || []);
       const au = await apiRequest('/api/insurance/audit?pageSize=40');
@@ -228,6 +248,23 @@ export function InsuranceAgencyView() {
     catch (e) { notify('err', e instanceof Error ? e.message : 'İşlem hatası'); }
   };
 
+  /* v54 — Core entegrasyon yükleyici */
+  const loadInteg = async () => {
+    try {
+      const ov = await apiRequest('/api/insurance/integration/overview') as IntegOverview;
+      setInteg(ov);
+      setIntegForm({ enabled: ov.settings.enabled, mode: ov.settings.mode, coreUrl: ov.settings.coreUrl, replayWindowSec: ov.settings.replayWindowSec, maxAttempts: ov.settings.maxAttempts });
+      const [ib, ob, jb, ev] = await Promise.all([
+        apiRequest('/api/insurance/integration/inbox') as Promise<{ inbox: IntegInboxRow[] }>,
+        apiRequest('/api/insurance/integration/outbox') as Promise<{ outbox: IntegOutboxRow[] }>,
+        apiRequest('/api/insurance/integration/jobs') as Promise<{ jobs: IntegJobRow[] }>,
+        apiRequest('/api/insurance/integration/events') as Promise<{ events: IntegEventRow[] }>,
+      ]);
+      setIntegInbox(ib.inbox || []); setIntegOutbox(ob.outbox || []); setIntegJobs(jb.jobs || []); setIntegEvents(ev.events || []);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'Entegrasyon yüklenemedi'); }
+  };
+  useEffect(() => { if (tab === 'entegrasyon') void loadInteg(); }, [tab]);
+
   const createRfq = () => act(async () => {
     const body = { ...rfqForm, cargoValue: rfqForm.cargoValue || undefined, requestedLimit: rfqForm.requestedLimit || undefined };
     const r = await apiRequest('/api/insurance/rfqs', { method: 'POST', body: JSON.stringify(body) }) as { id: string };
@@ -261,7 +298,7 @@ export function InsuranceAgencyView() {
       {flash && <div className={cn('rounded-lg border px-4 py-2 text-sm', flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800')}>{flash.text}</div>}
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar']] as const).map(([k, l]) => (
+        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar'], ['entegrasyon', 'Core Entegrasyon']] as const).map(([k, l]) => (
           <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -1069,6 +1106,68 @@ export function InsuranceAgencyView() {
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'entegrasyon' && (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">EXIMERA Core entegrasyon sözleşmesi (§24.14): Core → sigorta webhook'u HMAC imza + timestamp (replay penceresi) + event_id idempotency ile gelir → inbox → iş kuyruğu → işleme → outbox onayı → mock/canlı teslim → API olay günlüğü. Ayarlar yalnız iç birimde.</p>
+          {!integ || !integForm ? <div className={card}><p className="text-sm text-slate-400">Yükleniyor…</p></div> : <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className={card}><p className="text-xs uppercase text-slate-400">Inbox</p>{Object.entries(integ.inbox).map(([k, v]) => <p key={k} className="text-sm">{k}: <b>{v}</b></p>) || null}{!Object.keys(integ.inbox).length && <p className="text-sm text-slate-300">boş</p>}</div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">Outbox</p>{Object.entries(integ.outbox).map(([k, v]) => <p key={k} className="text-sm">{k}: <b>{v}</b></p>)}{!Object.keys(integ.outbox).length && <p className="text-sm text-slate-300">boş</p>}</div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">İş Kuyruğu</p>{Object.entries(integ.jobs).map(([k, v]) => <p key={k} className="text-sm">{k}: <b>{v}</b></p>)}{!Object.keys(integ.jobs).length && <p className="text-sm text-slate-300">boş</p>}</div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">API Olayları (24s)</p><p className="text-lg font-bold text-slate-800">{integ.apiEvents24h}</p><p className="text-xs text-slate-400">son gelen: {integ.lastInbound ? `${integ.lastInbound.eventType || '—'} · ${integ.lastInbound.statusCode}` : '—'}</p></div>
+            </div>
+            <div className={card}>
+              <h4 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Plug className="h-4 w-4" /> Entegrasyon Ayarları {integ.settings.secretMasked && <span className="ml-2 rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-normal">Sır: {integ.settings.secretMasked}</span>}</h4>
+              <div className="grid gap-2 sm:grid-cols-5">
+                <label className="flex items-center gap-2 text-xs font-semibold text-slate-600"><input type="checkbox" checked={integForm.enabled} onChange={e => setIntegForm({ ...integForm, enabled: e.target.checked })} /> Etkin</label>
+                <label className="text-xs font-semibold text-slate-600">Mod<select className={cn(inp, 'mt-0.5')} value={integForm.mode} onChange={e => setIntegForm({ ...integForm, mode: e.target.value as 'mock' | 'live' })}><option value="mock">mock (adapter)</option><option value="live">live (HTTP)</option></select></label>
+                <label className="text-xs font-semibold text-slate-600">Core URL<input className={cn(inp, 'mt-0.5')} placeholder="https://core.eximera…" value={integForm.coreUrl} onChange={e => setIntegForm({ ...integForm, coreUrl: e.target.value })} /></label>
+                <label className="text-xs font-semibold text-slate-600">Replay Penceresi (sn)<input type="number" min={30} max={3600} className={cn(inp, 'mt-0.5')} value={integForm.replayWindowSec} onChange={e => setIntegForm({ ...integForm, replayWindowSec: Number(e.target.value) })} /></label>
+                <label className="text-xs font-semibold text-slate-600">Maks Deneme<input type="number" min={1} max={10} className={cn(inp, 'mt-0.5')} value={integForm.maxAttempts} onChange={e => setIntegForm({ ...integForm, maxAttempts: Number(e.target.value) })} /></label>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/integration/settings', { method: 'PATCH', body: JSON.stringify(integForm) }); void loadInteg(); }, 'Entegrasyon ayarları kaydedildi')}>Ayarları Kaydet</button>
+                <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => act(async () => { const sec = window.prompt('Entegrasyon sırrı (min 16 karakter):'); if (!sec) return; await apiRequest('/api/insurance/integration/settings', { method: 'PATCH', body: JSON.stringify({ secret: sec }) }); void loadInteg(); }, 'Entegrasyon sırrı tanımlandı')}>Sır Tanımla</button>
+                <button className={cn(btn, 'border border-amber-300 bg-amber-50 text-amber-800')} onClick={() => act(async () => { const r = await apiRequest('/api/insurance/integration/secret/rotate', { method: 'POST', body: '{}' }) as { secret: string }; window.prompt('Yeni sır (bir kez gösterilir — Core tarafına güvenli kanaldan aktarın):', r.secret); void loadInteg(); }, 'Sır yenilendi')}>Sır Yenile</button>
+                <button className={cn(btn, 'border border-blue-300 bg-blue-50 text-blue-800')} onClick={() => act(async () => { await apiRequest('/api/insurance/integration/test-dispatch', { method: 'POST', body: '{}' }); await apiRequest('/api/insurance/integration/jobs/run', { method: 'POST', body: '{}' }); void loadInteg(); }, 'Test olayı kuyruğa alındı ve teslim edildi')}>Test Dispatch</button>
+                <button className={cn(btn, 'border border-emerald-300 bg-emerald-50 text-emerald-700')} onClick={() => act(async () => { await apiRequest('/api/insurance/integration/jobs/run', { method: 'POST', body: '{}' }); void loadInteg(); }, 'Bekleyen işler koştu')}>İşleri Çalıştır</button>
+              </div>
+              <p className="mt-2 text-xs text-slate-400">Desteklenen gelen olay türleri: {integ.supportedInboundTypes.join(', ')} · mod={integ.settings.mode} · pencere={integ.settings.replayWindowSec}sn · maks deneme={integ.settings.maxAttempts}</p>
+            </div>
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div className={card}>
+                <h4 className="mb-2 text-sm font-bold text-slate-700">Inbox — Core → Sigorta (son 100)</h4>
+                <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left uppercase text-slate-400"><th className="py-1.5">Event</th><th>Tür</th><th>Durum</th><th>Not</th></tr></thead><tbody>
+                  {integInbox.map(r => <tr key={r.id} className="border-b border-slate-100"><td className="py-1 font-mono">{r.eventId.slice(0, 10)}…</td><td>{r.eventType}</td><td><span className={cn('rounded-full border px-1.5', r.status === 'processed' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : r.status === 'ignored' ? 'border-slate-200 bg-slate-50 text-slate-500' : 'border-amber-200 bg-amber-50 text-amber-700')}>{r.status}</span></td><td className="text-slate-500">{r.note || '—'}</td></tr>)}
+                  {!integInbox.length && <tr><td colSpan={4} className="py-3 text-center text-slate-400">Kayıt yok.</td></tr>}
+                </tbody></table></div>
+              </div>
+              <div className={card}>
+                <h4 className="mb-2 text-sm font-bold text-slate-700">Outbox — Sigorta → Core (son 100)</h4>
+                <div className="max-h-64 overflow-y-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left uppercase text-slate-400"><th className="py-1.5">Tür</th><th>Durum</th><th>Deneme</th><th></th></tr></thead><tbody>
+                  {integOutbox.map(r => <tr key={r.id} className="border-b border-slate-100"><td className="py-1">{r.eventType}</td><td><span className={cn('rounded-full border px-1.5', r.status === 'sent' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : r.status === 'dead' ? 'border-red-200 bg-red-50 text-red-700' : r.status === 'failed' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-blue-200 bg-blue-50 text-blue-700')}>{r.status}</span></td><td>{r.attempts}</td><td className="text-right">{(r.status === 'failed' || r.status === 'dead') && <button className={cn(btn, 'border border-slate-300')} onClick={() => act(async () => { await apiRequest(`/api/insurance/integration/outbox/${r.id}/requeue`, { method: 'POST', body: '{}' }); void loadInteg(); }, 'Outbox olayı yeniden kuyruğa alındı')}>Yeniden</button>}</td></tr>)}
+                  {!integOutbox.length && <tr><td colSpan={4} className="py-3 text-center text-slate-400">Kayıt yok.</td></tr>}
+                </tbody></table></div>
+              </div>
+              <div className={card}>
+                <h4 className="mb-2 text-sm font-bold text-slate-700">İş Kuyruğu — retry + dead-letter</h4>
+                <div className="max-h-56 overflow-y-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left uppercase text-slate-400"><th className="py-1.5">Tip</th><th>Durum</th><th>Deneme</th><th>Sonraki</th></tr></thead><tbody>
+                  {integJobs.map(r => <tr key={r.id} className="border-b border-slate-100"><td className="py-1">{r.type}</td><td><span className={cn('rounded-full border px-1.5', r.status === 'done' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : r.status === 'dead' ? 'border-red-200 bg-red-50 text-red-700' : r.status === 'queued' ? 'border-blue-200 bg-blue-50 text-blue-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>{r.status}</span></td><td>{r.attempts}/{r.maxAttempts}</td><td className="text-slate-500">{r.nextRunAt ? r.nextRunAt.slice(11, 19) : '—'}{r.lastError ? ` · ${r.lastError.slice(0, 40)}` : ''}</td></tr>)}
+                  {!integJobs.length && <tr><td colSpan={4} className="py-3 text-center text-slate-400">Kayıt yok.</td></tr>}
+                </tbody></table></div>
+              </div>
+              <div className={card}>
+                <h4 className="mb-2 text-sm font-bold text-slate-700">API Olay Günlüğü (son 100)</h4>
+                <div className="max-h-56 overflow-y-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left uppercase text-slate-400"><th className="py-1.5">Yön</th><th>Uç</th><th>HTTP</th><th>Özet</th></tr></thead><tbody>
+                  {integEvents.map(r => <tr key={r.id} className="border-b border-slate-100"><td className="py-1">{r.direction === 'inbound' ? '↓' : '↑'}</td><td className="font-mono">{r.endpoint.slice(0, 28)}</td><td className={r.statusCode >= 400 ? 'text-red-600 font-bold' : 'text-emerald-600'}>{r.statusCode}</td><td className="text-slate-500">{r.error || r.responseSummary || '—'}</td></tr>)}
+                  {!integEvents.length && <tr><td colSpan={4} className="py-3 text-center text-slate-400">Kayıt yok.</td></tr>}
+                </tbody></table></div>
+              </div>
+            </div>
+          </>}
         </div>
       )}
 

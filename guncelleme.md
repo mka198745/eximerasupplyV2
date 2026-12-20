@@ -2738,3 +2738,55 @@ denetim izi olayları.
 
 **FAZ D (v54):** EXIMERA Core entegrasyonu (§20 sistem tabloları, §24.14) — analiz doc
 FAZ D listesine göre. Yenileme akışı FAZ E sonrası ayrı turda (karar 2026-12-19).
+
+---
+
+## 46) v54 — FAZ D: EXIMERA Core entegrasyonu (webhook + kuyruk + mock adapter)
+
+**Tarih:** 2026-12-20 · **Kapsam:** Analiz doc FAZ D (§20 sistem tabloları, §24.14/§24.16)
+
+### 46.1) Ne eklendi
+
+- **Şema v6 (5 tablo):** `insurance_api_events` (gelen/giden API günlüğü, imza geçerliliği,
+  durum kodu), `insurance_inbox_events` (**event_id UNIQUE** — idempotent işleme),
+  `insurance_outbox_events` (Core'a giden olaylar), `insurance_job_queue` (retry +
+  dead-letter), `insurance_settings` (anahtar/değer, admin-only). `mysqlStore.ts` MySQL
+  paralel DDL'i de v6'ya yükseltildi (bkz. §24.16 hazırlık raporu —
+  `MASTER-PROMPT-SIGORTA-ACENTESI-REVIZE.md`).
+- **Inbound webhook:** `POST /api/insurance/integration/inbound` — oturum muafiyeti
+  (router middleware), `x-ins-signature: t=<epoch-ms>,v1=<hex>` — HMAC-SHA256(secret,
+  "t.raw"), replay penceresi (varsayılan 300 sn, 30–3600 aralığı), `timingSafeEqual`.
+  event_id tekrarı → `200 {deduped:true}` (ikinci kayıt açılmaz). Desteklenen türler:
+  `core.ping`, `shipment.updated` (gerçek sevkiyata olay + Core'a ack; uydurma ref →
+  ignored), `request.cancelled` (ignored — insan kararı, §9.2). Bilinen tür dışı → ignored.
+- **Job kuyruğu:** `inbox.process` + `outbox.dispatch`; retry backoff 2000·2^attempts ms;
+  `attempts >= max_attempts` → dead-letter (+ outbox 'dead' kaydı); `POST
+  /integration/outbox/:id/requeue` ile kurtarma (attempts sıfırlanır).
+- **Adapter:** `mock` (teslim anında 'sent' + api_events kaydı) ve `live` (`POST
+  {coreUrl}/events` + imza başlığı). Entegrasyon kapalıyken outbox pending bekletilir.
+- **Outbound kancaları (4):** quote.submitted, policy.issued, claim.reported,
+  shipment.updated — minimal/anonim payload.
+- **Yönetim uçları (hepsi requireInternal — acente erişimi yok):** overview, settings
+  GET/PATCH, secret/rotate (32B base64url; yalnız rotate yanıtında bir kez döner, API
+  yüzeyinde maskeli), inbox/outbox/jobs/events listeleri, jobs/run, outbox requeue,
+  test-dispatch.
+- **UI:** admin Sigorta Acentesi → yeni **Entegrasyon** sekmesi: ayar formu, sır yenileme,
+  kuyruk çalıştırma, test gönderimi, 4 stat (inbox bekleyen / outbox bekleyen / job
+  kuyruğu / son 24s API çağrısı) + 4 tablo kartı.
+- **Denetim izi (6 yeni olay):** insurance.integration.{inbound_received,
+  settings_updated, secret_rotated, jobs_run, outbox_requeued, test_dispatched}.
+
+### 46.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ N (+33 check): **220/220, idempotent** (iki koşum). Kapsam:
+acente 403; sır rotate + maskeleme; yanlış imza → 401 (+api_events invalid); replay dışı
+→ 401; core.ping işlendi; aynı event_id dedupe; shipment.updated → sevkiyat olayı + ack
+outbox + Core durum güncellemesi (sigorta durumu ayrı — §11.2); bilinmeyen tür ignored;
+quote.submitted/policy.issued/claim.reported kancaları mock teslim; live mod erişilemez
+Core → retry → dead-letter → requeue → mock restore → sent; api_events gelen+giden+401
+kayıtları; overview; 6 denetim olayı.
+
+### 46.3) Sonraki faz
+
+**FAZ E:** analiz doc FAZ E listesine göre. Yenileme (revizyon) akışı FAZ E sonrası ayrı
+turda (karar 2026-12-19).

@@ -296,3 +296,25 @@ sertifika no EXM-ICRT-2026-000001; atama expired → RFQ expired.
 bilet yok/çöp/yanlış amaç 401; passkey options/verify-400; MFA bayrağı true→false;
 profil + davet + kendi hesabı 400 + rol 403 + parola reset; mute → rfq7'ye bildirim düşmez;
 rapor USD 70975 + CSV + XLSX; tracking insurer/mode + sevkiyat insurer/air/closed filtreleri.
+
+# v54 güncellemesi — FAZ D (Core entegrasyonu) uç/denetim envanteri
+
+**Yeni uçlar** (tümü requireInternal; acente → 403; tek istisna inbound webhook):
+
+| Uç | Yöntem | Not |
+|---|---|---|
+| /api/insurance/integration/inbound | POST | **Oturum muaf** — HMAC imza + replay penceresi; event_id UNIQUE dedupe |
+| /api/insurance/integration/overview | GET | ayar özeti + sayaçlar + son gelen/giden |
+| /api/insurance/integration/settings | GET / PATCH | admin-only; replay 30–3600, max_attempts 1–10, secret ≥16 |
+| /api/insurance/integration/secret/rotate | POST | 32B base64url; bir kez döner, yüzeyde maskeli |
+| /api/insurance/integration/inbox·outbox·jobs·events | GET | kayıt listeleri |
+| /api/insurance/integration/jobs/run | POST | due job'ları senkron çalıştırır |
+| /api/insurance/integration/outbox/:id/requeue | POST | failed/dead → pending, attempts=0 |
+| /api/insurance/integration/test-dispatch | POST | integration.test olayı kuyruğa |
+
+**Yeni denetim olayları (6):** insurance.integration.inbound_received, settings_updated,
+secret_rotated, jobs_run, outbox_requeued, test_dispatched (+outbox.enqueue_failed).
+
+**Güvenlik notları:** imza doğrulama timingSafeEqual; replay penceresi ayarlanabilir;
+raw gövde `JSON.stringify(req.body)` — imza payload'un byte'larına bağlı; hatalı imza
+api_events'te signature_valid=0 ile günlükte. Smoke kanıtı: FAZ N, 220/220 idempotent.

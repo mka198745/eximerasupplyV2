@@ -645,6 +645,37 @@ export class MySQLStore {
         username VARCHAR(100) PRIMARY KEY, agency_id VARCHAR(64) NULL,
         muted_events TEXT NOT NULL, updated_at VARCHAR(30) NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_api_events(
+        id VARCHAR(64) PRIMARY KEY, direction VARCHAR(10) NOT NULL, endpoint VARCHAR(120) NOT NULL,
+        event_id VARCHAR(80) NULL, event_type VARCHAR(80) NULL, signature_valid INT NULL,
+        status_code INT NOT NULL, request_hash VARCHAR(80) NULL, response_summary VARCHAR(300) NULL,
+        error VARCHAR(300) NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_api_events_dir (direction, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_inbox_events(
+        id VARCHAR(64) PRIMARY KEY, event_id VARCHAR(80) NOT NULL UNIQUE, event_type VARCHAR(80) NOT NULL,
+        occurred_at VARCHAR(30) NULL, payload MEDIUMTEXT NOT NULL, signature_valid INT NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL DEFAULT 'received', note VARCHAR(300) NULL, processed_at VARCHAR(30) NULL,
+        created_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_outbox_events(
+        id VARCHAR(64) PRIMARY KEY, event_type VARCHAR(80) NOT NULL, entity_type VARCHAR(40) NOT NULL,
+        entity_id VARCHAR(64) NOT NULL, payload MEDIUMTEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending', attempts INT NOT NULL DEFAULT 0,
+        last_error VARCHAR(300) NULL, delivered_at VARCHAR(30) NULL, created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_outbox_status (status, created_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_job_queue(
+        id VARCHAR(64) PRIMARY KEY, type VARCHAR(60) NOT NULL, payload MEDIUMTEXT NOT NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'queued', attempts INT NOT NULL DEFAULT 0,
+        max_attempts INT NOT NULL DEFAULT 5, next_run_at VARCHAR(30) NULL, last_error VARCHAR(300) NULL,
+        created_by VARCHAR(100) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_jobs_due (status, next_run_at)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_settings(
+        ins_key VARCHAR(80) PRIMARY KEY, ins_value TEXT NOT NULL,
+        updated_by VARCHAR(100) NULL, updated_at VARCHAR(30) NOT NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
     // v50 — revize uyum kolonları + poliçe durum göçü
     for (const [t, c, d] of [

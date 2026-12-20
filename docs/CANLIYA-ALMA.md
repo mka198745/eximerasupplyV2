@@ -558,3 +558,20 @@ python3 scripts/v50_ins_smoke.py
 - **Raporlar:** portal → Raporlar sekmesi; CSV/Excel indirme oturumlu indirme akışıyla yapılır.
 - Doğrulama: admin Sigorta Acentesi → acente kartında MFA + Branş çipi; portal → Ayarlar.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **187/187** (idempotent).
+
+# v54 güncellemesi — FAZ D (EXIMERA Core entegrasyonu)
+
+- **Yeni:** admin Sigorta Acentesi → **Entegrasyon** sekmesi. Ayarlar: enabled, mode
+  (mock/live), Core URL, replay penceresi (30–3600 sn), maks deneme (1–10). **Sır:** rotate
+  ile üretilir, yalnız o yanıtta bir kez gösterilir — hemen güvenli yere alınır; arayüzde
+  maskeli. Butonlar: Kaydet, Sır Yenile, Kuyruk Çalıştır, Test Gönder, Yenile.
+- **Core tarafı sözleşme:** `POST {adres}/api/insurance/integration/inbound` — oturumsuz
+  (webhook muafiyeti), başlık `x-ins-signature: t=<epoch-ms>,v1=HMAC_SHA256(secret,"t.raw")`;
+  gövde `{eventId, type, occurredAt?, payload?}`; aynı eventId idempotent (dedupe).
+  Beklenen olaylar: core.ping, shipment.updated, request.cancelled.
+- **Kuyruk:** teslimatlar job kuyruğundan yürür; hata → backoff retry → dead-letter;
+  admin arayüzden requeue edebilir. Canlı moda geçmeden önce Test Gönder ile doğrulayın.
+- **Uyarı:** acente hesapları entegrasyon uçlarına erişemez (403). Mock mod teslimatı
+  kayda alır, dışarıye istek göndermez — canlıya almadan önce mode=live + gerçek Core URL.
+- Doğrulama: admin → Entegrasyon sekmesi → Test Gönder → Kuyruk Çalıştır → outbox 'sent'.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **220/220** (idempotent).

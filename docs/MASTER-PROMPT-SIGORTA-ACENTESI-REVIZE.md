@@ -1389,6 +1389,34 @@ FAZ 11 – Test ve production
 17. Mevcut çalışan proje incelenmeden kod değişikliği yapılmaz.
 18. Her faz test edilmeden sonraki faza geçilmez.
 
+### 24.16) MySQL hazırlık raporu — Core entegrasyon tabloları (v54, kural 16 uyumu)
+
+Şema v6'nın beş yeni tablosu iki katmanda paralel tanımlıdır: `database.ts` (node:sqlite
+migration, v6) ve `mysqlStore.ts` (MySQL DDL). Farklar ve eşleme:
+
+| SQLite (gerçek) | MySQL (hazırlık) | Not |
+|---|---|---|
+| TEXT payload | MEDIUMTEXT | webhook/olay gövdeleri (≤16 MB payı) |
+| INTEGER signature_valid/status_code/attempts | INT | aynı anlambilim |
+| TEXT created_at (ISO-8601 string) | VARCHAR(30) | portal standardı: zaman alanları ISO string; MySQL'de DATETIME'a çevrim opsiyonel |
+| PRIMARY KEY (id TEXT) | id VARCHAR(64) PRIMARY KEY | nanoid/uuid uzunluğu |
+| `key` (rezerv kelime riski) | **ins_key** VARCHAR(80) PK + **ins_value** TEXT | `key` MySQL rezerv kelimesi — sütun adı ins_key/ins_value |
+| event_id TEXT UNIQUE | event_id VARCHAR(80) NOT NULL UNIQUE | idempotency sözleşmesi her iki katmanda |
+
+**İndeksler (MySQL tarafında inline, SQLite'ta CREATE INDEX):**
+`idx_ins_api_events_dir(direction, created_at)`, `idx_ins_outbox_status(status,
+created_at)`, `idx_ins_jobs_due(status, next_run_at)`; `insurance_inbox_events.event_id`
+UNIQUE (dedupe taraması). Ek indeks gerekmez: outbox taraması status+created_at, job
+taraması status+next_run_at ile due seçimi yapılır.
+
+**Motor/karakter seti:** `ENGINE=InnoDB DEFAULT CHARSET=utf8mb4` — job kuyruğu denemeleri
+ve dedupe işlemleri transactional tutarlılık ister; utf8mb4 Türkçe/event türleri için.
+
+**Parite doğrulama yöntemi:** her migration iki katmanda aynı sıra ve aynı kolon
+anlambilimiyle yazılır; smoke temizliği (cleanup) integration tablolarını da silerek
+iki koşumlu idempotentliği bu tablolarda da kanıtlar. Geçişte tek adım: SQLite verisinin
+MySQL'e kopyalanması — DDL farkı yalnızca yukarıdaki tip/kolon adı eşlemesindedir.
+
 ## 25. NİHAİ HEDEF
 
 EXIMERA SUPPLY CHAIN için uluslararası emtia ticaretine uygun profesyonel bir Nakliyat Emtia Sigortası Teklif ve Takip Portalı geliştir.

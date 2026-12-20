@@ -319,7 +319,8 @@ function rfqForAgency(r: RfqRec) {
   };
 }
 function rfqForInternal(r: RfqRec) {
-  return { ...rfqForAgency(r), internalNotes: r.internal_notes, createdBy: r.created_by };
+  // v56 FAZ F — yenileme bağları yalnız iç yüzeyde (acente kaynak poliçe id'sini görmez)
+  return { ...rfqForAgency(r), internalNotes: r.internal_notes, createdBy: r.created_by, renewedFrom: r.renewed_from, renewedAt: r.renewed_at };
 }
 function quoteOut(r: RfqRec, agencyName?: string, coverages?: unknown[]) {
   return {
@@ -3338,6 +3339,71 @@ insuranceRouter.get('/integration/events', requireInternal, async (req, res) => 
     ? await db.db.prepare('SELECT * FROM insurance_api_events WHERE direction=? ORDER BY created_at DESC LIMIT 100').all(dir)
     : await db.db.prepare('SELECT * FROM insurance_api_events ORDER BY created_at DESC LIMIT 100').all()) as RfqRec[];
   res.json({ total: rows.length, events: rows.map(r => ({ id: r.id, direction: r.direction, endpoint: r.endpoint, eventId: r.event_id, eventType: r.event_type, signatureValid: r.signature_valid === null ? null : !!Number(r.signature_valid), statusCode: r.status_code, responseSummary: r.response_summary, error: r.error, createdAt: r.created_at })) });
+});
+
+
+/* ── v56 FAZ F — Yenileme (revizyon) akışı: poliçeden RFQ türetme (master §2 adım 11; BACKLOG ⚠4 minimal çözüm) ── */
+// Yenilenebilir poliçe durumları: düzenlenmiş/yürürlükte/zeyilnameli/süresi geçmiş/kapanmış.
+// Hazırlık-bekleme durumları yenilenemez (poliçe henüz gerçekleşmemiş — uydurma talep açılmaz).
+const INS_RENEWABLE_POLICY = new Set(['issued', 'active', 'endorsed', 'expired', 'closed']);
+const INS_RFQ_OPEN_STATUSES = "('draft','sent','viewed','in_preparation','quoted','under_evaluation','awarded')";
+const INS_OPEN_RENEWAL_SQL = 'SELECT id,rfq_no FROM insurance_rfqs WHERE renewed_from=? AND status IN ' + INS_RFQ_OPEN_STATUSES + ' ORDER BY created_at DESC LIMIT 1';
+type RenewalSrc = { id: string; policy_no: string; status: string; agency_id: string; currency: string; end_date: string;
+  src_rfq_no: string | null; src_title: string | null; commodity: string | null; product_desc: string | null; hs_code: string | null;
+  gtip_verified: number | null; transport_mode: string | null; incoterms: string | null;
+  origin_country: string | null; origin_city: string | null; origin_port: string | null;
+  dest_country: string | null; dest_city: string | null; dest_port: string | null; transit_countries: string | null; transit_route: string | null;
+  packing_type: string | null; container_type: string | null; package_count: number | null; container_count: number | null;
+  quantity: number | null; unit: string | null; net_weight_kg: number | null; weight_kg: number | null;
+  cargo_value: number | null; freight_value: number | null; other_charges: number | null;
+  valuation_method: string | null; requested_insured_value: number | null;
+  coverage_requested: string | null; requested_limit: number | null; special_notes: string | null; };
+
+insuranceRouter.get('/policies/:id/renewal', requireInternal, async (req, res) => {
+  const db = getInsuranceStore();
+  const p = await db.db.prepare('SELECT id,policy_no,end_date,status FROM insurance_policies WHERE id=?').get(String(req.params.id)) as RfqRec | undefined;
+  if (!p) { res.status(404).json({ error: 'Poliçe bulunamadı.' }); return; }
+  const open = await db.db.prepare('SELECT id,rfq_no,status,created_at FROM insurance_rfqs WHERE renewed_from=? AND status IN ' + INS_RFQ_OPEN_STATUSES + ' ORDER BY created_at DESC LIMIT 1').get(String(p.id)) as RfqRec | undefined;
+  res.json({ policyId: p.id, policyNo: p.policy_no, policyStatus: p.status, endDate: p.end_date, openRenewal: open ? { id: open.id, rfqNo: open.rfq_no, status: open.status, createdAt: open.created_at } : null });
+});
+
+insuranceRouter.post('/policies/:id/renew', requireInternal, async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const db = getInsuranceStore();
+  const p = await db.db.prepare(`SELECT p.id, p.policy_no, p.status, p.agency_id, p.currency, p.end_date, p.insured_value, p.coverage_limit,
+      r.rfq_no AS src_rfq_no, r.title AS src_title, r.commodity, r.product_desc, r.hs_code, r.gtip_verified, r.transport_mode, r.incoterms,
+      r.origin_country, r.origin_city, r.origin_port, r.dest_country, r.dest_city, r.dest_port, r.transit_countries, r.transit_route,
+      r.packing_type, r.container_type, r.package_count, r.container_count, r.quantity, r.unit, r.net_weight_kg, r.weight_kg,
+      r.cargo_value, r.freight_value, r.other_charges, r.valuation_method, r.requested_insured_value, r.coverage_requested, r.requested_limit, r.special_notes
+    FROM insurance_policies p JOIN insurance_rfqs r ON r.id=p.rfq_id WHERE p.id=?`).get(String(req.params.id)) as RenewalSrc | undefined;
+  if (!p) { res.status(404).json({ error: 'Poliçe bulunamadı.' }); return; }
+  if (!INS_RENEWABLE_POLICY.has(String(p.status))) { res.status(400).json({ error: `Bu durumdaki poliçe yenilenemez (${INS_POLICY_STATUS_LABELS[String(p.status)] || p.status}).` }); return; }
+  const open = await db.db.prepare(INS_OPEN_RENEWAL_SQL).get(String(p.id)) as RfqRec | undefined;
+  if (open) { res.status(409).json({ error: `Bu poliçenin açık bir yenileme talebi zaten var (${open.rfq_no}).`, existingRfqId: open.id, existingRfqNo: open.rfq_no }); return; }
+  const now = new Date().toISOString();
+  const id = randomUUID();
+  const title = (str(p.src_title, 180) || 'Sigorta Talebi') + ' — Yenileme (' + String(p.policy_no) + ')';
+  const renewalNote = `Yenileme — kaynak poliçe ${p.policy_no} (bitiş ${p.end_date}). Yeni dönem başlangıcı varsayılan olarak poliçe bitiş tarihi alındı; gerekirse düzenleyin.`;
+  let rfqNo = '';
+  await db.transaction(async () => {
+    rfqNo = await nextInsNo(db, 'insurance_rfqs', 'rfq_no', 'EXM-INS');
+    await db.db.prepare(`INSERT INTO insurance_rfqs(id,rfq_no,title,commodity,product_desc,hs_code,gtip_verified,transport_mode,incoterms,
+        origin_country,origin_city,origin_port,dest_country,dest_city,dest_port,transit_countries,transit_route,
+        packing_type,container_type,package_count,container_count,quantity,unit,net_weight_kg,weight_kg,
+        cargo_value,freight_value,other_charges,valuation_method,requested_insured_value,currency,coverage_requested,requested_limit,
+        voyage_start,special_notes,internal_notes,renewed_from,renewed_at,status,priority,created_by,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(id, rfqNo, title, p.commodity, p.product_desc, p.hs_code, p.gtip_verified, p.transport_mode, p.incoterms,
+        p.origin_country, p.origin_city, p.origin_port, p.dest_country, p.dest_city, p.dest_port, p.transit_countries, p.transit_route,
+        p.packing_type, p.container_type, p.package_count, p.container_count, p.quantity, p.unit, p.net_weight_kg, p.weight_kg,
+        p.cargo_value, p.freight_value, p.other_charges, p.valuation_method, p.requested_insured_value, String(p.currency),
+        p.coverage_requested, p.requested_limit, String(p.end_date), p.special_notes, renewalNote,
+        String(p.id), now, 'draft', 'normal', s.username, now, now);
+  });
+  audit('insurance.policy.renewed', { policyId: p.id, policyNo: p.policy_no, rfqId: id, rfqNo }, { agencyId: p.agency_id, actor: s.username });
+  // FAZ D kancası: yenileme talebi Core'a bildirilir (outbox — mock/live adapter'e göre teslim)
+  await fireOutbox('request.renewed', 'rfq', id, { rfqNo, policyNo: p.policy_no, currency: p.currency }, s.username);
+  res.json({ ok: true, id, rfqNo, policyNo: p.policy_no, sourceRfqNo: p.src_rfq_no });
 });
 
 export { insuranceRouter };

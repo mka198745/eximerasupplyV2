@@ -2843,3 +2843,50 @@ yüklenen DB ile smoke" kabul kriteri karşılandı.
 - **Yenileme (revizyon) akışı:** FAZ E sonrası ayrı tur (karar 2026-12-19).
 - BACKLOG: OCR (karar bekliyor), çok kalemli RFQ, harç ayrı kalem (S7), responsive
   grid-cols iyileştirmeleri.
+
+---
+
+## 48) v56 — FAZ F: Yenileme (revizyon) akışı — poliçeden RFQ türetme (§2 adım 11)
+
+**Tarih:** 2026-12-20 · **Karar:** BACKLOG ⚠4 için **minimal çözüm** uygulandı
+("poliçeden RFQ türet"); tam yenileme modülü talep edilirse bu zemin üzerine genişletilir.
+
+### 48.1) Ne eklendi
+
+- **Şema v7:** `insurance_rfqs` tablosuna `renewed_from` (kaynak poliçe id) ve `renewed_at`
+  (türetme zamanı) kolonları — `database.ts` (CREATE + ensureColumn, idempotent) ve
+  `mysqlStore.ts` (paralel DDL + ensureColumn) birlikte güncellendi.
+- **Uçlar (requireInternal):**
+  - `POST /api/insurance/policies/:id/renew` — kaynak poliçenin RFQ'sundan yeni taslak talep
+    türetir: başlık `<kaynak başlık> — Yenileme (<poliçe no>)`, emtia/GTİP/taşıma/Incoterms/
+    limanlar/ambalaj/miktar/mal bedeli/teminat istekleri **kopyalanır**; yeni dönem
+    başlangıcı = poliçe bitiş tarihi (voyage_start), kalan tarihler boş (admin doldurur);
+    `internal_notes`'a türetme kaydı yazılır. **Kurallar:** yalnız düzenlenmiş/yürürlükte/
+    zeyilnameli/süresi geçmiş/kapanmış poliçe yenilenir (hazırlık-bekleme durumu → 400);
+    aynı poliçede **açık** yenileme talebi varken ikinci türetim → 409 (mevcut RFQ no
+    döner); kapandı/iptal sonrası yeniden türetim serbest. Denetim izi
+    `insurance.policy.renewed` + FAZ D kancası `request.renewed` (outbox → Core).
+  - `GET /api/insurance/policies/:id/renewal` — poliçenin açık yenileme talebi (varsa).
+  - `renewedFrom/renewedAt` alanları yalnız iç yüzey serializer'ında (rfqForInternal);
+    acente yüzeyinde gösterilmez.
+- **UI:** admin Sigorta Acentesi → Poliçeler → poliçe detayında **"Poliçeden Talep Türet
+  (Yenile)"** butonu (onay diyaloğu ile — insan kararı, kural 12; başarıda Talepler
+  sekmesine geçip yeni RFQ'yu açar). Acente portalına bilinçli olarak buton eklenmedi
+  (talep oluşturma iç karar — kural 3).
+- **production-check:** migration beklentisi v7'ye yükseltildi (16/16 PASS).
+
+### 48.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ P (+13 check): **252/252, idempotent** (iki koşum). Kapsam:
+acente 403; türetim (EXM-INS-2026-000008; kopyalı emtia/GTİP/mal bedeli; voyage_start =
+2027-01-31 = poliçe bitişi; renewed_from bağlantısı); açık yenileme varken 409; renewal
+durum sorgusu; türetilen talebin normal dağıtımı (sent); `sent → under_evaluation →
+closed` sonrası yeniden türetim serbest (000009); audit + `request.renewed` Core kanca
+(mock teslim); temiz teslim durumu.
+
+### 48.3) Sonraki adımlar
+
+- Tam yenileme modülü (otomatik hatırlatıcılar, çok yıllık sözleşme, prim endeksleme)
+  yalnız talep edilirse: bu zemin (renewed_from bağları) üzerinden FAZ G+ planlanır.
+- BACKLOG'tan bu madde kapanmıştır; kalan: OCR, çok kalemli RFQ, harç ayrı kalem, mobil
+  grid-cols iyileştirmeleri.

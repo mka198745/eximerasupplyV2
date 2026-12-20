@@ -775,6 +775,47 @@ chk('noindex' in seo3.headers.get('X-Robots-Tag', ''), 'SEO: kök rota noindex (
 seo4 = api('GET', '/robots.txt', expect=None)
 chk('Disallow: /' in seo4.text, 'SEO: robots.txt tüm robotlara kapalı (Disallow: /)', seo4.text.replace(chr(10), ' | ')[:70])
 
+s('FAZ P — v56 FAZ F: Yenileme (revizyon) akışı — poliçeden RFQ türetme (§2 adım 11)')
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'enabled': True, 'mode': 'mock'}), headers=A)
+# P1 — acente yenileme başlatamaz (talep oluşturma İÇ karar — kural 3/12)
+pP1 = api('POST', f'/api/insurance/policies/{pid}/renew', expect=None, json_body=1, data='{}', headers=H1)
+chk(pP1.status_code == 403, 'acente → poliçeden talep türetme → 403 (iç birim kararı)', str(pP1.status_code))
+# P2 — türetme: kaynak RFQ verileri kopyalanır + yeni dönem başlangıcı = poliçe bitişi
+rn1 = api('POST', f'/api/insurance/policies/{pid}/renew', json_body=1, data='{}', headers=A).json()
+chk(rn1.get('rfqNo') == 'EXM-INS-2026-000008' and rn1.get('policyNo') == 'EXM-INP-2026-000001', 'yenileme RFQ türetildi (EXM-INS-2026-000008; kaynak poliçe bağlanır)', json.dumps(rn1))
+rid7 = rn1['id']
+rnD = api('GET', f'/api/insurance/rfqs/{rid7}', headers=A).json()
+rf7 = rnD['rfq']
+chk('Yenileme (EXM-INP-2026-000001)' in rf7['title'], 'başlık: kaynak başlık + Yenileme + poliçe no', rf7['title'])
+chk(rf7.get('commodity') == 'Soya Fasulyesi (Bulk)' and rf7.get('hsCode') == '1201.90' and rf7.get('cargoValue') == 1250000000, 'kaynak RFQ verileri kopyalı (emtia + GTİP + mal bedeli)', json.dumps({k: rf7.get(k) for k in ('commodity', 'hsCode', 'cargoValue')}))
+chk(rf7.get('voyageStart') == '2027-01-31' and rf7.get('renewedFrom') == pid, 'yeni dönem başlangıcı = poliçe bitişi (2027-01-31) + renewed_from bağlantısı', json.dumps({'voyageStart': rf7.get('voyageStart'), 'renewedFrom': rf7.get('renewedFrom')}))
+# P3 — açık yenileme varken ikinci türetme → 409 (tek açık talep)
+pP3 = api('POST', f'/api/insurance/policies/{pid}/renew', expect=None, json_body=1, data='{}', headers=A)
+chk(pP3.status_code == 409 and pP3.json().get('existingRfqNo') == 'EXM-INS-2026-000008', 'açık yenileme varken ikinci türetme → 409', str(pP3.status_code))
+# P4 — renewal durum sorgusu
+rnSt = api('GET', f'/api/insurance/policies/{pid}/renewal', headers=A).json()
+chk(rnSt.get('openRenewal', {}).get('rfqNo') == 'EXM-INS-2026-000008', 'renewal durumu: açık yenileme sorgulanır', json.dumps(rnSt.get('openRenewal')))
+# P5 — türetilen talep normal akışa girer (dağıtım)
+api('POST', f'/api/insurance/rfqs/{rid7}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers={**A, 'Idempotency-Key': 'v56-smoke-renew-send-01'})
+d7 = api('GET', f'/api/insurance/rfqs/{rid7}', headers=A).json()
+chk(d7['rfq']['status'] == 'sent', 'türetilen talep acenteye dağıtıldı (sent)', d7['rfq']['status'])
+# P6 — yenileme talebi kapandıktan sonra yeniden türetme serbest
+api('PATCH', f'/api/insurance/rfqs/{rid7}', json_body=1, data=json.dumps({'status': 'under_evaluation'}), headers=A)
+api('PATCH', f'/api/insurance/rfqs/{rid7}', json_body=1, data=json.dumps({'status': 'closed'}), headers=A)
+rn2 = api('POST', f'/api/insurance/policies/{pid}/renew', json_body=1, data='{}', headers=A).json()
+chk(rn2.get('rfqNo') == 'EXM-INS-2026-000009', 'kapanan yenileme sonrası yeni türetme serbest (EXM-INS-2026-000009)', str(rn2.get('rfqNo')))
+# P7 — denetim izi + Core kanca (outbox; mock teslim için kuyruk çalıştır)
+runP = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data='{}', headers=A).json()
+chk(runP.get('done', 0) >= 1, 'kuyruk çalıştırıldı (mock teslim)', json.dumps(runP))
+actsP = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
+chk('insurance.policy.renewed' in actsP, 'denetim izi: insurance.policy.renewed')
+obP = api('GET', '/api/insurance/integration/outbox?status=sent', headers=A).json()
+chk(any(x['eventType'] == 'request.renewed' for x in obP['outbox']), "Core kanca: request.renewed Core'a bildirildi (FAZ D zinciri)", json.dumps(sorted({x['eventType'] for x in obP['outbox']})[:8]))
+# P8 — temiz teslim durumu (kapalı + mock)
+api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'enabled': False, 'mode': 'mock'}), headers=A)
+stP = api('GET', '/api/insurance/integration/settings', headers=A).json()
+chk(stP.get('enabled') is False and stP.get('mode') == 'mock', 'FAZ P sonrası: entegrasyon kapalı + mock (temiz durum)', json.dumps({'enabled': stP['enabled'], 'mode': stP['mode']}))
+
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')
 for f in FAIL: print('  FAIL:', f)

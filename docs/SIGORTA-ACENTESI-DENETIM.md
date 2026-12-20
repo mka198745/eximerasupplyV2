@@ -347,3 +347,20 @@ nofollow, noarchive`; /robots.txt → `Disallow: /`.
 açık SQLite fd eski inode'u gösterir; (2) admin hash ritualinde backup SELECT'i UPDATE'ten
 ÖNCE yapılmalı — tersi geçici hash'i kalıcılaştırır (set-admin-password.mjs ile kurtarma
 kanıtlandı). Smoke kanıtı: FAZ O, 239/239 idempotent + restore-tatbikat koşumu 239/239.
+
+# v56 güncellemesi — FAZ F (yenileme akışı) uç/denetim envanteri
+
+**Yeni uçlar** (requireInternal; acente → 403):
+
+| Uç | Yöntem | Not |
+|---|---|---|
+| /api/insurance/policies/:id/renew | POST | Poliçeden taslak RFQ türetir; kopya alanlar + voyage_start=poliçe bitişi; açık yenileme varken 409; denetim + Core kanca |
+| /api/insurance/policies/:id/renewal | GET | Poliçenin açık yenileme talebi (rfqNo/status/createdAt) |
+
+**Durum makinesi:** yenilenebilir poliçe = issued, active, endorsed, expired, closed
+(hazırlık/bekleme → 400). Türetilen talep kapatılırsa (geçerli geçiş: sent →
+under_evaluation → closed) aynı poliçe için yeniden türetim serbestleşir.
+
+**Yeni denetim olayı:** insurance.policy.renewed · **Yeni Core olayı:** request.renewed
+(outbox). **Şema:** v7 (renewed_from/renewed_at — yalnız iç serializer'da döner).
+Smoke kanıtı: FAZ P, 252/252 idempotent.

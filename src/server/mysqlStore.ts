@@ -454,6 +454,7 @@ export class MySQLStore {
         coverage_requested TEXT NULL, requested_limit DOUBLE NULL,
         voyage_start VARCHAR(30) NULL, voyage_end VARCHAR(30) NULL,
         special_notes TEXT NULL, internal_notes TEXT NULL,
+        renewed_from VARCHAR(64) NULL, renewed_at VARCHAR(30) NULL,
         status VARCHAR(30) NOT NULL DEFAULT 'draft', priority VARCHAR(20) NOT NULL DEFAULT 'normal',
         created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
         INDEX idx_ins_rfqs_status (status, created_at)
@@ -735,6 +736,9 @@ export class MySQLStore {
       ['insurance_policies', 'insured_party', 'insured_party VARCHAR(200) NULL'],
       ['insurance_policies', 'beneficiary', 'beneficiary VARCHAR(200) NULL'],
       ['insurance_policies', 'issue_conditions', 'issue_conditions TEXT NULL'],
+      // v56 FAZ F — yenileme akışı: poliçeden RFQ türetme kaynak bağları
+      ['insurance_rfqs', 'renewed_from', 'renewed_from VARCHAR(64) NULL'],
+      ['insurance_rfqs', 'renewed_at', 'renewed_at VARCHAR(30) NULL'],
     ] as [string, string, string][]) await this.ensureColumn(t, c, d);
     await this.pool.query("UPDATE insurance_policies SET status='preparation' WHERE status='draft'");
   }

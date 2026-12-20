@@ -692,6 +692,20 @@ export function InsuranceAgencyView() {
                 )}
                 {['issued', 'active', 'endorsed'].includes(policyDetail.status) && <button className={cn(btn, 'border border-blue-300 text-blue-800 hover:bg-blue-50')} onClick={() => { setEndorseForm(emptyEndorseForm()); setEndorseModalOpen(true); }}><Waves className="h-4 w-4" /> Zeyilname Talep Et</button>}
                 {['issued', 'active', 'endorsed', 'expired'].includes(policyDetail.status) && <button className={cn(btn, 'border border-red-200 text-red-700 hover:bg-red-50')} onClick={() => setClaimModalOpen(true)}>Hasar Bildir</button>}
+                {/* v56 FAZ F — yenileme (revizyon) akışı: poliçeden RFQ türet (§2 adım 11; insan kararı — onaylı) */}
+                {['issued', 'active', 'endorsed', 'expired', 'closed'].includes(policyDetail.status) && (
+                  <button className={cn(btn, 'border border-teal-300 text-teal-800 hover:bg-teal-50')} onClick={() => {
+                    if (!window.confirm(`Bu poliçeden yenileme talebi (RFQ) türetilecek. Mevcut talep verileri kopyalanır; yeni dönem başlangıcı poliçe bitiş tarihi olur. Onaylıyor musunuz?`)) return;
+                    void (async () => {
+                      try {
+                        const r = await apiRequest(`/api/insurance/policies/${policyDetail.id}/renew`, { method: 'POST', body: '{}' }) as { id: string; rfqNo: string };
+                        notify('ok', `Yenileme talebi açıldı: ${r.rfqNo}`);
+                        setPolicyDetail(null); setDetail(null); setTab('talepler');
+                        await load(); await openDetail(r.id);
+                      } catch (e) { notify('err', e instanceof Error ? e.message : 'Yenileme hatası'); }
+                    })();
+                  }}><RefreshCw className="h-4 w-4" /> Poliçeden Talep Türet (Yenile)</button>
+                )}
               </div>
               {assistOut && (
                 <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50 p-3">

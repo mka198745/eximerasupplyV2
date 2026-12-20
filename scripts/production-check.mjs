@@ -31,13 +31,13 @@ const envKeys = envFile ? fs.readFileSync(envFile, 'utf8').split('\n').filter((l
 chk(envKeys.length > 0, '.env anahtar sayısı > 0', `${envKeys.length} anahtar (değerler yazılmaz)`);
 chk(envKeys.some((k) => /ADMIN|USERNAME|PASSWORD|URL|PATH|ENGINE/i.test(k)), 'kurulum anahtarları (APP_URL/admin/DB) tanımlı', '');
 
-// 3) Veritabanı — migration v6 + kritik tablolar
+// 3) Veritabanı — migration v7 + kritik tablolar (v56: yenileme kolonları renewed_from/renewed_at)
 const DB = path.join(ROOT, 'data', 'eximera-insurance.db');
 chk(fs.existsSync(DB), 'eximera-insurance.db mevcut', DB);
 try {
   const db = new DatabaseSync(DB, {});
   const mig = db.prepare('SELECT MAX(version) v FROM schema_migrations').get();
-  chk(Number(mig.v) === 6, 'şema migration v6', `v${mig.v}`);
+  chk(Number(mig.v) === 7, 'şema migration v7', `v${mig.v}`);
   const need = ['insurance_rfqs', 'insurance_quotes', 'insurance_policies', 'insurance_claims', 'insurance_shipments',
     'insurance_api_events', 'insurance_inbox_events', 'insurance_outbox_events', 'insurance_job_queue', 'insurance_settings'];
   const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));

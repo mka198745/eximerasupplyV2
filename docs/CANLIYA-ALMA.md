@@ -597,3 +597,16 @@ python3 scripts/v50_ins_smoke.py
 - **Responsive QA:** `docs/RESPONSIVE-QA-v55.md` cihaz matrisini (360/390/768/820/1440/1920)
   deploy sonrası elle işaretleyin.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **239/239** (idempotent).
+
+# v56 güncellemesi — FAZ F (yenileme akışı: poliçeden RFQ türetme)
+
+- **Yeni:** admin Sigorta Acentesi → Poliçeler → poliçe detay → **"Poliçeden Talep Türet
+  (Yenile)"**. Kaynak poliçenin talep verileri kopyalanır; yeni dönem başlangıcı poliçe
+  bitiş tarihi olur; onaydan sonra normal dağıtım akışı (acenteler → teklifler) izler.
+- **Kurallar:** yalnız issued/active/endorsed/expired/closed poliçeler yenilenir; aynı
+  poliçede açık yenileme talebi varken ikinci türetim 409 döner (önce mevcut talebi
+  kapatın); türetilen talep Core'a `request.renewed` olayıyla bildirilir (entegrasyon
+  açıkken). Acenteler yenileme başlatamaz — talep oluşturma iç birim kararıdır.
+- **Veritabanı:** şema **v7** (insurance_rfqs → renewed_from/renewed_at). Kurulumda
+  otomatik uygulanır; `node scripts/production-check.mjs` beklentisi v7'dir.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **252/252** (idempotent).

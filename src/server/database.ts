@@ -393,6 +393,7 @@ export class SQLiteStore {
           voyage_start TEXT, voyage_end TEXT,
           special_notes TEXT,
           internal_notes TEXT,
+          renewed_from TEXT, renewed_at TEXT,
           status TEXT NOT NULL DEFAULT 'draft',
           priority TEXT NOT NULL DEFAULT 'normal',
           created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
@@ -718,6 +719,11 @@ export class SQLiteStore {
           updated_at TEXT NOT NULL);
       `);
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(6, datetime('now'))").run();
+      // v56 FAZ F — yenileme (revizyon) akışı (master §2 adım 11): poliçeden RFQ türetme.
+      // renewed_from → kaynak poliçe id, renewed_at → türetme zamanı (BACKLOG ⚠4 minimal çözüm)
+      this.ensureColumn('insurance_rfqs', 'renewed_from', 'renewed_from TEXT');
+      this.ensureColumn('insurance_rfqs', 'renewed_at', 'renewed_at TEXT');
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(7, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

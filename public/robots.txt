@@ -1,0 +1,4 @@
+# EXIMERA Supply Chain — B2B portal; giris kapali, indekslenmemeli.
+# Tum rotalar X-Robots-Tag: noindex (next.config.ts) + burada tam diskleme.
+User-agent: *
+Disallow: /

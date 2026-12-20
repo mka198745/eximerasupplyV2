@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+/* v55 FAZ E — Production doğrulama (§23 FAZ 11: Passenger deployment + production testleri)
+ *
+ * Host'ta deploy sonrası TEK KOMUTLA doğrulama (kabul kriteri: deploy adımları tek
+ * script ile tekrarlanabilir). Tüm check'ler PASS olana kadar exit code 1 döner.
+ *
+ * Kullanım: node scripts/production-check.mjs   (uygulama klasöründe, server çalışırken)
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { DatabaseSync } from 'node:sqlite';
+
+const ROOT = process.cwd();
+const PORT = Number(process.env.PORT || process.env.APP_PORT || 3000);
+const results = [];
+let failed = 0;
+const chk = (ok, name, detail) => {
+  results.push(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failed++;
+};
+
+// 1) Node sürümü — node:sqlite için ≥22
+const nodeMajor = Number(process.versions.node.split('.')[0]);
+chk(nodeMajor >= 22, 'Node sürümü ≥ 22 (node:sqlite)', `v${process.versions.node}`);
+
+// 2) Ortam dosyası
+const envFile = ['.env', '.env.local'].map((f) => path.join(ROOT, f)).find((p) => fs.existsSync(p));
+chk(!!envFile, '.env mevcut', envFile || 'bulunamadı');
+const envKeys = envFile ? fs.readFileSync(envFile, 'utf8').split('\n').filter((l) => l.includes('=') && !l.trim().startsWith('#')).map((l) => l.split('=')[0].trim()) : [];
+chk(envKeys.length > 0, '.env anahtar sayısı > 0', `${envKeys.length} anahtar (değerler yazılmaz)`);
+chk(envKeys.some((k) => /ADMIN|USERNAME|PASSWORD|URL|PATH|ENGINE/i.test(k)), 'kurulum anahtarları (APP_URL/admin/DB) tanımlı', '');
+
+// 3) Veritabanı — migration v6 + kritik tablolar
+const DB = path.join(ROOT, 'data', 'eximera-insurance.db');
+chk(fs.existsSync(DB), 'eximera-insurance.db mevcut', DB);
+try {
+  const db = new DatabaseSync(DB, {});
+  const mig = db.prepare('SELECT MAX(version) v FROM schema_migrations').get();
+  chk(Number(mig.v) === 6, 'şema migration v6', `v${mig.v}`);
+  const need = ['insurance_rfqs', 'insurance_quotes', 'insurance_policies', 'insurance_claims', 'insurance_shipments',
+    'insurance_api_events', 'insurance_inbox_events', 'insurance_outbox_events', 'insurance_job_queue', 'insurance_settings'];
+  const have = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+    chk(true, 'sigorta DB şeması açık + sorgulanır', '');
+    chk(need.every((t) => have.has(t)), 'kritik tablolar (iş akışı + entegrasyon)', need.filter((t) => !have.has(t)).join(',') || '10/10');
+  db.close();
+} catch (e) { chk(false, 'veritabanı açılıyor', e.message.slice(0, 80)); }
+
+// 3b) Ana DB — admin kullanıcısı (users ana veritabanındadır: data/eximera.sqlite)
+try {
+  const main = new DatabaseSync(path.join(ROOT, 'data', 'eximera.sqlite'), {});
+  const admin = main.prepare("SELECT COUNT(*) c FROM users WHERE username='admin'").get();
+  chk(Number(admin.c) === 1, 'admin kullanıcısı mevcut (ana DB)', '');
+  main.close();
+} catch (e) { chk(false, 'ana veritabanı (users)', e.message.slice(0, 80)); }
+
+// 4) Dosya altyapısı
+for (const d of ['storage/insurance', 'data', 'backups']) {
+  const p = path.join(ROOT, d);
+  const ok = fs.existsSync(p);
+  let w = false;
+  try { fs.mkdirSync(path.join(p, '.yaz-testi'), { recursive: true }); fs.rmdirSync(path.join(p, '.yaz-testi')); w = true; } catch { /* pas */ }
+  chk(ok && w, `${d}/ mevcut + yazılabilir`, ok ? '' : 'yok');
+}
+const docs = fs.existsSync(path.join(ROOT, 'storage/insurance')) ? fs.readdirSync(path.join(ROOT, 'storage/insurance')).length : -1;
+chk(docs >= 0, 'belge deposu okunuyor', `${docs} dosya`);
+
+// 5) HTTP — canlı sunucu testleri (production testleri)
+const get = (p) => new Promise((res) => {
+  const rq = http.get({ host: '127.0.0.1', port: PORT, path: p, timeout: 5000 }, (r) => {
+    const h = { status: r.statusCode, robots: r.headers['x-robots-tag'] || null };
+    r.resume(); res(h);
+  });
+  rq.on('error', () => res(null)); rq.on('timeout', () => { rq.destroy(); res(null); });
+});
+const health = await get('/api/health');
+chk(!!health && health.status === 200, 'GET /api/health 200', health ? `status ${health.status}` : 'erişilemedi');
+const giris = await get('/giris');
+chk(!!giris && giris.status === 200 && /noindex/.test(giris.robots || ''), 'GET /giris 200 + X-Robots-Tag noindex', giris?.robots || 'başlık yok');
+const robots = await new Promise((res) => {
+  const rq = http.get({ host: '127.0.0.1', port: PORT, path: '/robots.txt', timeout: 5000 }, (r) => {
+    let b = ''; r.on('data', (c) => (b += c)); r.on('end', () => res({ status: r.statusCode, body: b }));
+  });
+  rq.on('error', () => res(null));
+});
+chk(!!robots && robots.status === 200 && /Disallow: \//.test(robots.body), 'robots.txt: tümü disklenmiş (Disallow: /)', robots ? 'ok' : 'erişilemedi');
+
+console.log(results.join('\n'));
+console.log(failed === 0 ? '\nSONUÇ: TAMAM — production doğrulama geçti' : `\nSONUÇ: ${failed} check başarısız`);
+process.exit(failed === 0 ? 0 : 1);

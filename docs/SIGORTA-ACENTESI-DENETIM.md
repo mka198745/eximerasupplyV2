@@ -318,3 +318,32 @@ secret_rotated, jobs_run, outbox_requeued, test_dispatched (+outbox.enqueue_fail
 **Güvenlik notları:** imza doğrulama timingSafeEqual; replay penceresi ayarlanabilir;
 raw gövde `JSON.stringify(req.body)` — imza payload'un byte'larına bağlı; hatalı imza
 api_events'te signature_valid=0 ile günlükte. Smoke kanıtı: FAZ N, 220/220 idempotent.
+
+# v55 güncellemesi — FAZ E (izolasyon matrisi + production) kanıt envanteri
+
+**Tenant izolasyon matrisi (FAZ O, 15 satır):** her satır başka kiracının kaydına erişim
+denemesidir; beklenen sonuç dışına çıkılmaz.
+
+| # | Deneme | Sonuç |
+|---|---|---|
+| 1 | acente2 → acente1 RFQ detayı | 404 |
+| 2 | acente2 → acente1 teklif detayı | 404 |
+| 3 | acente2 → acente1 poliçe detayı | 404 |
+| 4 | acente2 hasar listesinde acente1 hasarı | YOK |
+| 5 | acente2 sevkiyat listesinde acente1 sevkiyatı | YOK |
+| 6-7 | acente2 → başkasının görevi (liste + PATCH) | YOK / 404 |
+| 8-9 | Belge dosyası: acente2 → acente1 (404) · İÇ birim → 200 | ✓ |
+| 10-13 | Acente → acente yönetimi / talep oluşturma / denetim izi / entegrasyon ayarları | 403 |
+| 14-15 | İÇ birim → portal uçları / teklif taslağı | 403 |
+
+**SEO kanıtı (4 check):** /giris, /portal, / (catch-all) → `X-Robots-Tag: noindex,
+nofollow, noarchive`; /robots.txt → `Disallow: /`.
+
+**Yeni scriptler:** `scripts/insurance-backup.mjs` (soğuk kopya + manifest sha256),
+`scripts/insurance-restore.mjs` (sha zorunlu; restore sonrası restart uyarısı yazar),
+`scripts/production-check.mjs` (16 check, FAIL → exit 1).
+
+**Operasyon dersleri (kanıtlanmış):** (1) restore sonrası uygulama restartı zorunlu —
+açık SQLite fd eski inode'u gösterir; (2) admin hash ritualinde backup SELECT'i UPDATE'ten
+ÖNCE yapılmalı — tersi geçici hash'i kalıcılaştırır (set-admin-password.mjs ile kurtarma
+kanıtlandı). Smoke kanıtı: FAZ O, 239/239 idempotent + restore-tatbikat koşumu 239/239.

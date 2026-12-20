@@ -2790,3 +2790,56 @@ kayıtları; overview; 6 denetim olayı.
 
 **FAZ E:** analiz doc FAZ E listesine göre. Yenileme (revizyon) akışı FAZ E sonrası ayrı
 turda (karar 2026-12-19).
+
+---
+
+## 47) v55 — FAZ E: Test & production + deploy/SEO (§23 FAZ 11, §24.18)
+
+**Tarih:** 2026-12-20 · **Kapsam:** Tenant izolasyon matrisi, backup/restore, production
+doğrulama, responsive QA, SEO (noindex + robots), subdomain kararı.
+
+### 47.1) Ne eklendi
+
+- **SEO:** `public/robots.txt` (tüm robotlara kapalı: `Disallow: /`) + `next.config.ts`
+  global catch-all `X-Robots-Tag: noindex, nofollow, noarchive` — B2B portal giriş kapalı,
+  **hiçbir rota indekslenmez** (spesifik /giris /portal /uretici /hizmet /wxm blokları
+  teyit eder; /api catch-all kapsamında). Ana sitede tanıtım sayfası opsiyonu: indekslenebilir
+  tek yüz, portal subdomain'i diskli kalır.
+- **Subdomain kararı (🔀4):** portal için **`sigorta.<ana-domain>` subdomain** önerilir —
+  cPanel DNS A kaydı + AutoSSL/LiteSpeed SSL + Passenger app kaydı; cookie kapsamı ve cache
+  izolasyonu path-eklemeden daha temiz. CANLIYA-ALMA v55 bölümünde adımlar.
+- **Backup/restore runbook (§23 FAZ 11):** `scripts/insurance-backup.mjs` — WAL checkpoint
+  sonrası soğuk kopya + `storage/insurance/` tar.gz + manifest.json (sha256). 
+  `scripts/insurance-restore.mjs` — manifest sha doğrulaması ZORUNLU (bozuk yedek canlıya
+  yazılmaz), db + belgeler geri konur. **Kritik ders: restore sonrası uygulama
+  yeniden başlatılmalı** — açık SQLite dosya tanıtıcısı eski veriyi gösteriyor
+  (tatbikatta idempotency 409'u bu yüzden çıktı; restart sonrası temiz).
+- **Production doğrulama (tek script):** `scripts/production-check.mjs` — 16 check
+  (Node ≥22, .env, şema v6 + kritik tablolar, admin kullanıcı, depo yazılabilirliği,
+  /api/health, X-Robots-Tag, robots.txt). Deploy sonrası tek komut; FAIL varsa exit 1.
+- **Responsive QA:** `docs/RESPONSIVE-QA-v55.md` — cihaz matrisi (360→1920), kapsama
+  taraması (portal md:31 / admin md:17 kullanımı; tablolar overflow-x deseni), ekran bazlı
+  elle test listesi. Sabit grid-cols iyileştirmesi backlog'a not edildi (iş akışı etkisi yok).
+- **Tenant izolasyon matrisi:** smoke FAZ O — 15 satırlık erişim matrisi (acente↔acente
+  detay/liste/görev/belge; acente↔iç rol tersleri; belge dosya erişimi çift yönlü) +
+  4 SEO check. v50'de dağınık olan izolasyon testleri matrise dönüştürüldü.
+
+### 47.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ O (+19 check): **239/239, idempotent** (iki koşum).
+**Restore tatbikatı:** yedek alındı → canlı DB silindi (kayıp simülasyonu) → yedekten geri
+yüklendi (migration v6, 27 tablo) → restart → **smoke 239/239 TAMAM** — "yedekten geri
+yüklenen DB ile smoke" kabul kriteri karşılandı.
+
+### 47.3) Yedekleme/geri yükleme özeti (runbook)
+
+- Periyodik yedek (host cron önerisi): `0 3 * * * cd <app> && node scripts/insurance-backup.mjs`
+- Geri yükleme: `node scripts/insurance-restore.mjs [zaman-damgası]` → **uygulamayı
+  yeniden başlat** → smoke tatbikatı (beklenti: TAMAM).
+- Yedekler `backups/insurance/` altında; manifest.json sha256 doğrulaması zorunlu.
+
+### 47.4) Sonraki adımlar
+
+- **Yenileme (revizyon) akışı:** FAZ E sonrası ayrı tur (karar 2026-12-19).
+- BACKLOG: OCR (karar bekliyor), çok kalemli RFQ, harç ayrı kalem (S7), responsive
+  grid-cols iyileştirmeleri.

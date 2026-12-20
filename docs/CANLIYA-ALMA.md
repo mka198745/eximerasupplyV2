@@ -575,3 +575,25 @@ python3 scripts/v50_ins_smoke.py
   kayda alır, dışarıye istek göndermez — canlıya almadan önce mode=live + gerçek Core URL.
 - Doğrulama: admin → Entegrasyon sekmesi → Test Gönder → Kuyruk Çalıştır → outbox 'sent'.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **220/220** (idempotent).
+
+# v55 güncellemesi — FAZ E (Test & production + deploy/SEO)
+
+- **Yedekleme:** `node scripts/insurance-backup.mjs` — DB (WAL checkpoint sonrası soğuk
+  kopya) + storage/insurance/ belgeleri + manifest.json (sha256). Cron önerisi: günde bir,
+  gece 03:00; yedekler `backups/insurance/` altında toplanır.
+- **Geri yükleme (tatbikat dahil):** `node scripts/insurance-restore.mjs [zaman-damgası]`
+  (varsayılan en güncel). SHA doğrulaması bozuk yedekte yazmayı reddeder. **Adım sırası:
+  restore → uygulamayı yeniden başlat (Passenger restart) → smoke tatbikatı.** Restart
+  atlanırsa açık dosya tanıtıcısı eski veriyi gösterir (v55 tatbikatında kanıtlandı).
+- **Deploy sonrası doğrulama (tek komut):** `node scripts/production-check.mjs` — 16 check:
+  Node ≥22, .env, şema v6 + kritik tablolar, admin kullanıcı, depo yazılabilirliği,
+  /api/health 200, X-Robots-Tag noindex, robots.txt. Beklenti: TAMAM (exit 0).
+- **SEO:** tüm rotalar `X-Robots-Tag: noindex, nofollow, noarchive` + `robots.txt Disallow: /`
+  (B2B — portal indekslenmez). Ana sitede tanıtım sayfası tek indekslenebilir yüz;
+  portal adresi tanıtım sayfasından bağılıdır.
+- **Subdomain (🔀4 kararı):** `sigorta.<ana-domain>` önerilir. Adımlar: cPanel → Domain →
+  subdomain ekle (belge kökü uygulama klasörü) → AutoSSL → Passenger uygulama kaydı
+  (startup `scripts/start-standalone.mjs`, env `.env`) → `node scripts/production-check.mjs`.
+- **Responsive QA:** `docs/RESPONSIVE-QA-v55.md` cihaz matrisini (360/390/768/820/1440/1920)
+  deploy sonrası elle işaretleyin.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **239/239** (idempotent).

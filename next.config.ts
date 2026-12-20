@@ -15,6 +15,9 @@ const nextConfig: NextConfig = {
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // v55 FAZ E (§22/SEO): B2B portal giris kapali — TUM rotalar indekslenmez.
+          // (spesifik /giris /portal ... bloklari ayni degeri teyit eder; /api dahil)
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
         ],
       },
       {

@@ -41,3 +41,6 @@ logs/
 
 storage/insurance/*
 !storage/insurance/.gitkeep
+
+# Yedekler (v55) — repo ve zip dışı
+backups/

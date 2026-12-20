@@ -537,3 +537,24 @@ python3 scripts/v50_ins_smoke.py
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **138/138** (idempotent).
   Not: script çalıştırılmadan önce admin parolası geçici hash'e alınır ve koşum sonrası
   `/tmp/admin_hash_backup.txt`'ten geri yüklenir (bkz. v50 bölümü).
+---
+
+# v53 güncellemesi — FAZ C (Güvenlik sertleştirme + self-service + raporlar)
+
+- Ek env değişkeni YOK. Şema v5 boot'ta otomatik (schema_migrations'da **5** satırı OLMALI;
+  21 `insurance_*` tablosu — yeni tablolar `insurance_idempotency`, `insurance_user_prefs`).
+- **Belge yüklemeleri bilet ister:** tüm sigorta belge yükleme istemcileri önce
+  `POST /api/insurance/uploads/ticket` çağırıp 5 dakikalık tek kullanımlık bileti
+  `x-upload-ticket` başlığıyla göndermelidir (portal/admin arayüzü otomatik yapar;
+  harici entegrasyonlar için zorunlu). Aksi halde 401.
+- **Rate limit:** dağıtım/teklif gönderimi/hasar açma/mesaj 30 istek/dakika (kullanıcı+IP);
+  aşımında 429 + `Retry-After`. Sınırlar kodda sabittir (env ile değiştirilmez).
+- **Idempotency-Key:** `POST /rfqs/:id/send`, `POST /portal/quotes/:id/submit`,
+  `POST /policies/:id/claims` uçlarında desteklenir; tekrar istek ilk yanıtın birebir
+  aynısını döner. Kayıtlar 24 saatte temizlenir.
+- **MFA:** portal → Ayarlar → Güvenlik (passkey kaydı; kayıtlı kullanıcıda login 2FA zorunlu).
+  İç birim acente kartından "MFA Zorunlu" açabilir — bayrak açıkken anahtarsız kullanıcıya
+  portalda kayıt uyarısı gösterilir; parola girişi yine açıktır (kilitlenme koruması).
+- **Raporlar:** portal → Raporlar sekmesi; CSV/Excel indirme oturumlu indirme akışıyla yapılır.
+- Doğrulama: admin Sigorta Acentesi → acente kartında MFA + Branş çipi; portal → Ayarlar.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **187/187** (idempotent).

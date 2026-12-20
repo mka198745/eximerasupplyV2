@@ -15,12 +15,13 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Gauge, FileText, ScrollText, LogOut, Menu, X, Plus, Check,
-  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2, Bell, BadgeCheck,
+  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2, Bell, BadgeCheck, BarChart3, Settings, Fingerprint, Users,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken, getStoredAuthToken } from '../../utils/databaseState';
+import { PortalPasskeyModal } from './PortalPasskeyModal';
 import { cn } from '../../utils/cn';
 
-interface InsMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
+interface InsMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string; sessionExpiresAt?: number | null; mfaEnrollmentRequired?: boolean }
 interface QuoteSummary { id: string; quoteNo: string; revision: number; status: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; validUntil: string; createdAt?: string; rfqNo?: string; rfqId?: string; rfqTitle?: string }
 interface CoverageRow { name: string; description?: string | null; coverageLimit: number | null; deductible: number | null; franchise?: number | null; subLimit?: number | null; clauseRef?: string | null; specialTerms?: string | null; exclusions?: string | null }
 interface DocRow { id: string; category: string; title: string; docType: string | null; fileName: string; mimeType: string | null; fileSize: number | null; versionNo: number; docDate: string | null; status: string; reviewNote: string | null; createdAt: string }
@@ -57,13 +58,28 @@ const branchLabel = (k: string | null | undefined) => BRANCHES.find(([x]) => x =
 const iccLabel = (k: string | null | undefined) => ICC_CLAUSES.find(([x]) => x === k)?.[1] || k || '—';
 const amt = (n: number | null | undefined, cur?: string | null) => n === null || n === undefined ? '—' : `${Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${cur || ''}`;
 const dt = (s: string | null | undefined) => !s ? '—' : new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+const PREF_EVENT_CATALOG: [string, string][] = [
+  ['rfq_sent', 'Yeni sigorta talebi'], ['rfq_updated', 'Talep güncellemesi'], ['rfq_status_changed', 'Talep durumu değişti'],
+  ['rfq_accepted', 'Talep kabul edildi'], ['rfq_message', 'Yeni mesaj'], ['quote_revision_requested', 'Teklif revizyonu istendi'],
+  ['quote_selected', 'Teklifiniz kabul edildi'], ['quote_rejected', 'Teklifiniz reddedildi'], ['quote_withdraw_decision', 'Geri çekme kararı'],
+  ['policy_instruction', 'Poliçe talimatı'], ['policy_status_changed', 'Poliçe durumu değişti'],
+  ['document_approved', 'Belgeniz onaylandı'], ['document_rejected', 'Belgeniz reddedildi'],
+  ['endorsement_requested', 'Zeyilname talebi'], ['endorsement_updated', 'Zeyilname güncellendi'], ['endorsement_decided', 'Zeyilname kararı'],
+  ['certificate_requested', 'Sertifika kaydı açıldı'], ['certificate_approved', 'Sertifika onaylandı'], ['certificate_rejected', 'Sertifika reddedildi'],
+  ['shipment_updated', 'Sevkiyat güncellendi'], ['claim_reported', 'Hasar bildirildi'], ['claim_status_changed', 'Hasar durumu değişti'],
+];
 const qChipCls = (st: string) => st === 'selected' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : st === 'not_selected' || st === 'withdrawn' ? 'bg-red-50 text-red-700 border-red-200' : st === 'revision_requested' || st === 'withdraw_requested' ? 'bg-amber-50 text-amber-700 border-amber-200' : st === 'draft' ? 'bg-slate-100 text-slate-600 border-slate-200' : 'bg-blue-50 text-blue-700 border-blue-200';
 const pChipCls = (st: string) => st === 'active' || st === 'endorsed' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : st === 'issued' ? 'bg-blue-50 text-blue-700 border-blue-200' : st === 'cancelled' || st === 'expired' ? 'bg-red-50 text-red-700 border-red-200' : st === 'preparation' || st.startsWith('pending') ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-slate-100 text-slate-600 border-slate-200';
 
 /** Multipart dosya yükleme — dosyalar public'e konmaz; storage/insurance/ altında saklanır. */
-async function apiUpload(url: string, form: FormData): Promise<unknown> {
+async function apiUpload(url: string, form: FormData, purpose?: string): Promise<unknown> {
   const token = getStoredAuthToken();
-  const res = await fetch(url, { credentials: 'same-origin', method: 'POST', headers: { 'X-WXM-Request': '1', ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) }, body: form });
+  let ticket: string | null = null;
+  if (purpose) {
+    const t = await apiRequest('/api/insurance/uploads/ticket', { method: 'POST', body: JSON.stringify({ purpose }) }) as { ticket: string };
+    ticket = t.ticket;
+  }
+  const res = await fetch(url, { credentials: 'same-origin', method: 'POST', headers: { 'X-WXM-Request': '1', ...(ticket ? { 'X-Upload-Ticket': ticket } : {}), ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) }, body: form });
   const data = await res.json().catch(() => ({ error: 'Sunucu geçersiz yanıt verdi.' }));
   if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
   return data;
@@ -83,7 +99,7 @@ const emptyQuoteForm = () => ({
 export function InsuranceAgencyPortal() {
   const [me, setMe] = useState<InsMe | null>(null);
   const [booted, setBooted] = useState(false);
-  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler' | 'bildirimler' | 'sertifikalar'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler' | 'bildirimler' | 'sertifikalar' | 'raporlar' | 'ayarlar'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4200); };
 
@@ -130,8 +146,36 @@ export function InsuranceAgencyPortal() {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [notifs, setNotifs] = useState<NotifRow[]>([]);
   const [notifUnread, setNotifUnread] = useState(0);
-  interface CertRow { id: string; certNo: string; policyId: string; policyNo: string; shipmentRef: string | null; status: string; statusLabel: string; docId: string | null; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null; createdAt: string }
+  interface ReportData {
+  policies: { status: string; statusLabel: string; count: number; premiumTotal: number }[];
+  premiumByCurrency: { currency: string; total: number; policyCount: number }[];
+  monthly: { month: string; currency: string; total: number; policyCount: number }[];
+  quotes: { byStatus: { status: string; statusLabel: string; count: number }[]; submitted: number; selected: number; winRatePct: number | null };
+  claims: { status: string; statusLabel: string; count: number; estimatedTotal: number; currency: string }[];
+  certificates: { status: string; statusLabel: string; count: number }[];
+  shipmentsInTransit: number;
+}
+interface ProfileData {
+  agency: { id: string; code: string; name: string; legalName: string | null; country: string | null; city: string | null; taxId: string | null; email: string | null; phone: string | null; contactPerson: string | null; website: string | null; address: string | null; status: string; createdAt: string };
+  users: { id: string; username: string; email: string | null; role: string; roleLabel: string; active: boolean; createdAt: string }[];
+  prefs: { mutedEvents: string[] };
+  mfaRequired: boolean;
+  mfaEnrollmentRequired: boolean;
+}
+interface MsgRow { id: string; rfqId: string; rfqNo: string; rfqTitle: string | null; authorSide: string; authorName: string; body: string; createdAt: string }
+interface CertRow { id: string; certNo: string; policyId: string; policyNo: string; shipmentRef: string | null; status: string; statusLabel: string; docId: string | null; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null; createdAt: string }
   const [certs, setCerts] = useState<CertRow[]>([]);
+  /* v53 FAZ C — raporlar + ayarlar */
+  const [pkOpen, setPkOpen] = useState(false);
+  const [reportData, setReportData] = useState<ReportData | null>(null);
+  const [reportFrom, setReportFrom] = useState('');
+  const [reportTo, setReportTo] = useState('');
+  const [reportLoading, setReportLoading] = useState(false);
+  const [profileForm, setProfileForm] = useState<{ email: string; phone: string; contactPerson: string; city: string; website: string; address: string } | null>(null);
+  const [profileInfo, setProfileInfo] = useState<ProfileData | null>(null);
+  const [inviteForm, setInviteForm] = useState({ username: '', password: '', role: 'ins_agency_policy', email: '' });
+  const [prefsDirty, setPrefsDirty] = useState<string[] | null>(null);
+  const [msgs, setMsgs] = useState<MsgRow[]>([]);
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [policyDetail, setPolicyDetail] = useState<PolicyDetail | null>(null);
   const [msgDraft, setMsgDraft] = useState('');
@@ -155,6 +199,48 @@ export function InsuranceAgencyPortal() {
     } catch (e) { notify('err', e instanceof Error ? e.message : 'Yükleme hatası'); }
   }, []);
   useEffect(() => { if (me && !me.internal) void load(); }, [me, load]);
+
+  /* v53 — raporlar + ayarlar yükleyicileri */
+  const loadReport = useCallback(async () => {
+    setReportLoading(true);
+    try {
+      const q = new URLSearchParams();
+      if (reportFrom) q.set('from', reportFrom);
+      if (reportTo) q.set('to', reportTo);
+      setReportData(await apiRequest(`/api/insurance/portal/reports?${q.toString()}`) as ReportData);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'Rapor yüklenemedi'); }
+    finally { setReportLoading(false); }
+  }, [reportFrom, reportTo]);
+  useEffect(() => { if (me && !me.internal && tab === 'raporlar') void loadReport(); }, [me, tab, loadReport]);
+
+  const loadSettings = useCallback(async () => {
+    try {
+      const pr = await apiRequest('/api/insurance/portal/profile') as ProfileData;
+      setProfileInfo(pr);
+      setProfileForm({ email: pr.agency.email || '', phone: pr.agency.phone || '', contactPerson: pr.agency.contactPerson || '', city: pr.agency.city || '', website: pr.agency.website || '', address: pr.agency.address || '' });
+      setPrefsDirty(pr.prefs.mutedEvents);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'Profil yüklenemedi'); }
+  }, []);
+  useEffect(() => { if (me && !me.internal && tab === 'ayarlar') void loadSettings(); }, [me, tab, loadSettings]);
+  useEffect(() => { if (me && !me.internal && tab === 'bildirimler') { void (async () => { try { const mm = await apiRequest('/api/insurance/portal/messages') as { messages: MsgRow[] }; setMsgs(mm.messages || []); } catch { setMsgs([]); } })(); } }, [me, tab]);
+
+  const dlReport = async (format: 'csv' | 'xlsx') => {
+    try {
+      const q = new URLSearchParams();
+      if (reportFrom) q.set('from', reportFrom);
+      if (reportTo) q.set('to', reportTo);
+      q.set('format', format);
+      const token = getStoredAuthToken();
+      const res = await fetch(`/api/insurance/portal/reports?${q.toString()}`, { credentials: 'same-origin', headers: { 'X-WXM-Request': '1', ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) } });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `eximera-sigorta-raporu-${reportFrom || 'tum'}.${format}`;
+      a.click(); URL.revokeObjectURL(a.href);
+      notify('ok', `Rapor indirildi (${format.toUpperCase()})`);
+    } catch (e) { notify('err', e instanceof Error ? e.message : 'İndirme hatası'); }
+  };
 
   const openDetail = async (id: string) => {
     try { setDetail(await apiRequest(`/api/insurance/portal/rfqs/${id}`) as RfqDetail); setMsgDraft(''); }
@@ -253,7 +339,7 @@ export function InsuranceAgencyPortal() {
     } else {
       await apiRequest(`/api/insurance/portal/quotes/${qid}`, { method: 'PATCH', body: JSON.stringify(quoteBody()) });
     }
-    const res = await apiRequest(`/api/insurance/portal/quotes/${qid}/submit`, { method: 'POST', body: '{}' }) as { premium?: { gross: number | null } };
+    const res = await apiRequest(`/api/insurance/portal/quotes/${qid}/submit`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' }) as { premium?: { gross: number | null } };
     notify('ok', `Teklif gönderildi — hesaplanan brüt prim ${res.premium?.gross ?? '—'} (deterministik, izlenebilir)`);
     setQuoteTarget(null); setQuoteForm(emptyQuoteForm());
   }, 'Teklif gönderildi');
@@ -283,6 +369,7 @@ export function InsuranceAgencyPortal() {
   const TABS: [typeof tab, string, typeof Gauge][] = [
     ['ozet', 'Özet', Gauge], ['talepler', 'Sigorta Taleplerim', FileText], ['teklifler', 'Tekliflerim', Landmark], ['policeler', 'Poliçelerim', ScrollText],
     ['sevkiyatlar', 'Sevkiyatlarım', Ship], ['zeyilnameler', 'Zeyilnamelerim', Waves], ['hasarlar', 'Hasarlarım', PhoneCall], ['belgeler', 'Belgelerim', FolderOpen], ['bildirimler', 'Bildirimler', Bell], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
+    ['raporlar', 'Raporlar', BarChart3], ['ayarlar', 'Ayarlar', Settings],
   ];
 
   /* ── Teklif formu (taslak oluştur/düzenle + revize ortak) ── */
@@ -390,6 +477,7 @@ export function InsuranceAgencyPortal() {
         )}</div>
       </header>
 
+      {me && !me.internal && me.mfaEnrollmentRequired && <div className="bg-amber-100 px-4 py-2 text-center text-sm font-semibold text-amber-900">MFA zorunlu: acenteniz için çok faktörlü doğrulama açıldı — Ayarlar → Güvenlik bölümünden güvenlik anahtarınızı kaydedin.</div>}
       <div className="mx-auto flex max-w-7xl gap-5 px-4 py-5">
         {/* Sol menü */}
         <aside className="hidden w-56 shrink-0 md:block">
@@ -483,7 +571,7 @@ export function InsuranceAgencyPortal() {
                       <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => startEditDraft(detail.myQuote!)}><FileText className="h-4 w-4" /> Taslağı Düzenle</button>
                     )}
                     {detail.myQuote && detail.myQuote.status === 'draft' && canQuote && (
-                      <button className={cn(btn, 'bg-emerald-600 text-white hover:bg-emerald-500')} onClick={() => act(async () => { await apiRequest(`/api/insurance/portal/quotes/${detail.myQuote!.id}/submit`, { method: 'POST', body: '{}' }); }, 'Teklif gönderildi — primler deterministik yeniden hesaplandı')}><Send className="h-4 w-4" /> Taslağı Gönder</button>
+                      <button className={cn(btn, 'bg-emerald-600 text-white hover:bg-emerald-500')} onClick={() => act(async () => { await apiRequest(`/api/insurance/portal/quotes/${detail.myQuote!.id}/submit`, { method: 'POST', headers: { 'Idempotency-Key': crypto.randomUUID() }, body: '{}' }); }, 'Teklif gönderildi — primler deterministik yeniden hesaplandı')}><Send className="h-4 w-4" /> Taslağı Gönder</button>
                     )}
                     {detail.myQuote && ['submitted', 'revision_requested'].includes(detail.myQuote.status) && ['sent', 'viewed', 'in_preparation', 'quoted', 'under_evaluation'].includes(detail.rfq.status) && canQuote && (
                       <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => startRevise(detail.myQuote!)}><History className="h-4 w-4" /> Teklifi Revize Et</button>
@@ -618,7 +706,7 @@ export function InsuranceAgencyPortal() {
                     <button className={cn(btn, 'bg-blue-700 text-white')} disabled={!canPolicy} onClick={() => act(async () => {
                       if (!polFile) throw new Error('Dosya seçilmedi.');
                       const fd = new FormData(); fd.append('file', polFile); fd.append('title', polDocTitle); fd.append('category', 'policy');
-                      await apiUpload(`/api/insurance/portal/policies/${policyDetail.policy.id}/documents`, fd);
+                      await apiUpload(`/api/insurance/portal/policies/${policyDetail.policy.id}/documents`, fd, 'policy');
                       setPolFile(null); setPolDocTitle('');
                     }, 'Belge yüklendi — EXIMERA incelemesine düştü')}>Yükle</button>
                   </div>
@@ -730,7 +818,7 @@ export function InsuranceAgencyPortal() {
                           <button className={cn(btn, 'bg-blue-700 text-white')} onClick={() => act(async () => {
                             if (!endFile) throw new Error('Zeyilname belgesi seçilmedi.');
                             const fd = new FormData(); fd.append('file', endFile); fd.append('title', `Zeyilname ${e.endorsementNo}`); fd.append('category', 'endorsement');
-                            await apiUpload(`/api/insurance/portal/endorsements/${e.id}/documents`, fd);
+                            await apiUpload(`/api/insurance/portal/endorsements/${e.id}/documents`, fd, 'endorsement');
                             await apiRequest(`/api/insurance/portal/endorsements/${e.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'document_uploaded' }) });
                             setEndFile(null);
                           }, 'Zeyilname belgesi yüklendi — EXIMERA onayına gönderildi')}>Belge Yükle ve EXIMERA'ya Gönder</button>
@@ -767,7 +855,7 @@ export function InsuranceAgencyPortal() {
                         <button className={cn(btn, 'bg-blue-700 text-white')} onClick={() => act(async () => {
                           if (!clFile) throw new Error('Belge seçilmedi.');
                           const fd = new FormData(); fd.append('file', clFile); fd.append('title', `Hasar belgesi — ${c.claimNo}`); fd.append('category', 'claim');
-                          await apiUpload(`/api/insurance/portal/claims/${c.id}/documents`, fd);
+                          await apiUpload(`/api/insurance/portal/claims/${c.id}/documents`, fd, 'claim');
                           setClFile(null);
                         }, 'Hasar belgesi yüklendi')}>Belge Yükle</button>
                       </div>
@@ -804,6 +892,112 @@ export function InsuranceAgencyPortal() {
             </div>
           )}
 
+          {tab === 'raporlar' && (
+        <div className="space-y-4">
+          <div className={cn(card, 'flex flex-wrap items-end gap-3')}>
+            <label className="text-xs font-semibold text-slate-600">Başlangıç<input type="date" className={cn(inp, 'mt-0.5 w-40')} value={reportFrom} onChange={e => setReportFrom(e.target.value)} /></label>
+            <label className="text-xs font-semibold text-slate-600">Bitiş<input type="date" className={cn(inp, 'mt-0.5 w-40')} value={reportTo} onChange={e => setReportTo(e.target.value)} /></label>
+            <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => void loadReport()}>Yenile</button>
+            <div className="ml-auto flex gap-2">
+              <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void dlReport('csv')}>CSV İndir</button>
+              <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void dlReport('xlsx')}>Excel İndir</button>
+            </div>
+          </div>
+          {reportLoading && <p className="text-sm text-slate-400">Yükleniyor…</p>}
+          {reportData && <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className={card}><p className="text-xs uppercase text-slate-400">Prim Hacmi</p>{reportData.premiumByCurrency.length ? reportData.premiumByCurrency.map(x => <p key={x.currency} className="mt-1 text-lg font-bold text-slate-800">{x.total.toLocaleString('tr-TR')} <span className="text-sm text-slate-500">{x.currency}</span></p>) : <p className="mt-1 text-lg font-bold text-slate-300">—</p>}<p className="mt-0.5 text-xs text-slate-400">{reportData.premiumByCurrency.reduce((a, x) => a + x.policyCount, 0)} düzenlenmiş poliçe</p></div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">Teklif Başarısı</p><p className="mt-1 text-lg font-bold text-slate-800">{reportData.quotes.winRatePct === null ? '—' : `%${reportData.quotes.winRatePct}`}</p><p className="mt-0.5 text-xs text-slate-400">{reportData.quotes.submitted} gönderim / {reportData.quotes.selected} kabul</p></div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">Yoldaki Sevkiyat</p><p className="mt-1 text-lg font-bold text-slate-800">{reportData.shipmentsInTransit}</p><p className="mt-0.5 text-xs text-slate-400">yükleme/transit/boşaltma</p></div>
+              <div className={card}><p className="text-xs uppercase text-slate-400">Açık Hasar</p><p className="mt-1 text-lg font-bold text-slate-800">{reportData.claims.filter(x => !['closed', 'paid'].includes(x.status)).reduce((a, x) => a + x.count, 0)}</p><p className="mt-0.5 text-xs text-slate-400">toplam {reportData.claims.reduce((a, x) => a + x.count, 0)} dosya</p></div>
+            </div>
+            <div className={card}>
+              <h4 className="mb-2 text-sm font-bold text-slate-700">Aylık Prim Dökümü (düzenlenen poliçeler)</h4>
+              {reportData.monthly.length ? <table className="w-full text-sm"><thead><tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500"><th className="py-1.5">Ay</th><th>Para Birimi</th><th>Brüt Prim</th><th>Poliçe</th></tr></thead><tbody>
+                {reportData.monthly.map((m, i) => <tr key={`${m.month}-${m.currency}-${i}`} className="border-b border-slate-100"><td className="py-1.5">{m.month}</td><td>{m.currency}</td><td className="font-semibold">{m.total.toLocaleString('tr-TR')}</td><td>{m.policyCount}</td></tr>)}
+              </tbody></table> : <p className="text-xs text-slate-400">Düzenlenmiş poliçe yok — veri uydurulmaz.</p>}
+            </div>
+            <div className="grid gap-3 md:grid-cols-3">
+              <div className={card}><h4 className="mb-2 text-sm font-bold text-slate-700">Poliçe Durumları</h4>{reportData.policies.length ? reportData.policies.map(x => <p key={x.status} className="flex justify-between text-xs"><span>{x.statusLabel}</span><b>{x.count} · {x.premiumTotal.toLocaleString('tr-TR')}</b></p>) : <p className="text-xs text-slate-400">Kayıt yok.</p>}</div>
+              <div className={card}><h4 className="mb-2 text-sm font-bold text-slate-700">Hasarlar</h4>{reportData.claims.length ? reportData.claims.map((x, i) => <p key={`${x.status}-${x.currency}-${i}`} className="flex justify-between text-xs"><span>{x.statusLabel}</span><b>{x.count} · {x.estimatedTotal.toLocaleString('tr-TR')} {x.currency}</b></p>) : <p className="text-xs text-slate-400">Hasar dosyası yok.</p>}</div>
+              <div className={card}><h4 className="mb-2 text-sm font-bold text-slate-700">Sertifikalar</h4>{reportData.certificates.length ? reportData.certificates.map(x => <p key={x.status} className="flex justify-between text-xs"><span>{x.statusLabel}</span><b>{x.count}</b></p>) : <p className="text-xs text-slate-400">Sertifika kaydı yok.</p>}</div>
+            </div>
+          </>}
+          <p className="text-xs text-slate-400">Raporlar yalnız gerçek kayıtlardan türetilir — boş dönem uydurma değer göstermez (master §18.2).</p>
+        </div>
+      )}
+
+      {tab === 'ayarlar' && (
+        <div className="space-y-4">
+          {profileInfo?.mfaEnrollmentRequired && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Acenteniz için MFA (çok faktörlü doğrulama) zorunlu tutuldu — güvenlik anahtarınızı kaydedin.</div>}
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className={card}>
+              <h4 className="mb-3 text-sm font-bold text-slate-700">Profilim — Firma Bilgileri</h4>
+              {profileForm && profileInfo ? <>
+                <p className="mb-2 text-xs text-slate-400"><b>{profileInfo.agency.name}</b> ({profileInfo.agency.code}) · {profileInfo.agency.status === 'approved' ? 'Onaylı' : profileInfo.agency.status} — ad/vergi no/kod iç birim tarafından yönetilir.</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {([['email', 'E-posta'], ['phone', 'Telefon'], ['contactPerson', 'Yetkili Kişi'], ['city', 'Şehir'], ['website', 'Web Sitesi']] as const).map(([k, l]) => (
+                    <label key={k} className="text-xs font-semibold text-slate-600">{l}<input className={cn(inp, 'mt-0.5')} value={profileForm[k]} onChange={e => setProfileForm({ ...profileForm, [k]: e.target.value })} /></label>
+                  ))}
+                  <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Adres<textarea className={cn(inp, 'mt-0.5')} rows={2} value={profileForm.address} onChange={e => setProfileForm({ ...profileForm, address: e.target.value })} /></label>
+                </div>
+                <button className={cn(btn, 'mt-3 bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/portal/profile', { method: 'PATCH', body: JSON.stringify(profileForm) }); void loadSettings(); }, 'Firma bilgileri güncellendi')}>Kaydet</button>
+              </> : <p className="text-sm text-slate-400">Yükleniyor…</p>}
+            </div>
+            <div className={card}>
+              <h4 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Fingerprint className="h-4 w-4" /> Güvenlik — MFA / Passkey</h4>
+              <p className="mb-3 text-xs text-slate-500">Güvenlik anahtarınızı kaydedin: bir sonraki girişte parolanızdan sonra ikinci adım olarak doğrulanır (parmak izi, yüz, YubiKey). Anahtar kayıtlıysa 2FA otomatik zorunludur.</p>
+              <p className="mb-3 text-xs">Durum: {profileInfo?.mfaRequired ? <b className="text-amber-700">Acente için zorunlu</b> : <span className="text-slate-500">İsteğe bağlı</span>}{profileInfo?.mfaEnrollmentRequired ? ' — kayıt bekleniyor' : ''}</p>
+              <button className={cn(btn, 'border border-blue-300 bg-blue-50 text-blue-800')} onClick={() => setPkOpen(true)}><Fingerprint className="h-4 w-4" /> Anahtarları Yönet</button>
+            </div>
+          </div>
+          {profileInfo && (profileInfo.users.find(u => u.username === me?.user.username)?.role === 'ins_agency_owner' || profileInfo.users.find(u => u.username === me?.user.username)?.role === 'ins_agency_admin') && (
+            <div className={card}>
+              <h4 className="mb-3 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Users className="h-4 w-4" /> Portal Kullanıcıları ({profileInfo.users.length})</h4>
+              <table className="w-full text-sm"><thead><tr className="border-b border-slate-200 text-left text-xs uppercase text-slate-500"><th className="py-1.5">Kullanıcı</th><th>Rol</th><th>Durum</th><th></th></tr></thead><tbody>
+                {profileInfo.users.map(u => (
+                  <tr key={u.username} className="border-b border-slate-100">
+                    <td className="py-1.5"><b>{u.username}</b><span className="ml-1 text-xs text-slate-400">{u.email || ''}</span></td>
+                    <td className="text-xs">{u.roleLabel}</td>
+                    <td><span className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', u.active ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : 'border-red-200 bg-red-50 text-red-700')}>{u.active ? 'Aktif' : 'Kapalı'}</span></td>
+                    <td className="py-1 text-right">
+                      {u.username !== me?.user.username && <button className={cn(btn, 'mr-1 border border-slate-300 bg-white')} onClick={() => act(async () => { await apiRequest(`/api/insurance/portal/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ active: !u.active }) }); void loadSettings(); }, u.active ? 'Kullanıcı kapatıldı' : 'Kullanıcı açıldı')}>{u.active ? 'Kapat' : 'Aç'}</button>}
+                      {u.username !== me?.user.username && <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => act(async () => { const pw = window.prompt(`${u.username} için yeni parola (min 8 karakter):`); if (!pw) return; await apiRequest(`/api/insurance/portal/users/${u.id}`, { method: 'PATCH', body: JSON.stringify({ password: pw }) }); }, 'Parola güncellendi')}>Parola</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody></table>
+              <div className="mt-4 border-t border-slate-200 pt-3">
+                <p className="mb-2 text-xs font-bold uppercase text-slate-400">Yeni kullanıcı daveti</p>
+                <div className="grid gap-2 sm:grid-cols-5">
+                  <input className={inp} placeholder="kullanıcı.adı" value={inviteForm.username} onChange={e => setInviteForm({ ...inviteForm, username: e.target.value })} />
+                  <input className={inp} placeholder="Parola (min 8)" type="password" value={inviteForm.password} onChange={e => setInviteForm({ ...inviteForm, password: e.target.value })} />
+                  <select className={inp} value={inviteForm.role} onChange={e => setInviteForm({ ...inviteForm, role: e.target.value })}>
+                    {[['ins_agency_owner', 'Owner'], ['ins_agency_admin', 'Admin'], ['ins_agency_specialist', 'Teklif Uzmanı'], ['ins_agency_policy', 'Poliçe Uzmanı'], ['ins_agency_claims', 'Hasar Uzmanı']].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                  <input className={inp} placeholder="E-posta" value={inviteForm.email} onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })} />
+                  <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/portal/users', { method: 'POST', body: JSON.stringify(inviteForm) }); setInviteForm({ username: '', password: '', role: 'ins_agency_policy', email: '' }); void loadSettings(); }, 'Kullanıcı davet edildi')}>Davet Et</button>
+                </div>
+                <p className="mt-1 text-xs text-slate-400">Kullanıcı adı/parola buraya girdiğiniz bilgilerle oluşturulur; kullanıcı ilk girişte değiştirebilir. Son aktif yönetici yetkisi sistemce korunur.</p>
+              </div>
+            </div>
+          )}
+          <div className={card}>
+            <h4 className="mb-3 text-sm font-bold text-slate-700">Bildirim Tercihleri</h4>
+            <p className="mb-2 text-xs text-slate-500">İşaretlediğiniz olaylar için portal bildirimi almazsınız (acil olaylar yine de talep geçmişine kaydedilir).</p>
+            <div className="grid gap-1.5 sm:grid-cols-3">
+              {PREF_EVENT_CATALOG.map(([k, l]) => (
+                <label key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs', (prefsDirty || []).includes(k) ? 'border-slate-300 bg-slate-50' : 'border-slate-200')}>
+                  <input type="checkbox" checked={(prefsDirty || []).includes(k)} onChange={e => setPrefsDirty(e.target.checked ? [...(prefsDirty || []), k] : (prefsDirty || []).filter(x => x !== k))} />
+                  <span>{l}</span>
+                </label>
+              ))}
+            </div>
+            <button className={cn(btn, 'mt-3 bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/portal/prefs', { method: 'PATCH', body: JSON.stringify({ mutedEvents: prefsDirty || [] }) }); }, 'Bildirim tercihleri kaydedildi')}>Tercihleri Kaydet</button>
+          </div>
+        </div>
+      )}
+
           {tab === 'sertifikalar' && (
             <div className="space-y-3">
               <p className="text-xs text-slate-500">Sigorta sertifikaları (§10.3/§22.1): düzenlenmiş poliçeniz için sertifika kaydı açar, belgeyi yüklersiniz, EXIMERA onaylar. Onaylanmadan işlem tamamlanmış sayılmaz.</p>
@@ -824,7 +1018,7 @@ export function InsuranceAgencyPortal() {
                           {c.status !== 'approved' && (
                             <label className={cn(btn, 'ml-1 inline-block cursor-pointer border border-slate-300 bg-white')} htmlFor={`certfile-${c.id}`}>
                               {c.docId ? 'Belge Güncelle' : 'Belge Yükle'}
-                              <input id={`certfile-${c.id}`} type="file" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void (async () => { try { const fd = new FormData(); fd.append('file', f); fd.append('title', `Sertifika ${c.certNo}`); await apiUpload(`/api/insurance/portal/certificates/${c.id}/documents`, fd); await load(); notify('ok', 'Sertifika belgesi yüklendi — EXIMERA onayına düştü'); } catch (er) { notify('err', er instanceof Error ? er.message : 'Yükleme hatası'); } })(); }} />
+                              <input id={`certfile-${c.id}`} type="file" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void (async () => { try { const fd = new FormData(); fd.append('file', f); fd.append('title', `Sertifika ${c.certNo}`); await apiUpload(`/api/insurance/portal/certificates/${c.id}/documents`, fd, 'certificate'); await load(); notify('ok', 'Sertifika belgesi yüklendi — EXIMERA onayına düştü'); } catch (er) { notify('err', er instanceof Error ? er.message : 'Yükleme hatası'); } })(); }} />
                             </label>
                           )}
                         </td>
@@ -836,6 +1030,18 @@ export function InsuranceAgencyPortal() {
               </div>
             </div>
           )}
+
+          {tab === 'bildirimler' && (
+        <div className="mb-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h4 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700">Mesajlarım (tüm taleplerdeki konuşmalar — §15)</h4>
+          {msgs.length ? <div className="max-h-64 space-y-2 overflow-y-auto">{msgs.map(m => (
+            <div key={m.id} className="rounded-lg border border-slate-200 p-2.5 text-sm">
+              <p className="text-xs text-slate-400">{m.rfqNo} — {m.rfqTitle || ''} · {m.createdAt?.slice(0, 16).replace('T', ' ')} · {m.authorSide === 'agency' ? `${m.authorName} (siz)` : `EXIMERA (${m.authorName})`}</p>
+              <p className="mt-1 text-slate-700">{m.body}</p>
+            </div>
+          ))}</div> : <p className="text-xs text-slate-400">Henüz mesaj yok — talep detayından iç birime yazabilirsiniz.</p>}
+        </div>
+      )}
 
           {tab === 'bildirimler' && (
             <div className="space-y-3">
@@ -867,6 +1073,7 @@ export function InsuranceAgencyPortal() {
 
           {tab === 'teklifler' && quoteTarget && <p className="text-xs text-slate-400">Teklif formu "Sigorta Taleplerim" sekmesinde açık — oradan tamamlayın.</p>}
           {!overview && <div className={card}><p className="text-sm text-slate-400">Yükleniyor…</p></div>}
+          <PortalPasskeyModal open={pkOpen} onClose={() => { setPkOpen(false); if (tab === 'ayarlar') void loadSettings(); }} flash={m => notify('ok', m)} />
         </main>
       </div>
     </div>

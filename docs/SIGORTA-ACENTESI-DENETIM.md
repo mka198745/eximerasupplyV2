@@ -258,3 +258,41 @@ shipment_updated) · izolasyon 404 · okundu azalma · read-all → 0 · §7.3 r
 138/138 idempotent. Önemli deterministik kanıt: kırılımlı teklif brüt 42416 USD
 (net 34400 = 8.6M×40bp; vergi 516 = %1,5; masraf 7500); tutarsız kırılımda submit 400;
 sertifika no EXM-ICRT-2026-000001; atama expired → RFQ expired.
+---
+
+# v53 güncellemesi — FAZ C (Güvenlik sertleştirme + self-service + raporlar) uç/denetim envanteri
+
+## 1) Yeni uçlar (8)
+
+| Uç | Erişim | Kural |
+|---|---|---|
+| POST /uploads/ticket | oturum (internal+agency) | purpose whitelist (rfq/quote/policy/endorsement/certificate/claim); HMAC imzalı 5 dk; jti tek kullanım |
+| GET /portal/profile | acente | agency + users(id'li) + prefs + mfaRequired/mfaEnrollmentRequired |
+| PATCH /portal/profile | acente (owner/admin) | yalnız email/phone/contactPerson/city/website/address; audit self_updated |
+| GET /portal/users | acente (owner/admin) | kendi acentesinin ins_agency_* kullanıcıları |
+| POST /portal/users | acente (owner/admin) | davet — username regex + parola ≥8 + INS_ROLES; audit self_created |
+| PATCH /portal/users/:uid | acente (owner/admin) | role/active/password; kendi hesabı koruması + son aktif admin koruması; audit self_updated |
+| GET /portal/messages | acente | birleşik konuşma kutusu (tüm atamalar; yalnız kendi görünen mesajlar) |
+| GET/PATCH /portal/prefs | acente | mutedEvents ≤40; notifyRecipients agency fan-out'unda mute filtresi |
+| GET /portal/reports | acente | format=json|csv|xlsx; from/to (dateTo exclusive); yalnız gerçek kayıt |
+
+## 2) Güvenlik katmanları (§21)
+
+- **Rate limiting:** send/claim-create/quote-submit 30/dk, messages 30/dk (principal+IP);
+  429 + Retry-After + `insurance.rate_limited` audit. Süreç içi sayaç (tek instance modeli).
+- **Idempotency:** send/quote-submit/claim-create; scope=internal:username | agency:agencyId:username;
+  request_hash sha256(body); farklı gövde → 409; yalnız 2xx yanıtlar kayda alınır; 24h TTL.
+- **Upload biletleri:** HMAC-SHA256 (boot secret), payload {sub, ag, purpose, exp, jti};
+  amaç/oturum/süre/jti doğrulaması + timingSafeEqual; 7 upload ucu bilet zorunlu.
+- **Token TTL:** main sessions.expires_at (24h) — /me sessionExpiresAt görünür.
+- **MFA:** passkey_credentials (platform paylaşımlı) + agencies.mfa_required;
+  /me.mfaEnrollmentRequired = flag && !hasUserPasskeys(userId); kayıtlı kullanıcıda
+  login 2FA zorunlu (platform /passkey/portal-verify akışı — role-agnostik).
+
+## 3) Smoke kanıtı (FAZ M — 49 yeni check)
+
+187/187 idempotent. Kanıt özet: 429+Retry-After+audit; idempotent send (çift atama yok,
+409 farklı gövde), submit (replay kayıt sayısı sabit), claim (aynı EXM-INC no);
+bilet yok/çöp/yanlış amaç 401; passkey options/verify-400; MFA bayrağı true→false;
+profil + davet + kendi hesabı 400 + rol 403 + parola reset; mute → rfq7'ye bildirim düşmez;
+rapor USD 70975 + CSV + XLSX; tracking insurer/mode + sevkiyat insurer/air/closed filtreleri.

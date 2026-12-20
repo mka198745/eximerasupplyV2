@@ -2397,7 +2397,8 @@ S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANAL
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v52 (güncel)** | FAZ B — Varlık ve alan tamamlama: sertifika defteri (EXM-ICRT; acente açar→belge yükler→EXIMERA onaylar; belgesiz karar 400, onaylı sertifikaya yükleme 400; acente-bazlı izolasyon), zeyilname talep kaynağı (requested_source internal/agency + Kaynak kolonu; acente talebi ucu), teklif bedel kırılımı (cargo/freight/other + valuation_ratio_bp; submit'te toplam=bedel kontrolü), teminat satırı istisnaları (§8.4), quote önizleme (§8.7 canlı deterministik prim — uydurma yok), RFQ named place + üretim ülkesi + 'other' taşıma modu, acente branş uzmanlığı + branş filtresi + atama notu (acente görür, sonradan düzeltilebilir; expired/cancelled atama yönetimi), revizyon türü etiketi (§9.2), portal liste filtreleri (tarih/taşıma modu/ülke) + özet stats2 (docsRejected/certificatesPending); şema v4 (+certificates → 20 tablo); portal Sertifikalarım sekmesi + poliçe kartı Sertifika Aç/Zeyilname İste butonları + admin Sertifikalar sekmesi + dağıtım modalı acente notu; smoke 138/138 idempotent | `d5048541cd22` |
+| **v53 (güncel)** | FAZ C — Güvenlik sertleştirme + self-service + raporlar: rate limiting (işlem-bazlı sabit sınırlar; send/submit/claim/upload/mesaj — 429 + Retry-After + audit), Idempotency-Key (send/submit/claim — replay tek kayıt, farklı gövde 409, 24h TTL), upload biletleri (HMAC imzalı 5 dk tek kullanımlık jti — bilet yok/çöp/yanlış amaç/tekrar → 401), token TTL göstergesi (/me sessionExpiresAt), MFA passkey (platform paylaşımlı katman + acente-bazında zorunluluk bayrağı; portal Ayarlar→Güvenlik kartı + PortalPasskeyModal; passkey kayıtlı kullanıcıda 2FA login otomatik), self-service (Profilim PATCH, kullanıcı davet/sıfırla/aktif — son admin koruması, birleşik Mesajlar kutusu, bildirim mute tercihleri), Raporlar sekmesi (talep/teklif/poliçe/hasar/sertifika özeti + aylık prim + CSV/XLSX export — yalnız gerçek kayıt), tracking/sevkiyat ek filtreleri (sigortacı/emtia/mod/durum/tarih); şema v5 (+insurance_idempotency +insurance_user_prefs +agencies.mfa_required → 21 tablo); smoke 187/187 idempotent | `cd00ad008a1f` |
+| **v52** | FAZ B — Varlık ve alan tamamlama: sertifika defteri (EXM-ICRT; acente açar→belge yükler→EXIMERA onaylar; belgesiz karar 400, onaylı sertifikaya yükleme 400; acente-bazlı izolasyon), zeyilname talep kaynağı (requested_source internal/agency + Kaynak kolonu; acente talebi ucu), teklif bedel kırılımı (cargo/freight/other + valuation_ratio_bp; submit'te toplam=bedel kontrolü), teminat satırı istisnaları (§8.4), quote önizleme (§8.7 canlı deterministik prim — uydurma yok), RFQ named place + üretim ülkesi + 'other' taşıma modu, acente branş uzmanlığı + branş filtresi + atama notu (acente görür, sonradan düzeltilebilir; expired/cancelled atama yönetimi), revizyon türü etiketi (§9.2), portal liste filtreleri (tarih/taşıma modu/ülke) + özet stats2 (docsRejected/certificatesPending); şema v4 (+certificates → 20 tablo); portal Sertifikalarım sekmesi + poliçe kartı Sertifika Aç/Zeyilname İste butonları + admin Sertifikalar sekmesi + dağıtım modalı acente notu; smoke 138/138 idempotent | `d5048541cd22` |
 | **v51** | FAZ A — Bildirim + görev + takip asistanı: portal içi bildirim merkezi (17 olay tipi, ~25 uç kancası; e-posta kanalı SMTP config bağlı — yoksa disabled, uydurma yok), RFQ revizyon bildirimi (§7.3), acente→iç mesaj ucu (§15), görev takibi (insan görevi, AI açamaz), 4. asistan Sigorta Takip Asistanı (bitiş ≤30g/poliçesiz sevkiyat/eksik sertifika/bekleyen zeyilname/açık hasar — kural tabanlı, LLM yok); şema v3 (+notifications, +tasks → 19 tablo); portal 9. sekme + admin Bildirimler/Görevler/Asistan kartları; smoke 94/94 idempotent; revize master prompt analiz + amend kaydı (docs/MASTER-PROMPT-*) | `60aa3c1b971d` |
 | **v50** | S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar: şema v2 (8 yeni tablo → 17), 76 uç, zengin RFQ (GTİP/navlun/değerleme/öncelik/teminat satırları), quote draft→submit→withdraw-onay akışı, 10-durum poliçe makinesi + talimat, sevkiyat takip (insurance_status ≠ shipment_status), 8 kapsam uyarı kuralı, zeyilname 6 durum (sigortacı onayı zorunlu), hasar 12 durum (closed yalnız iç birim), 4 kural tabanlı asistan (LLM yok), para alanları cent standardı, belge izolasyonu varlık-bazlı, admin+portal 8 sekme; smoke 77/77 idempotent | `0965b6efaa7f` |
 | **v49** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
@@ -2656,3 +2657,84 @@ portal filtreleri, stats2, denetim izi olayları.
 **FAZ C (v53):** güvenlik sertleştirme + self-service + raporlar — rate limiting,
 Idempotency-Key, replay koruması, MFA (passkey), acente self-service raporları (analiz doc
 FAZ C listesine göre). Yenileme akışı FAZ E sonrası ayrı turda.
+## BÖLÜM 45 — v53: FAZ C — Güvenlik sertleştirme + self-service + raporlar (§21/§17/§18.2/§18.5/§22.2)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `cd00ad008a1f3283ec689c2c74220958e40ab539d320123143d2d3581f532b94`
+> **Kapsam:** Revize master prompt analizinin FAZ C listesi. Rate limiting, Idempotency-Key,
+> replay koruması (token TTL + upload biletleri), MFA passkey (acente bazında zorunluluk),
+> acente self-service, raporlar + export, tracking ek filtreleri. Yenileme akışı FAZ E sonrası.
+
+### 45.0) Ne eklendi? (kullanıcı dili)
+
+- **Rate limiting (§21):** işlem bazlı sabit sınırlar — dağıtım/teklif gönderimi/hasar açma 30/dk,
+  mesaj 30/dk, belge yüklemeleri bilet uçlarıyla; aşımında **429 + Retry-After** ve
+  `insurance.rate_limited` denetim kaydı. Sınırlar IP + kullanıcı + işlem bazlıdır.
+- **Idempotency-Key (§21):** RFQ dağıtımı, teklif gönderimi ve hasar açma uçlarında
+  `Idempotency-Key` başlığı desteği — ağ kesintisinde çift tıklama çift kayıt oluşturmaz;
+  aynı anahtarla gelen istek ilk kaydın yanıtını `Idempotent-Replay: true` başlığıyla döner.
+  Aynı anahtar farklı gövdeyle gelirse 409. Kayıtlar 24 saat saklanır.
+- **Upload biletleri (replay koruması):** tüm belge yükleme uçları artık HMAC imzalı,
+  5 dakika ömürlü, **tek kullanımlık** yükleme bileti ister (`POST /uploads/ticket` →
+  `x-upload-ticket` başlığı). Bilet yok / imza bozuk / amaç yanlış / süresi dolmuş /
+  daha önce kullanılmış → 401. Token TTL zaten platform katmanında (24 saat) —
+  `/me` artık `sessionExpiresAt` gösterir.
+- **MFA / Passkey (§21):** platformun paylaşımlı passkey katmanı sigorta portalına bağlandı:
+  portal **Ayarlar → Güvenlik** kartından WebAuthn anahtarı kaydedilir; anahtar kayıtlı
+  kullanıcıda bir sonraki girişte parola + passkey iki adımı zorunludur. Acente bazında
+  "MFA zorunlu" bayrağı iç birimce açılabilir — bayrağı açık acentenin anahtarsız
+  kullanıcılarına portalda kayıt uyarısı gösterilir. Passkey'siz giriş varsayılan olarak açıktır.
+- **Self-service (§17):** acente Admin'i firma iletişim bilgilerini (e-posta/telefon/yetkili/
+  şehir/web/adres) kendisi güncelleyebilir; portal kullanıcılarını davet eder, parolasını
+  sıfırlar, aktif/pasif yapar (son aktif yönetici sistemce korunur; kendi hesabını kapatamaz).
+  Bildirimler sekmesinde **birleşik Mesajlar kutusu** (tüm taleplerdeki konuşmalar) ve
+  **bildirim mute tercihleri** (mute edilen olay hedefe düşmez) vardır.
+- **Raporlar (§18.2/§22.2):** portalda yeni Raporlar sekmesi — prim hacmi, teklif başarısı
+  (win-rate), yoldaki sevkiyat, açık hasar kartları + aylık prim dökümü + poliçe/hasar/
+  sertifika durum kırılımları; tarih filtreli **CSV ve Excel (xlsx) dışa aktarma**.
+  Tüm değerler gerçek kayıtlardan türetilir — boş dönem uydurma değer göstermez.
+- **Tracking ek filtreleri (§18.5):** iç takip listesine sigortacı/emtia/taşıma modu/tarih;
+  portal sevkiyat listesine sigortacı/emtia/liman-ülke/mod/sigorta durumu/tarih filtreleri.
+
+### 45.1) Teknik özet
+
+- **Şema v5:** `insurance_idempotency` (scope+endpoint+key, request_hash, status, response —
+  PRIMARY KEY(scope,endpoint,id mantığı; lookup index)), `insurance_user_prefs`
+  (username PK, muted_events JSON) + `insurance_agencies.mfa_required` kolonu.
+  SQLite + MySQL DDL senkron; boot'ta otomatik göç. Toplam 21 `insurance_*` tablosu.
+- **Yeni uçlar (7):** POST /uploads/ticket; GET /portal/profile; PATCH /portal/profile;
+  GET/POST /portal/users; PATCH /portal/users/:uid; GET /portal/messages; GET/PATCH
+  /portal/prefs; GET /portal/reports (format=json|csv|xlsx).
+- **Genişleyen uçlar:** /me (sessionExpiresAt + mfaEnrollmentRequired); PATCH /agencies/:id
+  (mfaRequired); /tracking (insurer/commodity/transportMode/dateFrom/dateTo); /portal/shipments
+  (insurer/commodity/country/transportMode/insuranceStatus/dateFrom/dateTo); GET /portal/users
+  ve /portal/profile users listesi `id` alanlı.
+- **Mimari notlar:** rate limiter ve upload bilet jti deposu süreç içi (tek instance dağıtım
+  modeli — restart'ta sıfırlanır; sınırlar kodda sabit, env ile gevşetilemez);
+  idempotency kaydı `res.on('finish')` ile yalnız 2xx yanıtlarda yazılır (eşzamanlı çift
+  istekte ilk kazanan kalır); passkey akışı `passkey_credentials` (ana DB, userId bazlı)
+  üzerinden platformun `/api/portal/passkey*` uçlarını yeniden kullanır — sigorta portalına
+  özel yeni WebAuthn kodu yazılmadı.
+- **UI:** portal — Raporlar sekmesi (kartlar + tablolar + CSV/XLSX indirme), Ayarlar sekmesi
+  (Profilim formu, Güvenlik kartı + PortalPasskeyModal, kullanıcı yönetimi, mute tercihleri),
+  Bildirimler sekmesinde Mesajlarım kartı, MFA zorunlu uyarı bandı; tüm upload çağrıları
+  bilet akışına geçirildi; teklif gönderimine otomatik Idempotency-Key. Admin — acente
+  detayında MFA Zorunlu aç/kapat + branş çipi.
+- **Denetim izi (4 yeni olay):** insurance.rate_limited, insurance.agency.self_updated,
+  insurance.agency.user.self_created, insurance.agency.user.self_updated.
+
+### 45.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ M (+49 check): **187/187, idempotent** (iki koşum). Kapsam:
+429 + Retry-After + audit; idempotent send/submit/claim (replay başlığı, çift kayıt yok,
+farklı gövde 409); bilet yok/çöp imza/yanlış amaç → 401; /me sessionExpiresAt; passkey
+listesi + options challenge + geçersiz credential 400; acente MFA bayrağı → /me bayrağı
+(true/false; passkey'siz giriş default açık); profil görüntüleme/güncelleme + rol 403 +
+kullanıcı daveti + kendi hesabı koruması + rol izolasyonu + parola sıfırlama; mesaj kutusu;
+mute → yeni rfq_sent düşmez; rapor değerleri (USD 70975 prim — cent→major; winRate;
+yoldaki sevkiyat; sertifika kırılımı) + CSV/XLSX export; tracking/sevkiyat filtreleri;
+denetim izi olayları.
+
+### 45.3) Sonraki faz
+
+**FAZ D (v54):** EXIMERA Core entegrasyonu (§20 sistem tabloları, §24.14) — analiz doc
+FAZ D listesine göre. Yenileme akışı FAZ E sonrası ayrı turda (karar 2026-12-19).

@@ -28,6 +28,7 @@ def _cleanup():
     i = _sq.connect('data/eximera-insurance.db'); i.execute('PRAGMA foreign_keys=OFF')
     for t in ['insurance_claim_events','insurance_claims','insurance_coverage_alerts','insurance_endorsements',
               'insurance_shipment_events','insurance_shipments','insurance_certificates','insurance_documents','insurance_request_coverages',
+              'insurance_idempotency','insurance_user_prefs',
               'insurance_audit','insurance_rfq_messages','insurance_policy_coverages','insurance_policies',
               'insurance_quote_coverages','insurance_quotes','insurance_rfq_agencies','insurance_rfqs','insurance_agencies']:
         try: i.execute(f'DELETE FROM {t}')
@@ -59,6 +60,11 @@ def login(username, password):
     tok = r.json().get('token')
     assert tok, 'login token yok'
     return tok
+
+def upload_ticket(hdr, purpose):
+    r = api('POST', '/api/insurance/uploads/ticket', json_body=1, data=json.dumps({'purpose': purpose}), headers=hdr).json()
+    assert r.get('ticket'), 'yukleme bileti alinamadi'
+    return r['ticket']
 
 PDF = b'%PDF-1.4\n%v50-smoke-test-document\n1 0 obj<</Type/Catalog>>endobj\ntrailer<<>>\n%%EOF'
 PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 100
@@ -96,7 +102,7 @@ cov = api('POST', f'/api/insurance/rfqs/{rid}/coverages', json_body=1, data=json
     {'name': 'War Risks', 'description': 'Institute War Clauses', 'requestedLimit': 12000000},
     {'name': 'Strikes', 'requestedLimit': 12000000, 'specialConditions': 'Kloz referansı ile'}]}), headers=A).json()
 chk(cov.get('count') == 3, '3 istenen teminat satırı kaydedildi', str(cov))
-doc = api('POST', f'/api/insurance/rfqs/{rid}/documents', headers=A,
+doc = api('POST', f'/api/insurance/rfqs/{rid}/documents', headers={**A, 'x-upload-ticket': upload_ticket(A, 'rfq')},
           files={'file': ('ciro-fatura.pdf', io.BytesIO(PDF), 'application/pdf')},
           data={'category': 'cargo', 'title': 'Ciro Fatura #77', 'shareWithAgency': '1'}).json()
 chk(bool(doc.get('id')), 'Talep belgesi yüklendi (multipart + sha256 + paylaşımlı)', str(doc))
@@ -165,7 +171,7 @@ pupd = api('PATCH', f'/api/insurance/portal/policies/{pid}', json_body=1, data=j
     'insuredParty': 'V50 İthalat Sanayi A.Ş.', 'beneficiary': 'V50 Bankası (leasing tahsisi)',
     'startDate': '2026-12-24', 'endDate': '2027-01-31'}), headers=H1).json()
 chk(pupd.get('ok') is True, 'acente poliçe talimat bilgilerini girdi (sigortacı no + ettiren + sigortalı + lehtar)')
-pdoc = api('POST', f'/api/insurance/portal/policies/{pid}/documents', headers=H1,
+pdoc = api('POST', f'/api/insurance/portal/policies/{pid}/documents', headers={**H1, 'x-upload-ticket': upload_ticket(H1, 'policy')},
            files={'file': ('police-taslak.pdf', io.BytesIO(PDF), 'application/pdf')},
            data={'category': 'policy', 'title': 'Poliçe taslağı (acente yükleme)'}).json()
 chk(bool(pdoc.get('id')), 'acente poliçe belgesi yükledi')
@@ -219,7 +225,7 @@ badEnd = api('PATCH', f'/api/insurance/portal/endorsements/{eid}', expect=400, j
 chk(badEnd.status_code == 400, 'requested→document_uploaded geçersiz (önce sigortacı onayı)')
 api('PATCH', f'/api/insurance/portal/endorsements/{eid}', json_body=1, data=json.dumps({'status': 'insurer_approval', 'extraPremium': 12000}), headers=H1)
 chk(True, 'acente sigortacıya bildirdi (insurer_approval)')
-api('POST', f'/api/insurance/portal/endorsements/{eid}/documents', headers=H1,
+api('POST', f'/api/insurance/portal/endorsements/{eid}/documents', headers={**H1, 'x-upload-ticket': upload_ticket(H1, 'endorsement')},
     files={'file': ('zeyilname.pdf', io.BytesIO(PDF), 'application/pdf')}, data={'title': 'Zeyilname belgesi'})
 api('PATCH', f'/api/insurance/portal/endorsements/{eid}', json_body=1, data=json.dumps({'status': 'document_uploaded'}), headers=H1)
 chk(True, 'acente zeyilname belgesini yükledi (document_uploaded)')
@@ -445,7 +451,7 @@ chk(cert.get('certNo') == 'EXM-ICRT-2026-000001', 'sertifika no EXM-ICRT-2026-00
 cid4 = cert['id']
 badCd = api('PATCH', f'/api/insurance/certificates/{cid4}', expect=400, json_body=1, data=json.dumps({'status': 'approved'}), headers=A)
 chk(badCd.status_code == 400 and 'Belge yüklenmeden' in badCd.text, 'belgesiz sertifika kararı reddedilir (uydurma yok)', badCd.text[:100])
-cdoc = api('POST', f'/api/insurance/portal/certificates/{cid4}/documents', headers=H1,
+cdoc = api('POST', f'/api/insurance/portal/certificates/{cid4}/documents', headers={**H1, 'x-upload-ticket': upload_ticket(H1, 'certificate')},
            files={'file': ('konşimento-sertifika.pdf', io.BytesIO(PDF), 'application/pdf')},
            data={'title': 'Sertifika belgesi (acente yükleme)'}).json()
 chk(bool(cdoc.get('docId')), 'acente sertifika belgesi yükledi (share=1, category=certificate)', str(cdoc))
@@ -492,6 +498,154 @@ aid5b = next(a['id'] for a in d5b['assignments'] if a['agencyId'] == ag2['id'])
 api('POST', f'/api/insurance/portal/rfqs/{rid5}/decline', json_body=1, data=json.dumps({'reason': 'Test reddi'}), headers=H2)
 badDec2 = api('PATCH', f'/api/insurance/rfqs/{rid5}/assignments/{aid5b}', expect=400, json_body=1, data=json.dumps({'status': 'expired'}), headers=A)
 chk(badDec2.status_code == 400 and 'Reddedilmiş' in badDec2.text, 'reddedilmiş atama güncellenemez (400)', badDec2.text[:100])
+
+s('FAZ M — v53 FAZ C: rate limit + idempotency + upload biletleri + MFA/passkey + self-service + raporlar')
+# M1 — oturum TTL göstergesi (replay koruması: token expiry zaten platform katmanında)
+me1 = api('GET', '/api/insurance/me', headers=H1).json()
+chk(bool(me1.get('sessionExpiresAt')) and me1['sessionExpiresAt'] > 0, '/me sessionExpiresAt TTL göstergesi (token TTL — §21)', str(me1.get('sessionExpiresAt')))
+
+# M2 — upload biletleri: bilet yok → 401; çöp bilet → 401
+noTk = api('POST', f'/api/insurance/portal/policies/{pid}/documents', expect=401, headers=H1,
+           files={'file': ('biletsiz.pdf', io.BytesIO(PDF), 'application/pdf')}, data={'title': 'Biletsiz yükleme'})
+chk(noTk.status_code == 401 and 'bileti' in noTk.text, 'biletli yükleme zorunlu — bilet yok 401 (§21 signed akış)', noTk.text[:80])
+badTk = api('POST', f'/api/insurance/portal/policies/{pid}/documents', expect=401, headers={**H1, 'x-upload-ticket': 'coope.çöp'},
+            files={'file': ('çöp.pdf', io.BytesIO(PDF), 'application/pdf')}, data={'title': 'Geçersiz bilet'})
+chk(badTk.status_code == 401 and 'imza' in badTk.text, 'çöp bilet imza doğrulaması 401', badTk.text[:80])
+# amaç uyuşmazlığı: policy amacıyla alınan bilet endorsement ucu reddedilir
+wrongTk = api('POST', f'/api/insurance/portal/endorsements/{eid}/documents', expect=401, headers={**H1, 'x-upload-ticket': upload_ticket(H1, 'policy')},
+              files={'file': ('yanlis-amaç.pdf', io.BytesIO(PDF), 'application/pdf')}, data={'title': 'Yanlış amaç'})
+chk(wrongTk.status_code == 401 and 'amacı' in wrongTk.text, 'bilet amacı uçla uyuşmaz → 401', wrongTk.text[:80])
+
+# M3 — idempotency: rfq send (aynı key → aynı sonuç; farklı body → 409)
+rfq6 = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V53 İdempotency send testi', 'commodity': 'Pamuk', 'transportMode': 'road',
+    'incoterms': 'CPT', 'cargoValue': 180000, 'currency': 'USD', 'coverageRequested': 'ICC (B)'}), headers=A).json()
+chk(rfq6.get('rfqNo') == 'EXM-INS-2026-000006', 'altıncı RFQ EXM-INS-2026-000006', str(rfq6.get('rfqNo')))
+rid6 = rfq6['id']
+sendHdr = {**A, 'Idempotency-Key': 'v53-smoke-send-01'}
+send1 = api('POST', f'/api/insurance/rfqs/{rid6}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=sendHdr).json()
+chk(send1.get('sent') == 1, 'idempotent send: ilk çağrı sent=1', json.dumps(send1))
+send2 = api('POST', f'/api/insurance/rfqs/{rid6}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=sendHdr).json()
+chk(send2.get('sent') == 1 and api('POST', f'/api/insurance/rfqs/{rid6}/send', expect=None, json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=sendHdr).headers.get('Idempotent-Replay') == 'true', 'idempotent send: replay aynı sonuç + Idempotent-Replay başlığı', json.dumps(send2))
+d6 = api('GET', f'/api/insurance/rfqs/{rid6}', headers=A).json()
+chk(len(d6['assignments']) == 1, 'idempotent send: çift atama oluşmaz (1 atama)', str(len(d6['assignments'])))
+send3 = api('POST', f'/api/insurance/rfqs/{rid6}/send', expect=409, json_body=1, data=json.dumps({'agencyIds': [ag1['id'], ag2['id']]}), headers=sendHdr)
+chk(send3.status_code == 409, 'idempotent send: aynı key farklı gövde → 409', send3.text[:80])
+
+# M4 — idempotency: quote submit (rfq3 boş — FAZ K'da teklif verilmemişti)
+api('POST', f'/api/insurance/portal/rfqs/{rfq3["id"]}/accept', json_body=1, data='{}', headers=H1)
+draft3 = api('POST', f'/api/insurance/portal/rfqs/{rfq3["id"]}/quote-draft', json_body=1, data=json.dumps({
+    'insurerCompany': 'V53 Sigorta A.Ş.', 'branch': 'marine_cargo', 'insuredValue': 90000,
+    'premiumRateBp': 20, 'taxBp': 150, 'chargesAmount': 500, 'rateSource': 'V53 smoke tarife', 'validUntil': '2027-03-31',
+    'coverages': [{'name': 'ICC (C)', 'coverageLimit': 90000}]}), headers=H1).json()
+chk(draft3.get('quoteNo') == 'EXM-INQ-2026-000004', 'rfq3 taslak EXM-INQ-2026-000004', str(draft3.get('quoteNo')))
+qTotal0 = api('GET', '/api/insurance/quotes', headers=A).json()['total']
+subHdr = {**H1, 'Idempotency-Key': 'v53-smoke-submit-01'}
+sub1 = api('POST', f'/api/insurance/portal/quotes/{draft3["id"]}/submit', json_body=1, data='{}', headers=subHdr).json()
+sub2r = api('POST', f'/api/insurance/portal/quotes/{draft3["id"]}/submit', json_body=1, data='{}', headers=subHdr)
+sub2 = sub2r.json()
+chk(sub2r.headers.get('Idempotent-Replay') == 'true' and sub2.get('premium', {}).get('gross') == sub1.get('premium', {}).get('gross'), 'idempotent submit: replay aynı prim döner (double-submit tek kayıt)', json.dumps({'g1': sub1.get('premium'), 'g2': sub2.get('premium')}))
+qTotal1 = api('GET', '/api/insurance/quotes', headers=A).json()['total']
+chk(qTotal1 == qTotal0, 'idempotent submit: replay yeni teklif kaydı EKLEMEZ (kayıt sayısı sabit)', f'{qTotal0} → {qTotal1}')
+
+# M5 — idempotency: claim create
+qTotal2 = api('GET', '/api/insurance/quotes', headers=A).json()['total']
+clHdr = {**A, 'Idempotency-Key': 'v53-smoke-claim-01'}
+cl1 = api('POST', f'/api/insurance/policies/{pid}/claims', json_body=1, data=json.dumps({'claimDate': '2026-12-29', 'shipmentRef': 'EXM-SH-2026-900123', 'description': 'Kısmi rutubet hasarı (idempotency testi)', 'estimatedAmount': 120000, 'currency': 'USD'}), headers=clHdr).json()
+chk(cl1.get('claimNo') == 'EXM-INC-2026-000002', 'idempotent claim: EXM-INC-2026-000002', str(cl1.get('claimNo')))
+cl2r = api('POST', f'/api/insurance/policies/{pid}/claims', json_body=1, data=json.dumps({'claimDate': '2026-12-29', 'shipmentRef': 'EXM-SH-2026-900123', 'description': 'Kısmi rutubet hasarı (idempotency testi)', 'estimatedAmount': 120000, 'currency': 'USD'}), headers=clHdr)
+chk(cl2r.headers.get('Idempotent-Replay') == 'true' and cl2r.json().get('claimNo') == cl1.get('claimNo'), 'idempotent claim: replay aynı dosya no (çift dosya açılmaz)', cl2r.text[:100])
+
+# M6 — rate limit: temiz kullanıcıyla 31 mesaj → 429 + Retry-After + audit
+rlUser = f"ins_v50rl{__import__('random').randint(1000, 9999)}"
+rlu = api('POST', f"/api/insurance/agencies/{ag1['id']}/users", json_body=1, data=json.dumps({'username': rlUser, 'password': 'V50Parola!z', 'role': 'ins_agency_specialist'}), headers=A).json()
+chk(bool(rlu.get('id')), 'rate-limit test kullanıcısı oluşturuldu', str(rlu))
+tRL = login(rlUser, 'V50Parola!z')
+HRL = {'Authorization': f'Bearer {tRL}', 'x-auth-token': tRL}
+got429 = None
+for i in range(1, 33):
+    rr = api('POST', f'/api/insurance/portal/rfqs/{rid}/messages', expect=None, json_body=1, data=json.dumps({'body': f'Rate limit testi {i}'}), headers=HRL)
+    if rr.status_code == 429:
+        got429 = rr
+        break
+chk(got429 is not None and got429.status_code == 429 and bool(got429.headers.get('Retry-After')), 'rate limit: mesaj limiti aşımı 429 + Retry-After (§21)', f'{i}. istek: {got429.status_code if got429 else "yok"}')
+chk(got429 is not None and 'Çok fazla istek' in got429.text, 'rate limit: Türkçe 429 mesajı (dakikada limit etiketi)', got429.text[:80] if got429 else '')
+
+# M7 — MFA/passkey: platform passkey uçları insurance oturumuyla çalışır + acente zorunluluk bayrağı
+pkL = api('GET', '/api/portal/passkey', headers=H1).json()
+chk(isinstance(pkL.get('passkeys'), list), 'passkey listesi: platform paylaşımlı uç insurance oturumuyla (§21)', json.dumps(pkL.get('passkeys')))
+pkO = api('POST', '/api/portal/passkey/register-options', json_body=1, data='{}', headers=H1).json()
+chk(bool(pkO.get('challengeId')) and bool(pkO.get('options', {}).get('challenge')), 'passkey kayıt options: challenge üretildi', json.dumps({'challengeId': pkO.get('challengeId')}))
+pkBad = api('POST', '/api/portal/passkey/register-verify', expect=400, json_body=1, data=json.dumps({'challengeId': pkO.get('challengeId'), 'credential': {'foo': 'bar'}}), headers=H1)
+chk(pkBad.status_code == 400, 'passkey kayıt doğrulama: geçersiz credential 400', pkBad.text[:80])
+api('PATCH', f"/api/insurance/agencies/{ag1['id']}", json_body=1, data=json.dumps({'mfaRequired': True}), headers=A)
+me2 = api('GET', '/api/insurance/me', headers=H1).json()
+chk(me2.get('mfaEnrollmentRequired') is True, 'acente MFA zorunlu bayrağı → /me mfaEnrollmentRequired=true (passkey yokken)', str(me2.get('mfaEnrollmentRequired')))
+api('PATCH', f"/api/insurance/agencies/{ag1['id']}", json_body=1, data=json.dumps({'mfaRequired': False}), headers=A)
+me3 = api('GET', '/api/insurance/me', headers=H1).json()
+chk(me3.get('mfaEnrollmentRequired') is False, 'MFA bayrağı kapalı → mfaEnrollmentRequired=false (passkey\'siz giriş default açık)', str(me3.get('mfaEnrollmentRequired')))
+
+# M8 — self-service: profil / kullanıcılar / mesaj kutusu / tercih mute
+prof = api('GET', '/api/insurance/portal/profile', headers=H1).json()
+chk(prof.get('agency', {}).get('name') and isinstance(prof.get('users'), list) and len(prof['users']) >= 2 and 'id' in prof['users'][0], 'self-service profil: acente + kullanıcı listesi (id dahil)', json.dumps({'agency': prof.get('agency', {}).get('name'), 'users': len(prof.get('users', []))}))
+api('PATCH', '/api/insurance/portal/profile', json_body=1, data=json.dumps({'city': 'İstanbul/Merkez', 'phone': '+90 212 000 0000'}), headers=H1)
+prof2 = api('GET', '/api/insurance/portal/profile', headers=H1).json()
+chk(prof2['agency'].get('city') == 'İstanbul/Merkez', 'self-service profil: iletişim alanı güncellendi', str(prof2['agency'].get('city')))
+badProf = api('PATCH', '/api/insurance/portal/profile', expect=403, json_body=1, data=json.dumps({'city': 'x'}), headers=H2)
+chk(badProf.status_code == 403, 'self-service profil: Policy uzmanı düzenleyemez (403)', str(badProf.status_code))
+ssUser = f"ins_v50ss{__import__('random').randint(1000, 9999)}"
+inv = api('POST', '/api/insurance/portal/users', json_body=1, data=json.dumps({'username': ssUser, 'password': 'V50Parola!w', 'role': 'ins_agency_claims', 'email': 'ss@test.local'}), headers=H1).json()
+chk(bool(inv.get('id')), 'self-service kullanıcı daveti (Agency Admin)', str(inv))
+prof3 = api('GET', '/api/insurance/portal/profile', headers=H1).json()
+uid_ss = next((u['id'] for u in prof3['users'] if u['username'] == ssUser), '')
+chk(bool(uid_ss) and next((u for u in prof3['users'] if u['username'] == ssUser), {}).get('role') == 'ins_agency_claims', 'davet edilen kullanıcı listede (rol claims)', str(uid_ss[:8]))
+selfOff = api('PATCH', f"/api/insurance/portal/users/{prof3['users'][0]['id']}", expect=400, json_body=1, data=json.dumps({'active': False}), headers=H1)
+chk(selfOff.status_code == 400 and 'Kendi hesabınızı' in selfOff.text, 'self-service: kendi hesabı devre dışı bırakılamaz (400)', selfOff.text[:80])
+badDec = api('PATCH', f'/api/insurance/portal/users/{uid_ss}', expect=403, json_body=1, data=json.dumps({'active': False}), headers=H2)
+chk(badDec.status_code == 403, 'self-service izolasyon: Claims uzmanı kullanıcı yönetemez (403)', str(badDec.status_code))
+api('PATCH', f'/api/insurance/portal/users/{uid_ss}', json_body=1, data=json.dumps({'password': 'V50Parola!w2'}), headers=H1)
+chk(True, 'self-service: davetli kullanıcıya parola sıfırlama (audit self_updated)')
+msgBox = api('GET', '/api/insurance/portal/messages', headers=H1).json()
+chk(msgBox.get('total', 0) >= 1, 'birleşik mesaj kutusu: acente mesajları listelenir (§15/§22.2)', str(msgBox.get('total')))
+api('PATCH', '/api/insurance/portal/prefs', json_body=1, data=json.dumps({'mutedEvents': ['rfq_sent']}), headers=H1)
+rfq7 = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({'title': 'V53 mute testi', 'commodity': 'Fındık', 'transportMode': 'road', 'cargoValue': 100000, 'currency': 'USD'}), headers=A).json()
+api('POST', f'/api/insurance/rfqs/{rfq7["id"]}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers=A)
+nMute = api('GET', '/api/insurance/notifications?unread=1', headers=H1).json()
+newSent = [n for n in nMute['notifications'] if n.get('entityId') == rfq7['id'] and n['event'] == 'rfq_sent']
+chk(not newSent, 'bildirim tercihi: mute edilen rfq_sent yeni talep için hedefe düşmedi (§17)', json.dumps([n['event'] for n in nMute['notifications']][:6]))
+api('PATCH', '/api/insurance/portal/prefs', json_body=1, data=json.dumps({'mutedEvents': []}), headers=H1)
+pf3 = api('GET', '/api/insurance/portal/rfqs?transportMode=road', headers=H1).json()
+chk(any(r['id'] == rfq7['id'] for r in pf3['rfqs']), 'portal liste filtre zaten çalışır (road)', str(pf3.get('total')))
+
+# M9 — raporlar: gerçek kayıttan türetme + CSV/XLSX
+rep1 = api('GET', '/api/insurance/portal/reports', headers=H1).json()
+chk(any(p['currency'] == 'USD' and p['total'] == 70975 for p in rep1['premiumByCurrency']), 'rapor prim hacmi: USD 70975 (cent→major; yalnız düzenlenen poliçe)', json.dumps(rep1['premiumByCurrency']))
+chk(rep1['quotes']['submitted'] >= 2 and isinstance(rep1['quotes']['winRatePct'], int), 'rapor teklif istatistiği: gönderim + winRate', json.dumps(rep1['quotes']))
+chk(rep1['shipmentsInTransit'] >= 1, 'rapor yoldaki sevkiyat ≥1 (loading dahil)', str(rep1['shipmentsInTransit']))
+chk(any(c['status'] == 'approved' for c in rep1['certificates']), 'rapor sertifikalar: onaylı ≥1', json.dumps(rep1['certificates']))
+repCsv = api('GET', '/api/insurance/portal/reports?format=csv', headers=H1)
+chk(repCsv.status_code == 200 and 'text/csv' in repCsv.headers.get('Content-Type', '') and 'Poliçe No' in repCsv.text, 'rapor CSV export (Türkçe güvenli, BOM)', repCsv.headers.get('Content-Type', ''))
+repXlsx = api('GET', '/api/insurance/portal/reports?format=xlsx', headers=H1)
+chk(repXlsx.status_code == 200 and 'spreadsheetml' in repXlsx.headers.get('Content-Type', ''), 'rapor Excel (xlsx) export', repXlsx.headers.get('Content-Type', ''))
+
+# M10 — tracking ek filtreler (§18.5) + sevkiyat filtreleri
+trF = api('GET', '/api/insurance/tracking?insurer=V50', headers=A).json()
+chk(any(r['requestId'] == rid for r in trF['rows']), 'tracking filtre insurer=V50 → satır var', str(trF.get('total')))
+trE = api('GET', '/api/insurance/tracking?insurer=V53YokÖyleBirSigortacı', headers=A).json()
+chk(not trE['rows'], 'tracking filtre olmayan sigortacı → boş (uydurma yok)', str(trE.get('total')))
+trM = api('GET', '/api/insurance/tracking?transportMode=sea', headers=A).json()
+chk(any(r['requestId'] == rid for r in trM['rows']) and not any(r['requestId'] == rid2 for r in trM['rows']), 'tracking filtre transportMode=sea (road talebi dışlanır)', json.dumps([r['rfqNo'] for r in trM['rows']][:5]))
+shF = api('GET', '/api/insurance/portal/shipments?insurer=V50', headers=H1).json()
+chk(len(shF['shipments']) >= 1, 'portal sevkiyat filtre insurer', str(len(shF['shipments'])))
+shM = api('GET', '/api/insurance/portal/shipments?transportMode=air', headers=H1).json()
+chk(not shM['shipments'], 'portal sevkiyat filtre air → boş', str(len(shM['shipments'])))
+shS = api('GET', '/api/insurance/portal/shipments?insuranceStatus=closed', headers=H1).json()
+chk(any(x['id'] == sid for x in shS['shipments']), 'portal sevkiyat filtre insurance_status=closed (hasar kapanışı sonrası gerçek değer)', str(len(shS['shipments'])))
+
+# M11 — denetim izi: rate_limited + self_service olayları
+acts3 = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
+for need in ('insurance.rate_limited', 'insurance.agency.self_updated', 'insurance.agency.user.self_created', 'insurance.agency.user.self_updated'):
+    chk(need in acts3, f'denetim izi: {need}')
 
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')

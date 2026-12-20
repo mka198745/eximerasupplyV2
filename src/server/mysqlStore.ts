@@ -635,6 +635,16 @@ export class MySQLStore {
         created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
         INDEX idx_ins_tasks_user (assigned_to, status)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_idempotency(
+        id VARCHAR(80) PRIMARY KEY, scope VARCHAR(140) NOT NULL, endpoint VARCHAR(80) NOT NULL,
+        request_hash VARCHAR(80) NOT NULL, status INT NOT NULL, response MEDIUMTEXT NOT NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_idem_lookup (scope, endpoint, id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_user_prefs(
+        username VARCHAR(100) PRIMARY KEY, agency_id VARCHAR(64) NULL,
+        muted_events TEXT NOT NULL, updated_at VARCHAR(30) NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     `);
     // v50 — revize uyum kolonları + poliçe durum göçü
     for (const [t, c, d] of [
@@ -650,6 +660,7 @@ export class MySQLStore {
       ['insurance_agencies', 'branches', 'branches TEXT NULL'],
       ['insurance_rfq_agencies', 'assignment_note', 'assignment_note VARCHAR(500) NULL'],
       ['insurance_endorsements', 'requested_source', "requested_source VARCHAR(10) NOT NULL DEFAULT 'internal'"],
+      ['insurance_agencies', 'mfa_required', 'mfa_required INT NOT NULL DEFAULT 0'],
       ['insurance_policy_coverages', 'franchise', 'franchise INTEGER NULL'],
       ['insurance_policy_coverages', 'sub_limit', 'sub_limit INTEGER NULL'],
       ['insurance_policy_coverages', 'clause_ref', 'clause_ref VARCHAR(200) NULL'],

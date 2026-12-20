@@ -21,11 +21,11 @@
  *  - Tüm yazma işlemleri insurance_audit'e yazılır (master §31.12).
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { randomUUID, createHash } from 'node:crypto';
+import { randomUUID, createHash, createHmac, timingSafeEqual, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import multer from 'multer';
-import { getMainStore, getInsuranceStore } from './database';
+import { getMainStore, getInsuranceStore, tokenHash } from './database';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 import { sendToEmails, smtpStatus } from './mailer';
 
@@ -72,6 +72,19 @@ export const INS_REVISE_REQUEST_TYPES: [string, string][] = [
 const INS_REVISE_TYPE_KEYS = new Set(INS_REVISE_REQUEST_TYPES.map(([k]) => k));
 export const INS_CERT_STATUS_LABELS: Record<string, string> = { pending: 'Bekliyor (belge/yükleme aşaması)', approved: 'Onaylandı', rejected: 'Reddedildi' };
 export const INS_ENDORSEMENT_SOURCE_LABELS: Record<string, string> = { internal: 'EXIMERA', agency: 'Acente' };
+/** v53 §17 — acente bildirim tercihleri için olay kataloğu (mute edilebilirler) */
+export const INS_NOTIFICATION_EVENT_CATALOG: [string, string][] = [
+  ['rfq_sent', 'Yeni sigorta talebi'], ['rfq_updated', 'Talep güncellemesi'], ['rfq_status_changed', 'Talep durumu değişti'],
+  ['rfq_accepted', 'Talep kabul edildi'], ['rfq_declined', 'Talep reddedildi'], ['rfq_info_requested', 'Ek bilgi istendi'],
+  ['rfq_message', 'Yeni mesaj'], ['quote_submitted', 'Teklif gönderildi'], ['quote_revision_requested', 'Teklif revizyonu istendi'],
+  ['quote_selected', 'Teklifiniz kabul edildi'], ['quote_rejected', 'Teklifiniz reddedildi'], ['quote_withdraw_decision', 'Geri çekme kararı'],
+  ['policy_instruction', 'Poliçe talimatı'], ['policy_document_uploaded', 'Poliçe belgesi yüklendi'], ['policy_status_changed', 'Poliçe durumu değişti'],
+  ['document_approved', 'Belgeniz onaylandı'], ['document_rejected', 'Belgeniz reddedildi'],
+  ['endorsement_requested', 'Zeyilname talebi'], ['endorsement_updated', 'Zeyilname güncellendi'], ['endorsement_decided', 'Zeyilname kararı'],
+  ['certificate_requested', 'Sertifika kaydı açıldı'], ['certificate_document_uploaded', 'Sertifika belgesi yüklendi'],
+  ['certificate_approved', 'Sertifika onaylandı'], ['certificate_rejected', 'Sertifika reddedildi'],
+  ['shipment_updated', 'Sevkiyat güncellendi'], ['claim_reported', 'Hasar bildirildi'], ['claim_status_changed', 'Hasar durumu değişti'],
+];
 export const INS_CURRENCIES = ['USD', 'EUR', 'TRY', 'GBP'];
 export const INS_RFQ_STATUS_LABELS: Record<string, string> = {
   draft: 'Taslak', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor',
@@ -173,6 +186,19 @@ async function notifyRecipients(input: NotifyInput): Promise<number> {
     recipients.push(...rows);
   }
   recipients = recipients.filter(r => r.username);
+  if (input.audience === 'agency') {
+    // v53 §17: kullanıcı bildirim tercihleri — mute edilen olay hedefe düşmez
+    const keep: { username: string; email: string | null }[] = [];
+    for (const r of recipients) {
+      const pr = await insDb.prepare('SELECT muted_events FROM insurance_user_prefs WHERE username=?').get(r.username) as { muted_events: string } | undefined;
+      if (pr) {
+        try { const muted = JSON.parse(pr.muted_events) as string[]; if (Array.isArray(muted) && muted.includes(input.event)) continue; }
+        catch { /* bozuk tercih kaydı → bildirim düşer (sessiz.varsayım yok) */ }
+      }
+      keep.push(r);
+    }
+    recipients = keep;
+  }
   if (!recipients.length) return 0;
   const now = new Date().toISOString();
   const smtp = smtpStatus();
@@ -212,7 +238,7 @@ async function docAgencyId(doc: { policy_id?: string | null; quote_id?: string |
 }
 
 /* ── Oturum ──────────────────────────────────────────────────────────────── */
-interface InsSession { id: string; username: string; role: string; roleLabel: string; internal: boolean; agencyId: string | null; agencyName?: string }
+interface InsSession { id: string; username: string; role: string; roleLabel: string; internal: boolean; agencyId: string | null; agencyName?: string; sessionExpiresAt?: number; mfaEnrollmentRequired?: boolean }
 
 async function insSession(req: Request): Promise<InsSession | null> {
   const store = getMainStore();
@@ -229,13 +255,16 @@ async function insSession(req: Request): Promise<InsSession | null> {
     return null;
   }
   const row = await store.db.prepare('SELECT role, company_id, active FROM users WHERE id=?').get(session.id) as { role: string; company_id: string | null; active: number } | undefined;
+  const expiresRow = await store.db.prepare('SELECT expires_at FROM sessions WHERE token_hash=?').get(tokenHash(String(token))) as { expires_at: number } | undefined;
   if (!row || !row.active) return null;
   const role = String(row.role);
-  if (role === 'admin') return { id: session.id, username: session.username, role: 'admin', roleLabel: 'EXIMERA İç Birimi', internal: true, agencyId: null };
+  if (role === 'admin') return { id: session.id, username: session.username, role: 'admin', roleLabel: 'EXIMERA İç Birimi', internal: true, agencyId: null, sessionExpiresAt: Number(expiresRow?.expires_at || 0) };
   if (!INS_ROLES.has(role) || !row.company_id) return null;
-  const agency = await getInsuranceStore().db.prepare('SELECT id, name, active, status FROM insurance_agencies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { id: string; name: string; active: number; status: string } | undefined;
+  const agency = await getInsuranceStore().db.prepare('SELECT id, name, active, status, mfa_required FROM insurance_agencies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { id: string; name: string; active: number; status: string; mfa_required: number | null } | undefined;
   if (!agency || !agency.active || agency.status !== 'approved') return null;
-  return { id: session.id, username: session.username, role, roleLabel: INS_ROLE_LABELS[role] || role, internal: false, agencyId: agency.id, agencyName: agency.name };
+  const { hasUserPasskeys } = await import('./adminAuth');
+  const mfaRequired = Number(agency.mfa_required) === 1;
+  return { id: session.id, username: session.username, role, roleLabel: INS_ROLE_LABELS[role] || role, internal: false, agencyId: agency.id, agencyName: agency.name, sessionExpiresAt: Number(expiresRow?.expires_at || 0), mfaEnrollmentRequired: mfaRequired && !hasUserPasskeys(session.id) };
 }
 
 async function requireInsSession(req: Request, res: Response, next: NextFunction) {
@@ -314,9 +343,111 @@ function quoteOut(r: RfqRec, agencyName?: string, coverages?: unknown[]) {
 const insuranceRouter = Router();
 insuranceRouter.use(((req: Request, res: Response, next: NextFunction) => { void requireInsSession(req, res, next); }) as never);
 
+/* ══ v53 FAZ C — Güvenlik sertleştirme (master §21) ══════════════════════════
+ * Rate limiting: işlem-bazlı sabit sınırlar (IP + principal bazlı, dakika penceresi).
+ * Idempotency-Key: send/submit/claim uçlarında çift-gönderim tek kayıt döner.
+ * Upload biletleri: HMAC imzalı, 5 dk ömürlü, tek kullanımlık (jti replay koruması). */
+
+const rlBuckets = new Map<string, { count: number; at: number }>();
+function insRateLimit(maxPerMinute: number, label: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const s = res.locals.insUser as InsSession | undefined;
+    const ip = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
+    const who = s ? (s.internal ? `i:${s.username}` : `a:${s.agencyId}:${s.username}`) : 'anon';
+    const key = `${label}|${who}|${ip}`;
+    const now = Date.now();
+    const prev = rlBuckets.get(key);
+    const row = (!prev || now - prev.at > 60000) ? { count: 0, at: now } : prev;
+    row.count++; rlBuckets.set(key, row);
+    if (rlBuckets.size > 20000) for (const [k, v] of rlBuckets) if (now - v.at > 120000) rlBuckets.delete(k);
+    if (row.count > maxPerMinute) {
+      const retry = Math.max(1, Math.ceil((60000 - (now - row.at)) / 1000));
+      audit('insurance.rate_limited', { label, path: req.path, count: row.count }, { agencyId: s?.agencyId ?? null, actor: s?.username });
+      res.setHeader('Retry-After', String(retry));
+      res.status(429).json({ error: `Çok fazla istek (${label}: dakikada ${maxPerMinute}). ${retry} sn sonra tekrar deneyin.` });
+      return;
+    }
+    next();
+  };
+}
+
+const IDEMPOTENCY_TTL_MS = 24 * 3600 * 1000;
+const IDEMPOTENCY_EVENTS = new Set(['send', 'quote-submit', 'claim-create']);
+function idempotent(endpoint: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const raw = req.headers['idempotency-key'];
+    const key = typeof raw === 'string' ? raw.trim().slice(0, 80) : '';
+    if (!key) { next(); return; }
+    if (!IDEMPOTENCY_EVENTS.has(endpoint)) { res.status(400).json({ error: 'Bu uç Idempotency-Key desteklemiyor.' }); return; }
+    const s = res.locals.insUser as InsSession;
+    const db = getInsuranceStore();
+    const scope = s.internal ? `internal:${s.username}` : `agency:${s.agencyId}:${s.username}`;
+    const requestHash = createHash('sha256').update(JSON.stringify(req.body || {})).digest('hex');
+    void (async () => {
+      const prevRow = await db.db.prepare('SELECT request_hash, status, response FROM insurance_idempotency WHERE scope=? AND endpoint=? AND id=?').get(scope, endpoint, key) as { request_hash: string; status: number; response: string } | undefined;
+      if (prevRow) {
+        if (prevRow.request_hash !== requestHash) { res.status(409).json({ error: 'Bu Idempotency-Key farklı bir istek gövdesiyle kullanılmış.' }); return; }
+        res.setHeader('Idempotent-Replay', 'true');
+        res.status(Number(prevRow.status)).json(JSON.parse(prevRow.response) as unknown);
+        return;
+      }
+      const origJson = res.json.bind(res);
+      let captured: { status: number; body: unknown } | null = null;
+      (res as unknown as { json: (b: unknown) => void }).json = (b: unknown) => { if (!captured) captured = { status: res.statusCode, body: b }; origJson(b); };
+      res.on('finish', () => {
+        (res as unknown as { json: (b: unknown) => void }).json = origJson;
+        if (captured && Number(captured.status) >= 200 && Number(captured.status) < 300) {
+          try {
+            db.db.prepare('INSERT INTO insurance_idempotency(id,scope,endpoint,request_hash,status,response,created_at) VALUES(?,?,?,?,?,?,?)')
+              .run(key, scope, endpoint, requestHash, Number(captured.status), JSON.stringify(captured.body), new Date().toISOString());
+            db.db.prepare('DELETE FROM insurance_idempotency WHERE created_at<?').run(new Date(Date.now() - IDEMPOTENCY_TTL_MS).toISOString());
+          } catch { /* eşzamanlı çift kayıt: ilk kazanan kalır */ }
+        }
+      });
+      next();
+    })();
+  };
+}
+
+const UPLOAD_TICKET_TTL_MS = 5 * 60 * 1000;
+const uploadTicketSecret = randomBytes(32);
+const usedUploadJti = new Map<string, number>();
+const UPLOAD_PURPOSES = ['rfq', 'quote', 'policy', 'endorsement', 'certificate', 'claim'];
+insuranceRouter.post('/uploads/ticket', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  const purpose = String(req.body?.purpose || '');
+  if (!UPLOAD_PURPOSES.includes(purpose)) { res.status(400).json({ error: 'Geçersiz yükleme amacı.' }); return; }
+  const payload = { v: 1, sub: s.username, ag: s.agencyId || null, purpose, exp: Date.now() + UPLOAD_TICKET_TTL_MS, jti: randomUUID() };
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = createHmac('sha256', uploadTicketSecret).update(body).digest('base64url');
+  res.json({ ticket: `${body}.${sig}`, expiresAt: new Date(payload.exp).toISOString() });
+});
+function requireUploadTicket(purpose: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    const s = res.locals.insUser as InsSession;
+    const raw = typeof req.headers['x-upload-ticket'] === 'string' ? (req.headers['x-upload-ticket'] as string).trim() : '';
+    const deny = (msg: string) => { res.status(401).json({ error: msg }); };
+    if (!raw) { deny('Yükleme bileti zorunludur (x-upload-ticket — POST /api/insurance/uploads/ticket).'); return; }
+    const dot = raw.indexOf('.');
+    if (dot <= 0) { deny('Bilet biçimi geçersiz.'); return; }
+    const body = raw.slice(0, dot); const sig = raw.slice(dot + 1);
+    const expected = createHmac('sha256', uploadTicketSecret).update(body).digest('base64url');
+    try { if (!timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) throw new Error('mismatch'); } catch { deny('Bilet imzası geçersiz.'); return; }
+    let payload: { v: number; sub: string; ag: string | null; purpose: string; exp: number; jti: string };
+    try { payload = JSON.parse(Buffer.from(body, 'base64url').toString()) as typeof payload; } catch { deny('Bilet çözümlenemedi.'); return; }
+    if (payload.purpose !== purpose) { deny('Bilet bu yükleme amacı için verilmedi.'); return; }
+    if (Number(payload.exp) < Date.now()) { deny('Biletin süresi doldu — yeni bilet alın.'); return; }
+    if (payload.sub !== s.username || (payload.ag || null) !== (s.agencyId || null)) { deny('Bilet sahibi oturumla eşleşmiyor.'); return; }
+    if (usedUploadJti.has(payload.jti)) { deny('Bilet daha önce kullanıldı (tek kullanımlık).'); return; }
+    usedUploadJti.set(payload.jti, Number(payload.exp));
+    if (usedUploadJti.size > 20000) { const now = Date.now(); for (const [k, exp] of usedUploadJti) if (exp < now) usedUploadJti.delete(k); }
+    next();
+  };
+}
+
 insuranceRouter.get('/me', (req, res) => {
   const s = res.locals.insUser as InsSession;
-  res.json({ user: { id: s.id, username: s.username, role: s.role, roleLabel: s.roleLabel }, internal: s.internal, agencyId: s.agencyId, agencyName: s.agencyName });
+  res.json({ user: { id: s.id, username: s.username, role: s.role, roleLabel: s.roleLabel }, internal: s.internal, agencyId: s.agencyId, agencyName: s.agencyName, sessionExpiresAt: s.sessionExpiresAt ?? null, mfaEnrollmentRequired: s.mfaEnrollmentRequired === true });
 });
 
 insuranceRouter.get('/catalog', (_req, res) => {
@@ -394,6 +525,7 @@ insuranceRouter.patch('/agencies/:id', requireInternal, async (req, res) => {
   const sets: string[] = []; const params: any[] = [];
   if (typeof b.notes === 'string') { sets.push('notes=?'); params.push(b.notes.slice(0, 2000)); }
   if (b.branches !== undefined) { sets.push('branches=?'); params.push(Array.isArray(b.branches) ? JSON.stringify((b.branches as unknown[]).map(x => String(x)).filter(x => INS_BRANCH_KEYS.has(x)).slice(0, 30)) : null); }
+  if (b.mfaRequired !== undefined) { sets.push('mfa_required=?'); params.push(b.mfaRequired ? 1 : 0); }
   for (const k of ['code', 'legal_name', 'country', 'city', 'tax_id', 'email', 'phone', 'contact_person', 'website', 'address'] as const) {
     if (b[k] !== undefined) { sets.push(`${k}=?`); params.push(str(b[k], k === 'address' ? 400 : 160)); }
   }
@@ -652,7 +784,7 @@ insuranceRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
 });
 
 /** Paralel RFQ dağıtımı — seçili acentelere (master §19.3; seçim OTOMATİK DEĞİL). */
-insuranceRouter.post('/rfqs/:id/send', requireInternal, async (req, res) => {
+insuranceRouter.post('/rfqs/:id/send', requireInternal, insRateLimit(30, 'send'), idempotent('send'), async (req, res) => {
   const db = getInsuranceStore();
   const rfq = await db.db.prepare("SELECT id,rfq_no,status,title FROM insurance_rfqs WHERE id=? AND status='draft'").get(String(req.params.id)) as { id: string; rfq_no: string; status: string; title: string } | undefined;
   if (!rfq) { res.status(404).json({ error: 'Taslak talep bulunamadı (yalnız taslak dağıtılır).' }); return; }
@@ -1440,7 +1572,7 @@ insuranceRouter.post('/rfqs/:id/coverages', requireInternal, async (req, res) =>
 });
 
 /* ── Belge uçları (revize §5.7/§14) ──────────────────────────────────────── */
-insuranceRouter.post('/rfqs/:id/documents', requireInternal, insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/rfqs/:id/documents', requireInternal, requireUploadTicket('rfq'), insDocUploadMw, async (req, res) => {
   const db = getInsuranceStore();
   const rfq = await db.db.prepare('SELECT id,rfq_no FROM insurance_rfqs WHERE id=?').get(String(req.params.id)) as { id: string; rfq_no: string } | undefined;
   if (!rfq) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
@@ -1453,7 +1585,7 @@ insuranceRouter.post('/rfqs/:id/documents', requireInternal, insDocUploadMw, asy
   res.json({ ok: true, id: r.id });
 });
 
-insuranceRouter.post('/portal/quotes/:id/documents', insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/portal/quotes/:id/documents', requireUploadTicket('quote'), insDocUploadMw, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_QUOTE)) return;
@@ -1468,7 +1600,7 @@ insuranceRouter.post('/portal/quotes/:id/documents', insDocUploadMw, async (req,
   res.json({ ok: true, id: r.id });
 });
 
-insuranceRouter.post('/portal/policies/:id/documents', insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/portal/policies/:id/documents', requireUploadTicket('policy'), insDocUploadMw, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_POLICY)) return;
@@ -1484,7 +1616,7 @@ insuranceRouter.post('/portal/policies/:id/documents', insDocUploadMw, async (re
   res.json({ ok: true, id: r.id });
 });
 
-insuranceRouter.post('/portal/endorsements/:id/documents', insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/portal/endorsements/:id/documents', requireUploadTicket('endorsement'), insDocUploadMw, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_POLICY)) return;
@@ -1497,7 +1629,7 @@ insuranceRouter.post('/portal/endorsements/:id/documents', insDocUploadMw, async
   res.json({ ok: true, id: r.id });
 });
 
-insuranceRouter.post('/portal/claims/:id/documents', insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/portal/claims/:id/documents', requireUploadTicket('claim'), insDocUploadMw, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_CLAIMS)) return;
@@ -1510,7 +1642,7 @@ insuranceRouter.post('/portal/claims/:id/documents', insDocUploadMw, async (req,
   res.json({ ok: true, id: r.id });
 });
 
-insuranceRouter.post('/claims/:id/documents', requireInternal, insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/claims/:id/documents', requireInternal, requireUploadTicket('claim'), insDocUploadMw, async (req, res) => {
   const db = getInsuranceStore();
   const cl = await db.db.prepare('SELECT id,claim_no,request_id FROM insurance_claims WHERE id=?').get(String(req.params.id)) as { id: string; claim_no: string; request_id: string | null } | undefined;
   if (!cl) { res.status(404).json({ error: 'Hasar dosyası bulunamadı.' }); return; }
@@ -1659,7 +1791,7 @@ insuranceRouter.patch('/portal/quotes/:id', async (req, res) => {
 });
 
 /** Teklif gönderimi: taslak doğrulanır + prim deterministik yeniden hesaplanır. */
-insuranceRouter.post('/portal/quotes/:id/submit', async (req, res) => {
+insuranceRouter.post('/portal/quotes/:id/submit', insRateLimit(30, 'quote-submit'), idempotent('quote-submit'), async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_QUOTE)) return;
@@ -1917,10 +2049,20 @@ insuranceRouter.get('/tracking', requireInternal, async (req, res) => {
   const agencyF = str(req.query.agencyId, 64);
   const policyF = str(req.query.policyStatus, 30);
   const shipmentF = str(req.query.shipmentStatus, 30);
+  const insurerF = str(req.query.insurer, 120);
+  const commodityF = str(req.query.commodity, 160);
+  const modeF = str(req.query.transportMode, 20);
+  const dateFromF = dateOnly(req.query.dateFrom);
+  const dateToF = dateOnly(req.query.dateTo);
   const having: string[] = []; const params: any[] = [];
   if (agencyF) { having.push('a.id=?'); params.push(agencyF); }
   if (policyF) { having.push('p.status=?'); params.push(policyF); }
   if (shipmentF) { having.push('s.shipment_status=?'); params.push(shipmentF); }
+  if (insurerF) { having.push("p.insurer_company LIKE ? ESCAPE '\\'"); params.push(like(insurerF)); }
+  if (commodityF) { having.push("r.commodity LIKE ? ESCAPE '\\'"); params.push(like(commodityF)); }
+  if (modeF) { having.push('r.transport_mode=?'); params.push(modeF); }
+  if (dateFromF) { having.push('r.created_at>=?'); params.push(dateFromF); }
+  if (dateToF) { having.push("r.created_at<?"); params.push(dateToF + '\ufbff'); }
   const whereSql = having.length ? `WHERE ${having.join(' AND ')}` : '';
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM insurance_rfqs r
     LEFT JOIN insurance_agencies a ON a.id=(SELECT ra.agency_id FROM insurance_rfq_agencies ra WHERE ra.rfq_id=r.id ORDER BY (ra.status='quoted') DESC, ra.created_at LIMIT 1)
@@ -2129,7 +2271,7 @@ insuranceRouter.patch('/endorsements/:id/decide', requireInternal, async (req, r
 });
 
 /* ── Hasar bildirimi ve takip (revize §13) ───────────────────────────────── */
-insuranceRouter.post('/policies/:id/claims', requireInternal, async (req, res) => {
+insuranceRouter.post('/policies/:id/claims', requireInternal, insRateLimit(30, 'claim-create'), idempotent('claim-create'), async (req, res) => {
   const db = getInsuranceStore();
   const p = await db.db.prepare('SELECT id,policy_no,status,agency_id,rfq_id,currency FROM insurance_policies WHERE id=?').get(String(req.params.id)) as RfqRec | undefined;
   if (!p) { res.status(404).json({ error: 'Poliçe bulunamadı.' }); return; }
@@ -2360,8 +2502,26 @@ insuranceRouter.get('/portal/shipments', async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   const db = getInsuranceStore();
+  const insurerF = str(req.query.insurer, 120);
+  const commodityF = str(req.query.commodity, 160);
+  const countryF = str(req.query.country, 60);
+  const modeF = str(req.query.transportMode, 20);
+  const insStatusF = str(req.query.insuranceStatus, 30);
+  const shFromF = dateOnly(req.query.dateFrom);
+  const shToF = dateOnly(req.query.dateTo);
+  const shCond = 'p.agency_id=?'
+    + (insurerF ? " AND p.insurer_company LIKE ? ESCAPE '\\'" : '')
+    + (commodityF ? " AND sh.commodity LIKE ? ESCAPE '\\'" : '')
+    + (countryF ? " AND (sh.origin_port LIKE ? ESCAPE '\\' OR sh.dest_port LIKE ? ESCAPE '\\')" : '')
+    + (modeF ? ' AND sh.transport_mode=?' : '')
+    + (insStatusF ? ' AND sh.insurance_status=?' : '')
+    + (shFromF ? ' AND sh.created_at>=?' : '')
+    + (shToF ? " AND sh.created_at<?" : '');
+  const shVals = [s.agencyId, ...(insurerF ? [like(insurerF)] : []), ...(commodityF ? [like(commodityF)] : []),
+    ...(countryF ? [like(countryF), like(countryF)] : []), ...(modeF ? [modeF] : []), ...(insStatusF ? [insStatusF] : []),
+    ...(shFromF ? [shFromF] : []), ...(shToF ? [shToF + '\ufbff'] : [])];
   const rows = await db.db.prepare(`SELECT sh.*, p.policy_no FROM insurance_shipments sh
-    JOIN insurance_policies p ON p.id=sh.policy_id WHERE p.agency_id=? ORDER BY sh.created_at DESC`).all(s.agencyId) as RfqRec[];
+    JOIN insurance_policies p ON p.id=sh.policy_id WHERE ${shCond} ORDER BY sh.created_at DESC`).all(...shVals) as RfqRec[];
   const events = await db.db.prepare(`SELECT e.* FROM insurance_shipment_events e JOIN insurance_shipments sh ON sh.id=e.shipment_id
     JOIN insurance_policies p ON p.id=sh.policy_id WHERE p.agency_id=? ORDER BY e.created_at`).all(s.agencyId) as RfqRec[];
   const evBy = new Map<string, unknown[]>();
@@ -2485,7 +2645,7 @@ insuranceRouter.patch('/tasks/:id', async (req, res) => {
 });
 
 /* Acente → iç birim mesajı (master §15 — talep üzerinden iletişim) */
-insuranceRouter.post('/portal/rfqs/:id/messages', async (req, res) => {
+insuranceRouter.post('/portal/rfqs/:id/messages', insRateLimit(30, 'messages'), async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   const db = getInsuranceStore();
@@ -2634,7 +2794,7 @@ insuranceRouter.post('/portal/policies/:id/certificates', async (req, res) => {
   res.json({ ok: true, id, certNo });
 });
 
-insuranceRouter.post('/portal/certificates/:id/documents', insDocUploadMw, async (req, res) => {
+insuranceRouter.post('/portal/certificates/:id/documents', requireUploadTicket('certificate'), insDocUploadMw, async (req, res) => {
   const s = res.locals.insUser as InsSession;
   if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
   if (!requireAgencyPerm(req, res, CAN_POLICY)) return;
@@ -2665,6 +2825,205 @@ insuranceRouter.patch('/certificates/:id', requireInternal, async (req, res) => 
   if (to === 'rejected') await notifyRecipients({ audience: 'agency', agencyId: String(ct.agency_id), event: 'certificate_rejected', entityType: 'certificate', entityId: String(ct.id), title: `Sertifikamız reddedildi: ${ct.cert_no}`, body: str(req.body?.reviewNote, 1000) || 'Güncel belgeyi yükleyin.' });
   audit('insurance.certificate.decided', { certId: ct.id, certNo: ct.cert_no, status: to, policyNo: ct.policy_no }, { agencyId: String(ct.agency_id), actor: s.username });
   res.json({ ok: true, status: to });
+});
+
+/* ══ v53 FAZ C — Self-service raporlar (master §18.2/§22.2; yalnız gerçek kayıt) ══ */
+const INS_CSV = (v: unknown): string => {
+  const t = v === null || v === undefined ? '' : String(v);
+  return /[;"\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+};
+
+insuranceRouter.get('/portal/reports', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const db = getInsuranceStore();
+  const from = dateOnly(req.query.from);
+  const to = dateOnly(req.query.to);
+  const pCond = 'p.agency_id=?' + (from ? ' AND p.created_at>=?' : '') + (to ? " AND p.created_at<?" : '');
+  const pVals = [s.agencyId, ...(from ? [from] : []), ...(to ? [to + '\ufbff'] : [])];
+  const policiesByStatus = await db.db.prepare(`SELECT p.status, COUNT(*) c, COALESCE(SUM(p.gross_premium),0) s FROM insurance_policies p WHERE ${pCond} GROUP BY p.status`).all(...pVals) as RfqRec[];
+  const premiumByCurrency = await db.db.prepare(`SELECT p.currency, COALESCE(SUM(p.gross_premium),0) t, COUNT(*) c FROM insurance_policies p WHERE ${pCond} AND p.status IN ('issued','active','endorsed') GROUP BY p.currency`).all(...pVals) as RfqRec[];
+  const monthly = await db.db.prepare(`SELECT substr(p.created_at,1,7) m, p.currency, COALESCE(SUM(p.gross_premium),0) t, COUNT(*) c FROM insurance_policies p WHERE ${pCond} AND p.status IN ('issued','active','endorsed') GROUP BY m, p.currency ORDER BY m DESC LIMIT 12`).all(...pVals) as RfqRec[];
+  const qCond = 'q.agency_id=?' + (from ? ' AND q.created_at>=?' : '') + (to ? " AND q.created_at<?" : '');
+  const qVals = [s.agencyId, ...(from ? [from] : []), ...(to ? [to + '\ufbff'] : [])];
+  const quotesByStatus = await db.db.prepare(`SELECT q.status, COUNT(*) c FROM insurance_quotes q WHERE ${qCond} GROUP BY q.status`).all(...qVals) as RfqRec[];
+  const submitted = ['submitted', 'selected', 'not_selected'].reduce((a, st) => a + Number((quotesByStatus.find(x => String(x.status) === st) || { c: 0 }).c), 0);
+  const selected = Number((quotesByStatus.find(x => String(x.status) === 'selected') || { c: 0 }).c);
+  const cCond = 'p.agency_id=?' + (from ? ' AND c.created_at>=?' : '') + (to ? " AND c.created_at<?" : '');
+  const cVals = [s.agencyId, ...(from ? [from] : []), ...(to ? [to + '\ufbff'] : [])];
+  const claimsByStatus = await db.db.prepare(`SELECT c.status, COUNT(*) c, COALESCE(SUM(c.estimated_amount),0) s, c.currency FROM insurance_claims c JOIN insurance_policies p ON p.id=c.policy_id WHERE ${cCond} GROUP BY c.status, c.currency`).all(...cVals) as RfqRec[];
+  const certsByStatus = await db.db.prepare(`SELECT ct.status, COUNT(*) c FROM insurance_certificates ct JOIN insurance_policies p ON p.id=ct.policy_id WHERE ${pCond.replace(/p\./g, 'p.')} GROUP BY ct.status`).all(...pVals) as RfqRec[];
+  const shipmentsInTransit = Number((await db.db.prepare(`SELECT COUNT(*) c FROM insurance_shipments sh JOIN insurance_policies p ON p.id=sh.policy_id WHERE ${pCond} AND sh.shipment_status IN ('in_transit','loading','discharging')`).get(...pVals) as { c: number }).c) || 0;
+  const policyRows = await db.db.prepare(`SELECT p.policy_no, p.status, p.gross_premium, p.currency, p.start_date, p.end_date, p.insurer_company, p.created_at FROM insurance_policies p WHERE ${pCond} ORDER BY p.created_at DESC LIMIT 1000`).all(...pVals) as RfqRec[];
+  const statusLabel = (st: string) => INS_POLICY_STATUS_LABELS[st] || st;
+  const fmtDate = (iso: unknown) => String(iso || '').slice(0, 10) || '';
+  const csvRows = policyRows.map(r => [r.policy_no, statusLabel(String(r.status)), String(r.insurer_company || ''), fmtDate(r.start_date), fmtDate(r.end_date), dec(r.gross_premium as number), r.currency, fmtDate(r.created_at)]);
+  const format = String(req.query.format || 'json');
+  if (format === 'csv') {
+    const headers = ['Poliçe No', 'Durum', 'Sigortacı', 'Başlangıç', 'Bitiş', 'Brüt Prim', 'Para Birimi', 'Oluşturma'];
+    const body = '\ufeff' + [headers.join(';'), ...csvRows.map(r => r.map(INS_CSV).join(';'))].join('\r\n');
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="eximera-sigorta-raporu-${from || 'tum'}.csv"`);
+    res.send(body);
+    return;
+  }
+  if (format === 'xlsx') {
+    const ExcelJS = (await import('exceljs')).default;
+    const wb = new ExcelJS.Workbook(); wb.creator = 'EXIMERA Supply Chain'; wb.created = new Date();
+    const ws = wb.addWorksheet('Poliçeler');
+    ws.columns = ([['Poliçe No', 22], ['Durum', 18], ['Sigortacı', 26], ['Başlangıç', 12], ['Bitiş', 12], ['Brüt Prim', 14], ['Para Birimi', 10], ['Oluşturma', 12]] as [string, number][]).map(([header, width]) => ({ header, key: header, width }));
+    for (const r of csvRows) ws.addRow({ 'Poliçe No': r[0], 'Durum': r[1], 'Sigortacı': r[2], 'Başlangıç': r[3], 'Bitiş': r[4], 'Brüt Prim': r[5], 'Para Birimi': r[6], 'Oluşturma': r[7] });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="eximera-sigorta-raporu-${from || 'tum'}.xlsx"`);
+    res.send(Buffer.from(await wb.xlsx.writeBuffer()));
+    return;
+  }
+  res.json({
+    filters: { from, to },
+    policies: policiesByStatus.map(r => ({ status: r.status, statusLabel: statusLabel(String(r.status)), count: Number(r.c), premiumTotal: dec(r.s as number) })),
+    premiumByCurrency: premiumByCurrency.map(r => ({ currency: r.currency, total: dec(r.t as number), policyCount: Number(r.c) })),
+    monthly: monthly.map(r => ({ month: r.m, currency: r.currency, total: dec(r.t as number), policyCount: Number(r.c) })),
+    quotes: { byStatus: quotesByStatus.map(r => ({ status: r.status, statusLabel: INS_QUOTE_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })), submitted, selected, winRatePct: submitted ? Math.round((selected / submitted) * 100) : null },
+    claims: claimsByStatus.map(r => ({ status: r.status, statusLabel: INS_CLAIM_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c), estimatedTotal: dec(r.s as number), currency: r.currency })),
+    certificates: certsByStatus.map(r => ({ status: r.status, statusLabel: INS_CERT_STATUS_LABELS[String(r.status)] || String(r.status), count: Number(r.c) })),
+    shipmentsInTransit,
+  });
+});
+
+/* ══ v53 FAZ C — Self-service (master §17/§22.2) ════════════════════════════ */
+const CAN_AGENCY_ADMIN = new Set(['ins_agency_owner', 'ins_agency_admin']);
+
+insuranceRouter.get('/portal/profile', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const db = getInsuranceStore();
+  const a = await db.db.prepare('SELECT id, code, name, legal_name, country, city, tax_id, email, phone, contact_person, website, address, branches, status, active, mfa_required, created_at FROM insurance_agencies WHERE id=? AND deleted_at IS NULL').get(s.agencyId) as RfqRec | undefined;
+  if (!a) { res.status(404).json({ error: 'Acente bulunamadı.' }); return; }
+  const users = await getMainStore().db.prepare("SELECT id, username, email, role, active, created_at FROM users WHERE company_id=? AND role LIKE 'ins_agency_%' ORDER BY created_at").all(s.agencyId) as RfqRec[];
+  const pr = await db.db.prepare('SELECT muted_events FROM insurance_user_prefs WHERE username=?').get(s.username) as { muted_events: string } | undefined;
+  let mutedEvents: string[] = [];
+  try { mutedEvents = JSON.parse(pr?.muted_events || '[]') as string[]; } catch { mutedEvents = []; }
+  res.json({
+    agency: { id: a.id, code: a.code, name: a.name, legalName: a.legal_name, country: a.country, city: a.city, taxId: a.tax_id, email: a.email, phone: a.phone, contactPerson: a.contact_person, website: a.website, address: a.address, status: a.status, createdAt: a.created_at },
+    editableFields: ['email', 'phone', 'contactPerson', 'city', 'website', 'address'],
+    users: users.map(u => ({ id: u.id, username: u.username, email: u.email, role: u.role, roleLabel: INS_ROLE_LABELS[String(u.role)] || String(u.role), active: !!Number(u.active), createdAt: u.created_at })),
+    prefs: { mutedEvents },
+    mfaRequired: Number(a.mfa_required) === 1,
+    mfaEnrollmentRequired: s.mfaEnrollmentRequired === true,
+  });
+});
+
+const AGENCY_EDITABLE: [string, string, number][] = [
+  ['email', 'email', 120], ['phone', 'phone', 60], ['contactPerson', 'contact_person', 120],
+  ['city', 'city', 80], ['website', 'website', 160], ['address', 'address', 400],
+];
+insuranceRouter.patch('/portal/profile', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  if (!requireAgencyPerm(req, res, CAN_AGENCY_ADMIN)) return;
+  const db = getInsuranceStore();
+  const b = req.body || {};
+  const sets: string[] = []; const params: any[] = [];
+  for (const [k, col, max] of AGENCY_EDITABLE) {
+    if (b[k] !== undefined) { const v = str(b[k], max); if (!v && k !== 'website' && k !== 'address') { res.status(400).json({ error: `${k} boş olamaz.` }); return; } sets.push(`${col}=?`); params.push(v || null); }
+  }
+  if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok (yalnız email/phone/contactPerson/city/website/address).' }); return; }
+  sets.push('updated_at=?'); params.push(new Date().toISOString(), s.agencyId);
+  await db.db.prepare(`UPDATE insurance_agencies SET ${sets.join(',')} WHERE id=? AND deleted_at IS NULL`).run(...params);
+  audit('insurance.agency.self_updated', { agencyId: s.agencyId, changes: Object.keys(b) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  res.json({ ok: true });
+});
+
+insuranceRouter.get('/portal/users', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  if (!requireAgencyPerm(req, res, CAN_AGENCY_ADMIN)) return;
+  const users = await getMainStore().db.prepare("SELECT id, username, email, role, active, created_at FROM users WHERE company_id=? AND role LIKE 'ins_agency_%' ORDER BY created_at").all(s.agencyId) as RfqRec[];
+  res.json({ users: users.map(u => ({ id: u.id, username: u.username, email: u.email, role: u.role, roleLabel: INS_ROLE_LABELS[String(u.role)] || String(u.role), active: !!Number(u.active), createdAt: u.created_at })) });
+});
+
+insuranceRouter.post('/portal/users', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  if (!requireAgencyPerm(req, res, CAN_AGENCY_ADMIN)) return;
+  const b = req.body || {};
+  const username = str(b.username, 60)?.toLowerCase();
+  const password = typeof b.password === 'string' ? b.password : '';
+  const role = String(b.role || '');
+  if (!username || !/^[a-z0-9._-]{3,60}$/.test(username)) { res.status(400).json({ error: 'Kullanıcı adı 3-60 karakter (harf/rakam/._-) olmalıdır.' }); return; }
+  if (password.length < 8) { res.status(400).json({ error: 'Parola en az 8 karakter olmalıdır.' }); return; }
+  if (!INS_ROLES.has(role)) { res.status(400).json({ error: 'Geçersiz rol.' }); return; }
+  const main = getMainStore();
+  if (await main.db.prepare('SELECT id FROM users WHERE username=?').get(username)) { res.status(409).json({ error: 'Bu kullanıcı adı zaten kayıtlı.' }); return; }
+  const { hashPassword } = await import('./database');
+  const uid = randomUUID();
+  await main.db.prepare('INSERT INTO users(id,username,password_hash,role,company_id,active,email,created_at) VALUES(?,?,?,?,?,1,?,?)')
+    .run(uid, username, hashPassword(password), role, s.agencyId, str(b.email, 120), new Date().toISOString());
+  audit('insurance.agency.user.self_created', { agencyId: s.agencyId, username, role }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  res.json({ ok: true, id: uid });
+});
+
+insuranceRouter.patch('/portal/users/:uid', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  if (!requireAgencyPerm(req, res, CAN_AGENCY_ADMIN)) return;
+  const main = getMainStore();
+  const user = await main.db.prepare("SELECT id, username, role, active FROM users WHERE id=? AND company_id=? AND role LIKE 'ins_agency_%'").get(String(req.params.uid), s.agencyId) as { id: string; username: string; role: string; active: number } | undefined;
+  if (!user) { res.status(404).json({ error: 'Kullanıcı bulunamadı.' }); return; }
+  const b = req.body || {};
+  const admins = await main.db.prepare("SELECT COUNT(*) c FROM users WHERE company_id=? AND role IN ('ins_agency_owner','ins_agency_admin') AND active=1").get(s.agencyId) as { c: number };
+  const demotesAdmin = (user.role === 'ins_agency_owner' || user.role === 'ins_agency_admin') && ((b.active === false || b.active === 0) || (b.role !== undefined && !['ins_agency_owner', 'ins_agency_admin'].includes(String(b.role))));
+  if (user.id === s.id && (demotesAdmin || (b.active !== undefined && !b.active))) { res.status(400).json({ error: 'Kendi hesabınızı devre dışı bırakamaz veya yetkinizi düşüremezsiniz.' }); return; }
+  if (demotesAdmin && Number(admins.c) <= 1) { res.status(400).json({ error: 'Son aktif yönetici yetkisi kaldırılamaz.' }); return; }
+  if (b.role !== undefined) {
+    if (!INS_ROLES.has(String(b.role))) { res.status(400).json({ error: 'Geçersiz rol.' }); return; }
+    await main.db.prepare('UPDATE users SET role=? WHERE id=?').run(String(b.role), user.id);
+  }
+  if (b.active !== undefined) {
+    await main.db.prepare('UPDATE users SET active=? WHERE id=?').run(b.active ? 1 : 0, user.id);
+    if (!b.active) await main.db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+  }
+  if (typeof b.password === 'string' && b.password) {
+    if (b.password.length < 8) { res.status(400).json({ error: 'Parola en az 8 karakter olmalıdır.' }); return; }
+    const { hashPassword } = await import('./database');
+    await main.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(b.password), user.id);
+    await main.db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+  }
+  audit('insurance.agency.user.self_updated', { agencyId: s.agencyId, username: user.username, changes: Object.keys(b) }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  res.json({ ok: true });
+});
+
+/* Birleşik mesaj kutusu (§15/§22.2): acentenin tüm taleplerindeki konuşmalar */
+insuranceRouter.get('/portal/messages', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const db = getInsuranceStore();
+  const rows = await db.db.prepare(`SELECT m.*, r.rfq_no, r.title AS rfq_title FROM insurance_rfq_messages m
+    JOIN insurance_rfqs r ON r.id=m.rfq_id
+    JOIN insurance_rfq_agencies ra ON ra.rfq_id=m.rfq_id AND ra.agency_id=?
+    WHERE m.author_side='agency' OR m.agency_id=? ORDER BY m.created_at DESC LIMIT 200`).all(s.agencyId, s.agencyId) as RfqRec[];
+  res.json({ total: rows.length, messages: rows.map(m => ({ id: m.id, rfqId: m.rfq_id, rfqNo: m.rfq_no, rfqTitle: m.rfq_title, authorSide: m.author_side, authorName: m.author_name, body: m.body, createdAt: m.created_at })) });
+});
+
+/* Bildirim tercihleri (§17): mute edilen olay tipleri hedefe düşmez */
+insuranceRouter.get('/portal/prefs', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const pr = await getInsuranceStore().db.prepare('SELECT muted_events FROM insurance_user_prefs WHERE username=?').get(s.username) as { muted_events: string } | undefined;
+  let mutedEvents: string[] = [];
+  try { mutedEvents = JSON.parse(pr?.muted_events || '[]') as string[]; } catch { mutedEvents = []; }
+  res.json({ mutedEvents, catalog: INS_NOTIFICATION_EVENT_CATALOG });
+});
+
+insuranceRouter.patch('/portal/prefs', async (req, res) => {
+  const s = res.locals.insUser as InsSession;
+  if (s.internal) { res.status(403).json({ error: 'Bu uç acente yüzeyi içindir.' }); return; }
+  const raw = Array.isArray(req.body?.mutedEvents) ? (req.body.mutedEvents as unknown[]).slice(0, 40) : [];
+  const muted = raw.map(x => String(x).slice(0, 60)).filter(Boolean);
+  const db = getInsuranceStore();
+  await db.db.prepare('INSERT INTO insurance_user_prefs(username, agency_id, muted_events, updated_at) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET muted_events=excluded.muted_events, updated_at=excluded.updated_at')
+    .run(s.username, s.agencyId, JSON.stringify(muted), new Date().toISOString());
+  res.json({ ok: true, mutedEvents: muted });
 });
 
 export { insuranceRouter };

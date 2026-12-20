@@ -640,6 +640,26 @@ export class SQLiteStore {
         ['insurance_endorsements', 'requested_source', "requested_source TEXT NOT NULL DEFAULT 'internal'"],
       ] as [string, string, string][]) this.ensureColumn(t, c, d);
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'))").run();
+      // v53 FAZ C — güvenlik sertleştirme + self-service (master §21/§17/§18.5/§22.2):
+      // Idempotency-Key deposu + kullanıcı bildirim tercihleri + acente MFA zorunluluk bayrağı
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_idempotency(
+          id TEXT PRIMARY KEY,
+          scope TEXT NOT NULL,
+          endpoint TEXT NOT NULL,
+          request_hash TEXT NOT NULL,
+          status INTEGER NOT NULL,
+          response TEXT NOT NULL,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_idem_lookup ON insurance_idempotency(scope, endpoint, id);
+        CREATE TABLE IF NOT EXISTS insurance_user_prefs(
+          username TEXT PRIMARY KEY,
+          agency_id TEXT,
+          muted_events TEXT NOT NULL DEFAULT '[]',
+          updated_at TEXT);
+      `);
+      this.ensureColumn('insurance_agencies', 'mfa_required', 'mfa_required INTEGER NOT NULL DEFAULT 0');
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

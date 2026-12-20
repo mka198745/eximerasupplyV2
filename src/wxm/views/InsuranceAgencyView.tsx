@@ -19,7 +19,7 @@ import {
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
-interface AgencyRow { id: string; code: string | null; name: string; legalName: string | null; country: string | null; city: string | null; taxId: string | null; email: string | null; phone: string | null; contactPerson: string | null; website: string | null; address: string | null; notes: string | null; status: string; active: boolean; createdAt: string; users: number; rfqs: number }
+interface AgencyRow { id: string; code: string | null; name: string; legalName: string | null; country: string | null; city: string | null; taxId: string | null; email: string | null; phone: string | null; contactPerson: string | null; website: string | null; address: string | null; notes: string | null; status: string; active: boolean; createdAt: string; users: number; rfqs: number; branches?: string[]; mfaRequired?: boolean }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
 interface RfqRow { id: string; rfqNo: string; title: string; commodity: string | null; transportMode: string | null; originCountry: string | null; originPort: string | null; destCountry: string | null; destPort: string | null; cargoValue: number | null; currency: string; status: string; priority: string; createdAt: string; agenciesCount: number; quotesCount: number; internalNotes?: string | null }
 interface AssignmentRow { id: string; agencyId: string; agencyName: string; status: string; statusLabel: string; viewedAt: string | null; respondedAt: string | null; createdAt: string }
@@ -83,9 +83,14 @@ const agChipCls = (st: string) => st === 'approved' ? 'bg-emerald-50 text-emeral
 const sevCls = (s: string) => s === 'critical' ? 'bg-red-50 text-red-800 border-red-200' : s === 'warning' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-blue-50 text-blue-800 border-blue-200';
 
 /** Multipart dosya yükleme — apiRequest JSON Content-Type zorladığından ayrıdır (master §4: dosyalar public'e konmaz). */
-async function apiUpload(url: string, form: FormData): Promise<unknown> {
+async function apiUpload(url: string, form: FormData, purpose?: string): Promise<unknown> {
   const token = getStoredAuthToken();
-  const res = await fetch(url, { credentials: 'same-origin', method: 'POST', headers: { 'X-WXM-Request': '1', ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) }, body: form });
+  let ticket: string | null = null;
+  if (purpose) {
+    const t = await apiRequest('/api/insurance/uploads/ticket', { method: 'POST', body: JSON.stringify({ purpose }) }) as { ticket: string };
+    ticket = t.ticket;
+  }
+  const res = await fetch(url, { credentials: 'same-origin', method: 'POST', headers: { 'X-WXM-Request': '1', ...(ticket ? { 'X-Upload-Ticket': ticket } : {}), ...(token ? { Authorization: `Bearer ${token}`, 'X-Auth-Token': token } : {}) }, body: form });
   const data = await res.json().catch(() => ({ error: 'Sunucu geçersiz yanıt verdi.' }));
   if (!res.ok) throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
   return data;
@@ -98,6 +103,13 @@ const emptyRfqForm = () => ({
   freightValue: '', otherCharges: '', requestedInsuredValue: '', eximeraRef: '', quoteDeadline: '',
   coverageRequested: '', requestedLimit: '', voyageStart: '', voyageEnd: '', specialNotes: '', internalNotes: '', priority: 'normal',
 });
+const INS_BRANCH_LABELS: Record<string, string> = {
+  cargo_commodity: 'Nakliyat Emtia', marine_cargo: 'Marine Cargo', icc_a: 'ICC (A)', icc_b: 'ICC (B)', icc_c: 'ICC (C)',
+  war_risks: 'War Risks', strikes_risks: 'Strikes', project_cargo: 'Project Cargo', heavy_lift: 'Heavy Lift',
+  break_bulk: 'Break Bulk', container_cargo: 'Container', reefer_cargo: 'Reefer', inland_transit: 'Inland Transit',
+  w2w_cover: 'W2W Cover', warehouse: 'Warehouse', depot: 'Depo/Antrepo', machine_transport: 'Makine Taşıma',
+  car_er: 'CAR/EAR', stock_throughput: 'Stock Throughput', other_commercial: 'Diğer Ticari',
+};
 const emptyAgencyForm = () => ({ name: '', code: '', legalName: '', country: '', city: '', taxId: '', email: '', phone: '', contactPerson: '', website: '', address: '', notes: '', branches: '' });
 const emptyUserForm = () => ({ username: '', password: '', role: 'ins_agency_owner', email: '' });
 const emptyShipForm = () => ({ shipmentRef: '', commodity: '', quantity: '', unit: '', insuredValue: '', currency: 'USD', transportMode: 'sea', originPort: '', destPort: '', vesselName: '', voyageNo: '', containerNo: '', estLoadDate: '', estArrivalDate: '' });
@@ -502,7 +514,7 @@ export function InsuranceAgencyView() {
                 <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => {
                   if (!docFile) throw new Error('Dosya seçilmedi.');
                   const fd = new FormData(); fd.append('file', docFile); fd.append('category', docForm.category); fd.append('title', docForm.title); fd.append('shareWithAgency', docForm.shareWithAgency ? '1' : '0');
-                  await apiUpload(`/api/insurance/rfqs/${detail.rfq.id}/documents`, fd);
+                  await apiUpload(`/api/insurance/rfqs/${detail.rfq.id}/documents`, fd, 'rfq');
                   setDocFile(null); setDocForm({ category: 'request', title: '', shareWithAgency: false });
                 }, 'Belge yüklendi')}>Yükle</button>
               </div>
@@ -894,7 +906,9 @@ export function InsuranceAgencyView() {
               <p><b>Yetkili:</b> {agencyDetail.agency.contactPerson || '—'}</p><p><b>Web:</b> {agencyDetail.agency.website || '—'}</p>
             </div>
             {agencyDetail.agency.notes && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-xs text-amber-900"><b>İç not:</b> {agencyDetail.agency.notes}</p>}
+            <p className="mt-2 text-xs text-slate-500"><b>Branş uzmanlıkları:</b> {agencyDetail.agency.branches?.length ? agencyDetail.agency.branches.map(bk => INS_BRANCH_LABELS[bk] || bk).join(', ') : '—'} · <b>MFA:</b> {agencyDetail.agency.mfaRequired ? 'zorunlu' : 'isteğe bağlı'}</p>
             <div className="mt-3 flex gap-2">
+              <button className={cn(btn, agencyDetail.agency.mfaRequired ? 'border border-emerald-300 bg-emerald-50 text-emerald-700' : 'border border-slate-300')} onClick={() => act(async () => { await apiRequest(`/api/insurance/agencies/${agencyDetail.agency.id}`, { method: 'PATCH', body: JSON.stringify({ mfaRequired: !agencyDetail.agency.mfaRequired }) }); await openAgency(agencyDetail.agency.id); }, agencyDetail.agency.mfaRequired ? 'MFA isteğe bağlıya alındı' : 'MFA zorunlu tutuldu')}>{agencyDetail.agency.mfaRequired ? 'MFA Zorunlu (kapat)' : 'MFA Zorunlu (aç)'}</button>
               <button className={cn(btn, 'border border-slate-300')} onClick={() => setShowUserForm(true)}><Users className="h-4 w-4" /> Kullanıcı Ekle</button>
               <button className={cn(btn, 'border border-amber-300 text-amber-800')} onClick={() => act(async () => { await apiRequest(`/api/insurance/agencies/${agencyDetail.agency.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'additional_info' }) }); await openAgency(agencyDetail.agency.id); }, 'Ek bilgi bekleniyor durumuna alındı')}>Ek Bilgi İste</button>
             </div>

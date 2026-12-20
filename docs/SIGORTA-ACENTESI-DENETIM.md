@@ -420,3 +420,34 @@ görüntüleme bildirimi — tam 1 internal `rfq_viewed` kaydı (tekilleştirme 
 (4) poliçe geçiş zinciri preparation→pending_documents→issued, hem embedded hem uç
 kaynaklı. (5) portal `docsMissing` 1→0 (onaylı belge ile). (6) şema v9.
 Smoke: FAZ T, 308/308 idempotent ×2; production-check 16/16.
+
+# v60 güncellemesi — FAZ J (sertleştirme/ops) uç/denetim envanteri
+
+**J1 — Origin guard** (`insOriginGuard`, insuranceRouter.ts; oturum katmanından önce):
+
+| Kural | Davranış |
+|---|---|
+| Yabancı Origin + POST/PATCH/PUT/DELETE | **403** (oturum olsa bile — katman sırası smoke'ta kanıtlı) |
+| Origin: null (ayrıştırılamayan) | 403 |
+| Yabancı Referer (Origin yok) | 403 |
+| Origin/Referer yok (curl/webhook/smoke/probe) | geçer (makine-makine) |
+| Same-origin (x-forwarded-host > host tam eşleşme) | geçer |
+| INS_EXTRA_ALLOWED_ORIGINS kökeni | geçer (env virgüllü tam kökenler) |
+| GET istekleri | kapsam dışı (salt-okunur + oturum korumalı) |
+| Dev/preview (hedef host localhost/IP) | otomatik muafiyet (INS_ORIGIN_ENFORCE=1 ile zorlanır) |
+| Blok günlüğü | console.warn (audit YAZILMAZ — tarayıcı spam koruması) |
+
+**Denetim kanıtları (FAZ U, +8):** yabancı Origin 403 ×2 (oturumlu/oturumsuz),
+null Origin 403, yabancı Referer 403, same-origin + makine-makine geçer, GET yabancı
+Origin geçer, system-info `originGuard` raporu. `INS_EXTRA_ALLOWED_ORIGINS` curl
+kanıtı: yabancı 403 / izinli 401.
+
+**J3 — Subdomain tatbikatı** (`scripts/subdomain-drill.mjs`, sandbox 9/9 PASS):
+c1 ana sayfa · c2 robots disallow · c3 /sigortaacentesi · c4 yabancı Origin POST →
+403 (guard subdomain'de aktif) · c5 null Origin → 403 · c6 makine-makine → 401 ·
+c7 system-info → 401 · c8/c9 admin subdomain. Host kanıtı tatbikatın kendi
+çıktısıdır (sandbox dışı koşum prosedürü CANLIYA-ALMA'da).
+
+**J2** — oturum/parola/TTL politikası CANLIYA-ALMA ops tablosuna eklendi (tüm
+değerler kod kaynaklı). Smoke: FAZ U, 316/316 idempotent; production-check 16/16.
+Denetim planı FAZ G–J ile TAMAMLANMIŞTIR.

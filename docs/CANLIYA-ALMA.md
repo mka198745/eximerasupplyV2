@@ -661,3 +661,60 @@ python3 scripts/v50_ins_smoke.py
   otomatik göçer; yeni tablo `insurance_status_history`). production-check artık v9
   bekler (16/16).
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **308/308** (idempotent).
+
+# Oturum & Parola Politikası (v60 FAZ J2 — ops başvuru tablosu)
+
+> Tüm değerler kod kaynaklıdır (adminAuth.ts / storageRouter.ts / portalRouter.ts /
+> insuranceRouter.ts / scripts/set-admin-password.mjs) — kod değişmeden buraya
+> elle değer YAZILMAMALIDIR.
+
+| Konu | Değer | Kaynak |
+|---|---|---|
+| Admin oturum ömrü | **8 saat** (ADMIN_SESSION_TTL_MS) | adminAuth.ts |
+| Admin cookie bayrakları | httpOnly · SameSite=Lax (aynı site kurulum); cross-site kurulumda SameSite=None + Secure + Partitioned | adminAuth.ts |
+| Public oturum ömrü | **24 saat** (cookie maxAge 86400000), httpOnly · SameSite=Lax | storageRouter.ts |
+| Ziyaretçi çerezi (wxm_visitor) | 1 yıl, httpOnly, analitik kimlik | storageRouter.ts |
+| Passkey challenge ömrü | **120 sn**, tek kullanımlık | adminAuth.ts |
+| Parola minimumu | **12 karakter** (set-admin-password.mjs reddeder) | scripts/set-admin-password.mjs |
+| Parola saklama | scrypt — rastgele 16 B salt + 64 B türev; düz parla asla saklanmaz | database.ts hashPassword |
+| Giriş throttling (IP) | **10 istek/dk** + genel rate limit | portalRouter.ts LOGIN_IP_PER_MINUTE |
+| Hesap kilidi | 5 ardışık başarısız → **15 dk** kilit (login_security) | LOGIN_MAX_ATTEMPTS / LOGIN_LOCK_MINUTES |
+| Oturum taşıyıcı | Çift header token (Authorization Bearer + X-Auth-Token) — **cookie-CSRF yüzeyi yok** | smoke deseni |
+| Upload biletleri | HMAC imzalı, **5 dk**, tek kullanımlık (jti replay koruması) | insuranceRouter.ts |
+| Idempotency-Key ömrü | **24 saat** (send/quote-submit/claim-create) | insuranceRouter.ts |
+| Core webhook koruması | HMAC-SHA256 imza + timestamp replay penceresi default **300 sn** (30–3600 clamp) | insuranceRouter.ts integration |
+| Insurance işlem limitleri | send / quote-submit / claim-create / messages: **30/dk** (IP + principal) | insuranceRouter.ts insRateLimit |
+| Origin doğrulama (v60 J1) | Mutasyonlarda (POST/PATCH/PUT/DELETE) same-origin zorunlu; yabancı Origin/Referer → **403**; Origin/Referer yok → makine-makine geçer; ayrıştırılamayan Origin ("null") → 403 | insuranceRouter.ts insOriginGuard |
+| Origin env anahtarları | `INS_EXTRA_ALLOWED_ORIGINS` (virgüllü tam kökenler, ör. `https://sigorta.eximerasupply.com`) · `INS_ORIGIN_ENFORCE=1` zorla / `=0` acil-kapat | insuranceRouter.ts |
+| Dev/preview muafiyeti | Hedef host localhost/127.0.0.1/IP-literal ise guard otomatik atlanır (prod'da Host korunur → aktif) | insIsPrivateHost |
+| Admin host allowlist | `ADMIN_ALLOWED_HOSTS` (subdomain dışı host → 404) · `ADMIN_SESSION_COOKIE` · `ADMIN_RP_ID` · `ADMIN_PASSKEY_REQUIRED` | server.ts / adminAuth.ts |
+
+**Origin guard canlı doğrulama (curl):**
+`curl -s -o /dev/null -w "%{http_code}" -X POST https://<sigorta-host>/api/insurance/integration/jobs/run -H "Origin: https://kotu-ornek.example" -d '{}'`
+→ beklenti **403** (401/200 dönerse aşağıdaki tatbikat bölümündeki çözümlere bakın).
+Ayrıca `GET /api/insurance/system-info` (iç oturumla) yanıtındaki `originGuard`
+alanı modu ve ek kökenleri raporlar.
+
+# Subdomain deploy tatbikatı (v60 FAZ J3 — host kanıtı prosedürü)
+
+Sigorta portalı ayrı subdomain'de (ör. `sigorta.<ana-domain>`) yayınlanabilir; admin
+paneli zaten ayrı subdomain'dedir (`mustafakadiradmin.<ana-domain>`). Tatbikat her
+güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
+
+1. **DNS/cPanel:** subdomain belge kökü ana app klasörünü gösterir
+   (`public_html/eximerasupply`); Node.js app aynı startup file
+   (scripts/start-standalone.mjs). Admin subdomain ayrı app
+   (scripts/start-admin.mjs, ADMIN_MODE=true, ADMIN_ALLOWED_HOSTS=<admin host>).
+2. **Güncelleme ritüeli** (yukarıdaki bölümler) tamamlandıktan sonra restart.
+3. **Tatbikat (host'ta veya ops terminalinden):**
+   `BASE_URL=https://sigorta.<ana-domain> ADMIN_URL=https://mustafakadiradmin.<ana-domain> node scripts/subdomain-drill.mjs`
+   — beklenti: **c1…c9 TAMAM** (9/9 PASS; çıktı kanıt). İç kurulum taraması:
+   `BASE_URL=http://127.0.0.1:3000 DRILL_HOST=eximera-drill.local node scripts/subdomain-drill.mjs`.
+4. **c4/c9 FAIL (401 dönerse):** proxy Host/X-Forwarded-Host'u yeniden yazıyor demektir
+   → (a) proxy'yi X-Forwarded-Host iletmeye zorlayın (tercih edilen), (b) olmuyorsa
+   `INS_ORIGIN_ENFORCE=1` + `INS_EXTRA_ALLOWED_ORIGINS=https://<gerçek-host>` env
+   ekleyin. Sonra tatbikatı TEKRAR koşun.
+5. **Host-içi doğrulama:** `node scripts/production-check.mjs` → 16/16 (şema v9).
+6. Sandbox kanıtı: 2026-12-20 — `BASE_URL=http://127.0.0.1:3000` ile 9/9 PASS;
+   `INS_EXTRA_ALLOWED_ORIGINS=https://izinli-ornek.example` ile yabancı 403 / izinli
+   401 ayrıca curl ile kanıtlandı.

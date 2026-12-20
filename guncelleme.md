@@ -3048,3 +3048,56 @@ audit `insurance.assignment.expired`; şema v9. production-check.mjs **16/16**
 
 **FAZ J (v60)** — sertleştirme/ops (J1 Origin doğrulama · J2 parola/TTL
 dokümantasyonu · J3 subdomain host tatbikatı) — denetim planındaki son faz.
+
+## 52) v60 — FAZ J: Sertleştirme/ops (Origin doğrulama + parola/TTL dokümantasyonu + subdomain tatbikatı, §21/§4)
+
+**Tarih:** 2026-12-20 · **Kaynak:** MASTER-PROMPT-SON-DENETIM-v57.md — FAZ J (J1/J2/J3,
+denetim planındaki SON faz)
+
+### 52.1) Ne eklendi
+
+- **J1 — Origin/Referer doğrulama middleware'i** (`insOriginGuard`, insurance
+  router'ında oturum katmanından ÖNCE): mutasyon isteklerinde (POST/PATCH/PUT/DELETE)
+  Origin/Referer kökeni `x-forwarded-host > host` ile **tam URL eşleşmesi** ile
+  karşılaştırılır (substring/startsWith yok — "evil-eximera.com" tipi bypasslar
+  kapalı); yabancı köken → **403**; ayrıştırılamayan Origin (`null` literal) → 403;
+  Origin/Referer göndermeyen istek makine-makinedir (curl, smoke, Core webhook,
+  health probe) → geçer. GET salt-okunur + oturum korumalı olduğundan denetim
+  kapsamı dışıdır (false-pozitif yok). Oturum mimarisi çift header token olduğundan
+  bu katman **defense-in-depth**'tir. Bloklanan istekler audit'e YAZILMAZ (internet
+  tarayıcı spam'i DB'yi şişirmesin) — console.warn günlüğü. Dev/preview: hedef host
+  localhost/IP-literal ise otomatik muafiyet (sandbox önizlemesi kırılmasın); prod
+  cPanel Host'u korur → aktif. `INS_ORIGIN_ENFORCE=1/0` ile zorla/kapat,
+  `INS_EXTRA_ALLOWED_ORIGINS` ile ek köken (virgüllü tam scheme://host[:port]).
+  **system-info** yanıtına `originGuard` raporu eklendi (mode + ek kökenler + kurallar).
+- **J2 — Oturum & Parola Politikası tablosu** (docs/CANLIYA-ALMA.md): admin oturum
+  8 sa / public 24 sa / passkey challenge 120 sn / parola minimum 12 karakter
+  (scrypt, 16B salt+64B türev) / giriş 10 IP-dk + 5 denemede 15 dk kilit / upload
+  biletleri HMAC 5 dk tek kullanımlık / idempotency 24 sa / webhook replay 300 sn /
+  insurance işlem limitleri 30 dk / origin guard kuralları + env anahtarları —
+  tamamı kod kaynaklı değerlerle ops başvuru tablosu + curl doğrulama komutu.
+- **J3 — Subdomain deploy tatbikatı** (`scripts/subdomain-drill.mjs`):
+  `BASE_URL=https://sigorta.<ana-domain> [ADMIN_URL=https://mustafakadiradmin.<ana-domain>]`
+  ile koşulur — c1 ana sayfa, c2 robots disallow, c3 /sigortaacentesi yüzü,
+  c4 yabancı Origin POST → 403 (**J1'in subdomain'de gerçekten aktif olduğu kanıtı**),
+  c5 null Origin → 403, c6 makine-makine POST → 401, c7 system-info → 401, c8/c9
+  admin subdomain. c4 401 dönerse proxy Host'u yeniden yazıyor demektir →
+  X-Forwarded-Host iletin veya INS_ORIGIN_ENFORCE=1 (script ⚠ notu yönlendirir).
+  Runbook CANLIYA-ALMA'da; production-check.mjs host-içi 16/16 ile paralel koşulur.
+
+### 52.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ U (+8 check): **316/316, idempotent** (üç koşum —
+son koşum temiz env'de). Kapsam: yabancı Origin POST → 403 (oturumlu + oturumsuz —
+katman oturumdan önce), `null` Origin → 403, yabancı Referer (Origin yok) → 403,
+same-origin POST → geçer (jobs/run çalıştı), makine-makine POST → geçer, GET yabancı
+Origin → geçer (kapsam yalnız mutasyon), system-info originGuard raporu (mode=auto,
+ek köken yok). Ayrıca curl ile `INS_EXTRA_ALLOWED_ORIGINS` kanıtı: yabancı 403 /
+izinli 401. Tatbikat scripti sandbox'ta **9/9 PASS**. production-check 16/16 (şema
+v9 değişmedi — J1/J3 şema'sız katmanlar).
+
+### 52.3) Denetim planı durumu
+
+**FAZ G → H → I → J tamamlandı** — MASTER-PROMPT-SON-DENETIM-v57.md'deki tüm fazlar
+kapanmıştır. Kapanmamış görsel BACKLOG (mobil/tablet grid kırılımı) §23 dışı kalem
+olarak kalır.

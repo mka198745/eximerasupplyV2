@@ -1008,6 +1008,30 @@ chk(any(x['toStatus'] == 'issued' for x in polH2['history']), 'poliçe zaman çi
 actsT = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
 chk('insurance.assignment.expired' in actsT, 'denetim izi: insurance.assignment.expired (sweep)')
 
+s('FAZ U — v60 FAZ J: Origin/Referer doğrulama (defense-in-depth) + system-info originGuard')
+# J1 guard'ı oturum middleware'inden ÖNCE koşar; yalnız POST/PATCH/PUT/DELETE'te aktif.
+# Not: 127.0.0.1 hedefi dev/preview muafiyetine girer → bu testlerde Host başlığı
+# 'eximera-smoke.local' ile override edilerek zorlama kanıtlanır (prod: Host korunur).
+HU = {'Host': 'eximera-smoke.local'}
+JOBS = json.dumps({})
+api('POST', '/api/insurance/integration/jobs/run', expect=403, json_body=1, data=JOBS, headers={**A, **HU, 'Origin': 'https://kotu-ornek.example'})
+chk(True, 'J1: yabancı Origin POST → 403 (oturumla bile reddedilir)', 'Origin: https://kotu-ornek.example')
+api('POST', '/api/insurance/integration/jobs/run', expect=403, json_body=1, data=JOBS, headers={**HU, 'Origin': 'https://kotu-ornek.example'})
+chk(True, 'J1: yabancı Origin POST oturumsuz → 403 (401 değil — katman oturumdan önce)', 'guard sırası doğru')
+api('POST', '/api/insurance/integration/jobs/run', expect=403, json_body=1, data=JOBS, headers={**A, **HU, 'Origin': 'null'})
+chk(True, "J1: ayrıştırılamayan Origin ('null' literal) → 403", 'Origin: null')
+api('POST', '/api/insurance/integration/jobs/run', expect=403, json_body=1, data=JOBS, headers={**A, **HU, 'Referer': 'https://kotu-ornek.example/sayfa'})
+chk(True, 'J1: yabancı Referer POST (Origin yok) → 403', 'Referer: https://kotu-ornek.example/...')
+rU5 = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data=JOBS, headers={**A, **HU, 'Origin': 'http://eximera-smoke.local'})
+chk(rU5.json().get('ok') is True and 'expiredAssignments' in rU5.json(), 'J1: same-origin POST → geçer (jobs/run çalıştı)', str(rU5.json())[:80])
+rU6 = api('POST', '/api/insurance/integration/jobs/run', json_body=1, data=JOBS, headers={**A, **HU})
+chk('expiredRfqs' in rU6.json(), 'J1: Origin/Referer yok (makine-makine: curl/webhook/smoke) → geçer', str(rU6.json())[:80])
+rU7 = api('GET', '/api/insurance/audit?pageSize=1', headers={**A, **HU, 'Origin': 'https://kotu-ornek.example'})
+chk(len(rU7.json().get('entries', [])) >= 1, 'J1: GET yabancı Origin → geçer (denetim kapsamı yalnız mutasyon)', str(rU7.status_code))
+sysU = api('GET', '/api/insurance/system-info', headers=A).json()
+og = sysU.get('originGuard') or {}
+chk(og.get('mode') == 'auto' and og.get('extraOrigins') == [] and 'rules' in og, 'sistem ayarları: originGuard raporu (mode=auto, ek köken yok)', json.dumps(og)[:90])
+
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')
 for f in FAIL: print('  FAIL:', f)

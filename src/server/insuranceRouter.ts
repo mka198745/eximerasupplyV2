@@ -401,6 +401,94 @@ function quoteOut(r: RfqRec, agencyName?: string, coverages?: unknown[]) {
 }
 
 const insuranceRouter = Router();
+
+/* ══ v60 FAZ J1 — Origin/Referer doğrulama (defense-in-depth, master §21) ════
+ * Oturum mimarisi çift header token (Authorization Bearer + X-Auth-Token)
+ * olduğundan cookie-CSRF yüzeyi yoktur; bu katman EK savunmadır:
+ *  - Yalnız mutasyon istekleri (POST/PATCH/PUT/DELETE) denetlenir; GET salt-okunur
+ *    + oturum korumalıdır ve tarayıcı GET'te Origin göndermez (false-pozitif yok).
+ *  - Origin/Referer GÖNDERMEYEN istek makine-makinedir (curl, smoke, Core webhook,
+ *    health probe) → geçer. Yani hosting health-check'leri etkilenmez.
+ *  - Origin varsa: scheme://host:port TAM eşleşme (substring/startsWith YOK —
+ *    "evil-eximera.com" / "eximera.com.evil.io" bypassına kapalı), hedef host
+ *    (x-forwarded-host > host) ile karşılaştırılır. Ayrıştırılamayan Origin
+ *    (ör. "null" literal) REDDEDİLİR.
+ *  - INS_EXTRA_ALLOWED_ORIGINS: virgüllü ek kökenler (tam scheme://host[:port])
+ *    — özel topolojiler için (ör. ayrı admin subdomain'in ana app API'sini
+ *    çağırması). Default boş; same-origin kuralı iki kurulumu da zaten karşılar.
+ *  - Dev/preview: hedef host localhost/127.0.0.1/IP-literal ise doğrulama atlanır
+ *    (proxy Host'u yeniden yazdığında sandbox önizlemesi kırılmasın). Prod cPanel
+ *    Host/X-Forwarded-Host'u korur → doğrulama AKTİF. INS_ORIGIN_ENFORCE=1 ile
+ *    zorlanabilir; INS_ORIGIN_ENFORCE=0 ile kapatılabilir (acil durum).
+ *  - Bloklanan istekler audit'e YAZILMAZ (internet tarayıcılarının DB spam'i
+ *    önlenir); console.warn günlüğü yeterli. Oturum middleware'inden ÖNCE koşar. */
+
+function insNormOrigin(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    const port = u.port || (u.protocol === 'https:' ? '443' : '80');
+    return `${u.protocol}//${u.hostname.toLowerCase()}:${port}`;
+  } catch { return null; }
+}
+
+function insTargetOrigin(req: Request): string | null {
+  const fwdHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim();
+  const rawHost = fwdHost || (req.headers.host as string | undefined) || '';
+  if (!rawHost) return null;
+  const fwdProto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0]?.trim();
+  const proto = fwdProto || ((req.headers['x-forwarded-ssl'] === 'on') ? 'https' : 'http');
+  return insNormOrigin(`${proto}://${rawHost}`);
+}
+
+const INS_PRIVATE_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1']);
+const insIsPrivateHost = (hostname: string) =>
+  INS_PRIVATE_HOSTS.has(hostname) || /^\d{1,3}(\.\d{1,3}){3}$/.test(hostname) || hostname.endsWith('.localhost');
+
+const insExtraOrigins = new Set(
+  (process.env.INS_EXTRA_ALLOWED_ORIGINS || '')
+    .split(',').map((s) => s.trim()).filter(Boolean)
+    .map((o) => insNormOrigin(o)).filter((o): o is string => !!o),
+);
+
+export function insOriginGuardMode(): 'forced' | 'off' | 'auto' {
+  if (process.env.INS_ORIGIN_ENFORCE === '1') return 'forced';
+  if (process.env.INS_ORIGIN_ENFORCE === '0') return 'off';
+  return 'auto';
+}
+
+function insOriginGuard(req: Request, res: Response, next: NextFunction): void {
+  if (!['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method)) { next(); return; }
+  const mode = insOriginGuardMode();
+  if (mode === 'off') { next(); return; }
+  const target = insTargetOrigin(req);
+  const targetPrivate = target ? insIsPrivateHost(new URL(target).hostname) : false;
+  if (mode === 'auto' && targetPrivate) { next(); return; } // dev/preview: proxy Host'u yeniden yazıyor
+
+  const rawOrigin = req.headers.origin as string | undefined;
+  const rawReferer = req.headers.referer as string | undefined;
+  const origin = rawOrigin ? insNormOrigin(rawOrigin) : null;
+  if (rawOrigin && !origin) { // ayrıştırılamayan Origin (ör. "null") → şüpheli
+    console.warn(`[insurance][origin] reddedildi (geçersiz Origin literal): ${JSON.stringify(rawOrigin)} ${req.method} ${req.path}`);
+    res.status(403).json({ error: 'İsteğin kaynağı (Origin) doğrulanamadı.' });
+    return;
+  }
+  const refererOrigin = !origin && rawReferer ? insNormOrigin(rawReferer) : null;
+  if (!origin && !rawReferer) { next(); return; } // makine-makine (webhook/smoke/curl/probe)
+  if (!origin && rawReferer && !refererOrigin) { // ayrıştırılamayan Referer → şüpheli
+    console.warn(`[insurance][origin] reddedildi (geçersiz Referer): ${JSON.stringify(rawReferer.slice(0, 80))} ${req.method} ${req.path}`);
+    res.status(403).json({ error: 'İsteğin kaynağı (Referer) doğrulanamadı.' });
+    return;
+  }
+  const cand = (origin || refererOrigin)!;
+  if (insExtraOrigins.has(cand)) { next(); return; }
+  if (target && cand === target) { next(); return; } // same-origin
+  console.warn(`[insurance][origin] reddedildi: ${cand} → ${req.method} ${req.path} (hedef: ${target || 'yok'}, mod: ${mode})`);
+  res.status(403).json({ error: 'İsteğin kaynağı (Origin) bu uygulamaya ait değil.' });
+}
+
+insuranceRouter.use(insOriginGuard);
+
 insuranceRouter.use(((req: Request, res: Response, next: NextFunction) => {
   // §24.14: EXIMERA Core webhook makine-makinedir — oturum değil HMAC imzasıyla korunur (D2).
   if (req.path === '/integration/inbound') { next(); return; }
@@ -3756,6 +3844,7 @@ insuranceRouter.get('/system-info', requireInternal, async (req, res) => {
   res.json({
     smtp: { ...smtpStatus(), status: smtpStatus().enabled ? 'yapılandırılmış' : 'devre dışı (bildirimler yalnız portal içi)' },
     integration: { enabled: st.enabled, mode: st.mode, hasSecret: !!st.secret, coreUrl: st.coreUrl, replayWindowSec: st.replayWindowSec, maxAttempts: st.maxAttempts },
+    originGuard: { mode: insOriginGuardMode(), extraOrigins: [...insExtraOrigins], rules: 'POST/PATCH/PUT/DELETE yalnız same-origin + INS_EXTRA_ALLOWED_ORIGINS; Origin/Referer yoksa makine-makine geçer' },
     series,
     counts: { auditEntries: auditCount, notifications: notifCount, schemaVersion: Number((await db.db.prepare('SELECT MAX(version) v FROM schema_migrations').get() as { v: number }).v) },
   });

@@ -24,14 +24,14 @@ interface AgencyUserRow { id: string; username: string; role: string; roleLabel:
 interface RfqRow { id: string; rfqNo: string; title: string; commodity: string | null; transportMode: string | null; originCountry: string | null; originPort: string | null; destCountry: string | null; destPort: string | null; cargoValue: number | null; currency: string; status: string; priority: string; createdAt: string; agenciesCount: number; quotesCount: number; internalNotes?: string | null }
 interface AssignmentRow { id: string; agencyId: string; agencyName: string; status: string; statusLabel: string; viewedAt: string | null; respondedAt: string | null; createdAt: string }
 interface CoverageRow { id?: string; name: string; description?: string | null; coverageLimit: number | null; deductible: number | null; franchise?: number | null; subLimit?: number | null; specialTerms?: string | null; clauseRef?: string | null }
-interface QuoteCompare { id: string; quoteNo: string; revision: number; status: string; agencyId: string; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; rateSource: string; netPremium: number | null; taxBp: number; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; paymentTerms: string | null; underwritingNotes: string | null; validUntil: string; coverages?: CoverageRow[] }
+interface QuoteCompare { id: string; quoteNo: string; revision: number; status: string; agencyId: string; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; rateSource: string; netPremium: number | null; taxBp: number; taxAmount: number | null; dutyAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; paymentTerms: string | null; underwritingNotes: string | null; validUntil: string; coverages?: CoverageRow[] }
 interface MessageRow { id: string; agencyId: string | null; authorSide: string; authorName: string; body: string; createdAt: string }
 interface DocRow { id: string; category: string; title: string; docType: string | null; fileName: string; mimeType: string | null; fileSize: number | null; versionNo: number; docDate: string | null; status: string; reviewNote: string | null; uploadedBy?: string | null; uploadedSide?: string; shareWithAgency?: boolean; createdAt: string }
 interface ShipEvent { event: string; note: string | null; actor: string | null; side: string; createdAt: string }
 interface ShipRow { id: string; shipmentRef: string; commodity: string | null; quantity: number | null; unit: string | null; insuredValue: number | null; currency: string | null; transportMode: string | null; originPort: string | null; destPort: string | null; vesselName: string | null; voyageNo: string | null; containerNo: string | null; estLoadDate: string | null; actLoadDate: string | null; estArrivalDate: string | null; actArrivalDate: string | null; insuranceStatus: string; insuranceStatusLabel: string; shipmentStatus: string; shipmentStatusLabel: string; createdAt: string; events: ShipEvent[] }
 interface ReqCovRow { id: string; name: string; description: string | null; specialConditions: string | null; requestedLimit: number | null; deductiblePreference: string | null; seq: number }
-interface RfqDetail { rfq: RfqRow & { productDesc: string | null; hsCode: string | null; incoterms: string | null; gtipVerified?: number | null; originCountry: string | null; destCountry: string | null; transitRoute: string | null; packingType: string | null; containerType: string | null; quantity: number | null; unit: string | null; weightKg: number | null; coverageRequested: string | null; requestedLimit: number | null; voyageStart: string | null; voyageEnd: string | null; specialNotes: string | null; eximeraRef?: string | null }; assignments: AssignmentRow[]; quotes: QuoteCompare[]; messages: MessageRow[]; coverages?: ReqCovRow[]; shipments?: ShipRow[]; documents?: DocRow[] }
-interface PolicyRow { id: string; policyNo: string; rfqNo: string; agencyId: string; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRatePct: number; rateSource: string | null; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; startDate: string; endDate: string; status: string; issuedBy: string | null; issuedAt: string | null; notes: string | null; createdAt: string; coverages?: CoverageRow[]; insurerPolicyNo?: string | null }
+interface RfqDetail { rfq: RfqRow & { productDesc: string | null; hsCode: string | null; incoterms: string | null; gtipVerified?: number | null; originCountry: string | null; destCountry: string | null; transitRoute: string | null; packingType: string | null; containerType: string | null; quantity: number | null; unit: string | null; weightKg: number | null; coverageRequested: string | null; requestedLimit: number | null; voyageStart: string | null; voyageEnd: string | null; specialNotes: string | null; eximeraRef?: string | null }; assignments: AssignmentRow[]; quotes: QuoteCompare[]; messages: MessageRow[]; coverages?: ReqCovRow[]; items?: { id: string; lineNo: number; commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null; packageCount: number | null; grossWeightKg: number | null; cargoValue: number | null; note: string | null }[]; shipments?: ShipRow[]; documents?: DocRow[] }
+interface PolicyRow { id: string; policyNo: string; rfqNo: string; agencyId: string; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRatePct: number; rateSource: string | null; netPremium: number | null; taxAmount: number | null; dutyAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; startDate: string; endDate: string; status: string; issuedBy: string | null; issuedAt: string | null; notes: string | null; createdAt: string; coverages?: CoverageRow[]; insurerPolicyNo?: string | null }
 interface EndorsementRow { id: string; endorsementNo: string; policyId: string; policyNo: string; insurerPolicyNo?: string | null; agencyName: string; type: string; typeLabel: string; reason: string; oldValue: string | null; newValue: string | null; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; requestedSource?: string; requestedBy: string | null; requestedAt: string; respondedAt?: string | null; decidedAt?: string | null; notes: string | null }
 interface ClaimRow { id: string; claimNo: string; policyId: string; policyNo: string; rfqNo?: string; agencyName?: string; shipmentRef: string | null; claimDate: string; description: string; estimatedAmount: number | null; currency: string; status: string; statusLabel: string; insurerFileRef: string | null; createdAt: string }
 interface QuoteRow { id: string; quoteNo: string; rfqId: string; rfqNo: string; revision: number; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; rateSource: string; netPremium: number | null; grossPremium: number | null; validUntil: string; status: string; statusLabel: string; createdAt: string }
@@ -161,6 +161,9 @@ export function InsuranceAgencyView() {
   const [sendNote, setSendNote] = useState('');
   const [assistTrk, setAssistTrk] = useState<AssistTrk | null>(null);
   const [certs, setCerts] = useState<CertRow[]>([]);
+  /* v57 FAZ G — kural tabanlı ayrıştırma (§14.3) + çok kalemli RFQ (§20) */
+  const [parseOut, setParseOut] = useState<{ docTitle: string; parsed: boolean; reason: string | null; suggestions: { field: string; label: string; value: string }[]; note: string } | null>(null);
+  const [rfqItems, setRfqItems] = useState<{ commodity: string; hsCode: string; quantity: string; unit: string; cargoValue: string; note: string }[]>([]);
   /* v54 FAZ D — Core entegrasyon */
   const [integ, setInteg] = useState<IntegOverview | null>(null);
   const [integForm, setIntegForm] = useState<{ enabled: boolean; mode: 'mock' | 'live'; coreUrl: string; replayWindowSec: number; maxAttempts: number } | null>(null);
@@ -266,9 +269,11 @@ export function InsuranceAgencyView() {
   useEffect(() => { if (tab === 'entegrasyon') void loadInteg(); }, [tab]);
 
   const createRfq = () => act(async () => {
-    const body = { ...rfqForm, cargoValue: rfqForm.cargoValue || undefined, requestedLimit: rfqForm.requestedLimit || undefined };
-    const r = await apiRequest('/api/insurance/rfqs', { method: 'POST', body: JSON.stringify(body) }) as { id: string };
-    setRfqForm(emptyRfqForm()); setShowRfqForm(false); setSendModal({ rfqId: r.id, selected: [] });
+    const body = { ...rfqForm, cargoValue: rfqForm.cargoValue || undefined, requestedLimit: rfqForm.requestedLimit || undefined,
+      items: rfqItems.filter(it => it.commodity.trim() || it.hsCode.trim()).map(it => ({ commodity: it.commodity || undefined, hsCode: it.hsCode || undefined, quantity: it.quantity || undefined, unit: it.unit || undefined, cargoValue: it.cargoValue || undefined, note: it.note || undefined })) };
+    const r = await apiRequest('/api/insurance/rfqs', { method: 'POST', body: JSON.stringify(body) }) as { id: string; itemCount?: number };
+    setRfqForm(emptyRfqForm()); setRfqItems([]); setShowRfqForm(false); setSendModal({ rfqId: r.id, selected: [] });
+    if (r.itemCount) notify('ok', 'Talep oluşturuldu (' + r.itemCount + ' kalem) — acente seçip dağıtın');
   }, 'Sigorta talebi oluşturuldu — acente seçip dağıtın');
   const createAgency = () => act(async () => {
     const branches = agencyForm.branches.split(',').map(x => x.trim()).filter(Boolean);
@@ -424,6 +429,14 @@ export function InsuranceAgencyView() {
                 <p><b>Mal Bedeli:</b> {detail.rfq.cargoValue ? amt(detail.rfq.cargoValue, detail.rfq.currency) : '—'}</p><p><b>İstenen Limit:</b> {detail.rfq.requestedLimit ? amt(detail.rfq.requestedLimit, detail.rfq.currency) : '—'}</p><p><b>Ağırlık:</b> {detail.rfq.weightKg ? `${detail.rfq.weightKg.toLocaleString('tr-TR')} kg` : '—'}</p>
                 <p><b>Ambalaj:</b> {detail.rfq.packingType || '—'}</p><p><b>Konteyner:</b> {detail.rfq.containerType || '—'}</p><p><b>Seyahat:</b> {detail.rfq.voyageStart || '—'} → {detail.rfq.voyageEnd || '—'}</p>
               </div>
+              {!!detail.items?.length && (
+                <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                  <p className="text-xs font-bold text-slate-700">Kalemler (§20 — çok kalemli talep, {detail.items.length} satır)</p>
+                  <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left text-slate-500"><th className="py-1 pr-2">#</th><th className="py-1 pr-2">Emtia</th><th className="py-1 pr-2">GTİP/HS</th><th className="py-1 pr-2">Miktar</th><th className="py-1 pr-2">Brüt Ağırlık</th><th className="py-1 pr-2">Mal Bedeli</th><th className="py-1 pr-2">Not</th></tr></thead><tbody>
+                    {detail.items.map(it => <tr key={it.id} className="border-b border-slate-100 text-slate-600"><td className="py-1 pr-2">{it.lineNo + 1}</td><td className="py-1 pr-2">{it.commodity || '—'}</td><td className="py-1 pr-2 font-mono">{it.hsCode || '—'}</td><td className="py-1 pr-2">{it.quantity ?? '—'} {it.unit || ''}{it.packageCount ? ` · ${it.packageCount} koli` : ''}</td><td className="py-1 pr-2">{it.grossWeightKg != null ? `${it.grossWeightKg.toLocaleString('tr-TR')} kg` : '—'}</td><td className="py-1 pr-2">{it.cargoValue != null ? amt(it.cargoValue, detail.rfq.currency) : '—'}</td><td className="py-1 pr-2">{it.note || ''}</td></tr>)}
+                  </tbody></table></div>
+                </div>
+              )}
               {detail.rfq.coverageRequested && <p className="mt-2 rounded-lg bg-blue-50 p-2 text-sm text-blue-900"><b>İstenen teminat:</b> {detail.rfq.coverageRequested}</p>}
               {detail.rfq.internalNotes && <p className="mt-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-900"><b>İç not (acente göremez):</b> {detail.rfq.internalNotes}</p>}
 
@@ -457,7 +470,7 @@ export function InsuranceAgencyView() {
                 <table className="w-full text-xs">
                   <thead><tr className="border-b border-slate-200 bg-slate-50 text-left uppercase text-slate-500">
                     <th className="px-2 py-1.5">Acente</th><th className="px-2 py-1.5">No/Rev</th><th className="px-2 py-1.5">Sigortacı</th><th className="px-2 py-1.5">Branş/Kloz</th>
-                    <th className="px-2 py-1.5">Sigorta Bedeli</th><th className="px-2 py-1.5">Oran</th><th className="px-2 py-1.5">Net</th><th className="px-2 py-1.5">Vergi+Masraf</th><th className="px-2 py-1.5">Brüt Prim</th>
+                    <th className="px-2 py-1.5">Sigorta Bedeli</th><th className="px-2 py-1.5">Oran</th><th className="px-2 py-1.5">Net</th><th className="px-2 py-1.5">Vergi+Harç+Masraf</th><th className="px-2 py-1.5">Brüt Prim</th>
                     <th className="px-2 py-1.5">Muafiyet</th><th className="px-2 py-1.5">Geçerlilik</th><th className="px-2 py-1.5">Durum</th><th className="px-2 py-1.5"></th>
                   </tr></thead>
                   <tbody>
@@ -470,7 +483,7 @@ export function InsuranceAgencyView() {
                         <td className="px-2 py-1.5">{amt(q.insuredValue, q.currency)}</td>
                         <td className="px-2 py-1.5">%{q.premiumRatePct}<br /><span className="text-slate-400">{q.rateSource}</span></td>
                         <td className="px-2 py-1.5">{amt(q.netPremium, q.currency)}</td>
-                        <td className="px-2 py-1.5">{amt((q.taxAmount || 0) + (q.chargesAmount || 0), q.currency)}</td>
+                        <td className="px-2 py-1.5">{amt((q.taxAmount || 0) + (q.dutyAmount || 0) + (q.chargesAmount || 0), q.currency)}</td>
                         <td className="px-2 py-1.5 font-bold">{amt(q.grossPremium, q.currency)}</td>
                         <td className="px-2 py-1.5">{amt(q.deductible, q.currency)}</td>
                         <td className="px-2 py-1.5">{q.validUntil}</td>
@@ -537,6 +550,10 @@ export function InsuranceAgencyView() {
                   {d.shareWithAgency && <span className="text-blue-600">paylaşımlı</span>}
                   <span className="text-slate-400">{dt(d.createdAt)}</span>
                   <a className="text-blue-700 underline" href={`/api/insurance/documents/${d.id}/file`} target="_blank" rel="noreferrer">İndir</a>
+                  <button className="font-semibold text-violet-700" onClick={() => void (async () => {
+                    try { setParseOut({ docTitle: d.title, ...(await apiRequest(`/api/insurance/documents/${d.id}/parse`, { method: 'POST', body: '{}' }) as { parsed: boolean; reason: string | null; suggestions: { field: string; label: string; value: string }[]; note: string }) }); }
+                    catch (e) { notify('err', e instanceof Error ? e.message : 'Ayrıştırma hatası'); }
+                  })()}>Ayrıştır</button>
                   {d.status !== 'approved' && <button className="font-semibold text-emerald-700" onClick={() => act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'approved' }) }); }, 'Belge onaylandı')}>Onayla</button>}
                   {d.status !== 'rejected' && <button className="font-semibold text-red-700" onClick={() => { const n = window.prompt('Red gerekçesi:'); if (n !== null) void act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'rejected', reviewNote: n }) }); }, 'Belge reddedildi'); }}>Reddet</button>}
                   <label className="flex items-center gap-1 text-slate-600"><input type="checkbox" checked={!!d.shareWithAgency} onChange={e => act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ shareWithAgency: e.target.checked }) }); }, 'Paylaşım güncellendi')} /> acenteye paylaşımlı</label>
@@ -676,7 +693,7 @@ export function InsuranceAgencyView() {
               </div>
               <div className="grid gap-1.5 text-sm md:grid-cols-3">
                 <p><b>Acente:</b> {policyDetail.agencyName}</p><p><b>Sigorta Bedeli:</b> {amt(policyDetail.insuredValue, policyDetail.currency)}</p><p><b>Oran:</b> %{policyDetail.premiumRatePct} <span className="text-xs text-slate-400">({policyDetail.rateSource || '—'})</span></p>
-                <p><b>Net:</b> {amt(policyDetail.netPremium, policyDetail.currency)}</p><p><b>Vergi+Masraf:</b> {amt((policyDetail.taxAmount || 0) + (policyDetail.chargesAmount || 0), policyDetail.currency)}</p><p><b>Brüt Prim:</b> {amt(policyDetail.grossPremium, policyDetail.currency)}</p>
+                <p><b>Net:</b> {amt(policyDetail.netPremium, policyDetail.currency)}</p><p><b>Vergi:</b> {amt(policyDetail.taxAmount || 0, policyDetail.currency)} · <b>Harç:</b> {amt(policyDetail.dutyAmount || 0, policyDetail.currency)} · <b>Masraf:</b> {amt(policyDetail.chargesAmount || 0, policyDetail.currency)}</p><p><b>Brüt Prim:</b> {amt(policyDetail.grossPremium, policyDetail.currency)}</p>
                 <p><b>Vade:</b> {policyDetail.startDate} → {policyDetail.endDate}</p><p><b>Durum:</b> {POLICY_STATUS_LABELS[policyDetail.status] || policyDetail.status}</p><p><b>Düzenleyen:</b> {policyDetail.issuedBy || '—'}</p>
                 <p><b>Sigorta Ettiren:</b> {policyDetail.policyholder || '—'}</p><p><b>Sigortalı:</b> {policyDetail.insuredParty || '—'}</p><p><b>Lehtar:</b> {policyDetail.beneficiary || '—'}</p>
               </div>
@@ -722,6 +739,10 @@ export function InsuranceAgencyView() {
                   <span className={cn('rounded-full border px-1.5 font-semibold', d.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : d.status === 'rejected' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>{DOC_STATUS_LABELS[d.status] || d.status}</span>
                   {d.reviewNote && <span className="text-slate-500">not: {d.reviewNote}</span>}
                   <a className="text-blue-700 underline" href={`/api/insurance/documents/${d.id}/file`} target="_blank" rel="noreferrer">İndir</a>
+                  <button className="font-semibold text-violet-700" onClick={() => void (async () => {
+                    try { setParseOut({ docTitle: d.title, ...(await apiRequest(`/api/insurance/documents/${d.id}/parse`, { method: 'POST', body: '{}' }) as { parsed: boolean; reason: string | null; suggestions: { field: string; label: string; value: string }[]; note: string }) }); }
+                    catch (e) { notify('err', e instanceof Error ? e.message : 'Ayrıştırma hatası'); }
+                  })()}>Ayrıştır</button>
                   {d.status !== 'approved' && <button className="font-semibold text-emerald-700" onClick={() => act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'approved' }) }); }, 'Belge onaylandı')}>Onayla</button>}
                   {d.status !== 'rejected' && <button className="font-semibold text-red-700" onClick={() => { const n = window.prompt('Red gerekçesi:'); if (n !== null) void act(async () => { await apiRequest(`/api/insurance/documents/${d.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'rejected', reviewNote: n }) }); }, 'Belge reddedildi'); }}>Reddet</button>}
                 </div>
@@ -892,10 +913,55 @@ export function InsuranceAgencyView() {
               <label className="md:col-span-3 text-xs font-semibold text-slate-600">Özel Riskler / Ek Açıklamalar (acente görür)<textarea className={cn(inp, 'mt-0.5')} rows={2} value={rfqForm.specialNotes} onChange={e => setRfqForm({ ...rfqForm, specialNotes: e.target.value })} /></label>
               <label className="md:col-span-3 text-xs font-semibold text-slate-600">EXIMERA İç Notu (acente ASLA görmez)<textarea className={cn(inp, 'mt-0.5 bg-amber-50')} rows={2} value={rfqForm.internalNotes} onChange={e => setRfqForm({ ...rfqForm, internalNotes: e.target.value })} /></label>
             </div>
+            {/* v57 §20 — çok kalemli RFQ: kalemler doluysa başlık mal bedeli kalemlerin TOPLAMIDIR (aritmetik); uyuşmazlıkta 400 */}
+            <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold text-slate-700">Kalem Listesi (§20 — opsiyonel; tek polinomial kargo için boş bırakın)</p>
+                <button type="button" className={cn(btn, 'border border-slate-300')} onClick={() => setRfqItems(rows => [...rows, { commodity: '', hsCode: '', quantity: '', unit: '', cargoValue: '', note: '' }])}><Plus className="h-3.5 w-3.5" /> Kalem Ekle</button>
+              </div>
+              {rfqItems.map((it, i) => (
+                <div key={i} className="mt-2 grid grid-cols-1 items-end gap-1.5 md:grid-cols-7">
+                  <label className="text-[11px] font-semibold text-slate-600 md:col-span-2">Emtia<input className={cn(inp, 'mt-0.5')} value={it.commodity} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, commodity: e.target.value } : r))} /></label>
+                  <label className="text-[11px] font-semibold text-slate-600">GTİP/HS<input className={cn(inp, 'mt-0.5')} value={it.hsCode} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, hsCode: e.target.value } : r))} /></label>
+                  <label className="text-[11px] font-semibold text-slate-600">Miktar<input className={cn(inp, 'mt-0.5')} value={it.quantity} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, quantity: e.target.value } : r))} /></label>
+                  <label className="text-[11px] font-semibold text-slate-600">Birim<input className={cn(inp, 'mt-0.5')} value={it.unit} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, unit: e.target.value } : r))} /></label>
+                  <label className="text-[11px] font-semibold text-slate-600">Mal Bedeli<input className={cn(inp, 'mt-0.5')} value={it.cargoValue} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, cargoValue: e.target.value } : r))} /></label>
+                  <label className="text-[11px] font-semibold text-slate-600">Not<input className={cn(inp, 'mt-0.5')} value={it.note} onChange={e => setRfqItems(rows => rows.map((r, j) => j === i ? { ...r, note: e.target.value } : r))} /></label>
+                  <button type="button" className={cn(btn, 'border border-red-200 text-red-700 hover:bg-red-50')} onClick={() => setRfqItems(rows => rows.filter((_, j) => j !== i))}>Sil</button>
+                </div>
+              ))}
+            </div>
             <div className="mt-4 flex justify-end gap-2">
-              <button className={cn(btn, 'border border-slate-300')} onClick={() => setShowRfqForm(false)}>Vazgeç</button>
+              <button className={cn(btn, 'border border-slate-300')} onClick={() => { setShowRfqForm(false); setRfqItems([]); }}>Vazgeç</button>
               <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={createRfq}>Oluştur</button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── v57 §14.3 — kural tabanlı ayrıştırma sonucu (yalnız ÖNERİ; hiçbir alan otomatik yazılmaz) ── */}
+      {parseOut && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6" onClick={() => setParseOut(null)}>
+          <div className="max-h-[80vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div><h3 className="text-lg font-bold">Kural Tabanlı Ayrıştırma (§14.3 — LLM yok)</h3>
+              <p className="text-xs text-slate-500">Belge: {parseOut.docTitle}</p></div>
+              <button onClick={() => setParseOut(null)}><X className="h-5 w-5 text-slate-400" /></button>
+            </div>
+            {parseOut.parsed ? (
+              <>
+                {parseOut.suggestions.length ? (
+                  <div className="space-y-1.5">
+                    {parseOut.suggestions.map((sg, i) => (
+                      <div key={i} className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-100 bg-violet-50 px-3 py-2 text-sm">
+                        <b className="text-violet-900">{sg.label}:</b> <span className="font-mono text-slate-800">{sg.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">Kural eşleşmesi bulunamadı — öneri üretilmedi (uydurma yok). Belgeyi elle doğrulayın.</p>}
+                <p className="mt-3 rounded-lg bg-slate-50 p-2 text-xs text-slate-600">{parseOut.note}</p>
+              </>
+            ) : <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{parseOut.reason}</p>}
           </div>
         </div>
       )}

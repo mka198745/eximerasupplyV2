@@ -31,7 +31,7 @@ def _cleanup():
               'insurance_idempotency','insurance_user_prefs',
               'insurance_api_events','insurance_inbox_events','insurance_outbox_events','insurance_job_queue','insurance_settings',
               'insurance_audit','insurance_rfq_messages','insurance_policy_coverages','insurance_policies',
-              'insurance_quote_coverages','insurance_quotes','insurance_rfq_agencies','insurance_rfqs','insurance_agencies']:
+              'insurance_quote_coverages','insurance_quotes','insurance_rfq_items','insurance_rfq_agencies','insurance_rfqs','insurance_agencies']:
         try: i.execute(f'DELETE FROM {t}')
         except Exception: pass
     i.commit(); i.commit()
@@ -815,6 +815,100 @@ chk(any(x['eventType'] == 'request.renewed' for x in obP['outbox']), "Core kanca
 api('PATCH', '/api/insurance/integration/settings', json_body=1, data=json.dumps({'enabled': False, 'mode': 'mock'}), headers=A)
 stP = api('GET', '/api/insurance/integration/settings', headers=A).json()
 chk(stP.get('enabled') is False and stP.get('mode') == 'mock', 'FAZ P sonrası: entegrasyon kapalı + mock (temiz durum)', json.dumps({'enabled': stP['enabled'], 'mode': stP['mode']}))
+
+s('FAZ G — v57: çok kalemli RFQ (§20 items) + harç ayrı kalem (§8.3) + kural tabanlı ayrıştırma (§14.3)')
+# R1 — çok kalemli RFQ: başlık bedeli kalemlerin TOPLAMINDAN (aritmetik — uydurma yok)
+rfqM = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V57 Çok Kalemli İhracat', 'commodity': 'Karma Emtia', 'transportMode': 'sea', 'incoterms': 'CIF',
+    'originPort': 'İzmir', 'destPort': 'Karaköy', 'currency': 'USD', 'coverageRequested': 'ICC (A)',
+    'items': [
+        {'commodity': 'Zeytinyağı', 'hsCode': '1509.20', 'quantity': 1200, 'unit': 'MT', 'cargoValue': 12000000},
+        {'commodity': 'Makine Parçası', 'hsCode': '8479.89', 'quantity': 40, 'unit': 'KOLI', 'cargoValue': 8000000},
+        {'commodity': 'Kuru Meyve', 'hsCode': '0813.50', 'quantity': 300, 'unit': 'MT', 'cargoValue': 5000000},
+    ]}), headers=A).json()
+chk(rfqM.get('rfqNo') == 'EXM-INS-2026-000010' and rfqM.get('itemCount') == 3, 'çok kalemli RFQ: 3 kalem (EXM-INS-2026-000010)', json.dumps(rfqM))
+ridM = rfqM['id']
+dM = api('GET', f'/api/insurance/rfqs/{ridM}', headers=A).json()
+chk(len(dM['items']) == 3 and dM['rfq']['cargoValue'] == 2500000000, 'başlık mal bedeli = kalem toplamı (25000000; aritmetik)', json.dumps({'cargoValue': dM['rfq']['cargoValue'], 'items': len(dM['items'])}))
+chk(dM['items'][0]['commodity'] == 'Zeytinyağı' and dM['items'][0]['hsCode'] == '1509.20' and dM['items'][0]['cargoValue'] == 1200000000, 'kalem satırı alanları (emtia + GTİP + bedel)', json.dumps(dM['items'][0]))
+api('POST', f'/api/insurance/rfqs/{ridM}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers={**A, 'Idempotency-Key': 'v57-smoke-items-send-01'})
+pM = api('GET', f'/api/insurance/portal/rfqs/{ridM}', headers=H1).json()
+chk(len(pM['items']) == 3, 'portal: acente kendi talebinin kalemlerini görür', str(len(pM['items'])))
+pM2 = api('GET', f'/api/insurance/portal/rfqs/{ridM}', expect=None, headers=H2)
+chk(pM2.status_code == 404, 'portal izolasyon: atanmamış acente kalem listesine erişemez (404)', str(pM2.status_code))
+# R2 — tutarlılık: başlık bedeli ≠ kalem toplamı → 400 (sessiz düzeltme yok)
+rM2 = api('POST', '/api/insurance/rfqs', expect=None, json_body=1, data=json.dumps({
+    'title': 'Uyuşmazlık testi', 'commodity': 'X', 'transportMode': 'sea', 'currency': 'USD',
+    'cargoValue': 999999, 'items': [{'commodity': 'A', 'cargoValue': 200000}, {'commodity': 'B', 'cargoValue': 100000}]}), headers=A)
+chk(rM2.status_code == 400 and 'uyuşmuyor' in rM2.json().get('error', ''), 'mal bedeli ≠ kalem toplamı → 400 (§5.3 — uydurma yok)', str(rM2.status_code))
+# R3 — kalem değişimi (replace-all) + yenilemede kalem kopyası
+api('PATCH', f'/api/insurance/rfqs/{rid}', json_body=1, data=json.dumps({'items': [
+    {'commodity': 'Soya Fasulyesi (Bulk)', 'hsCode': '1201.90', 'quantity': 20000, 'unit': 'MT', 'cargoValue': 10000000},
+    {'commodity': 'Ayçiçek Yağı', 'hsCode': '1512.11', 'quantity': 5000, 'unit': 'MT', 'cargoValue': 2500000}]}), headers=A)
+dR3 = api('GET', f'/api/insurance/rfqs/{rid}', headers=A).json()
+chk(len(dR3['items']) == 2 and dR3['items'][1]['commodity'] == 'Ayçiçek Yağı', 'kalem değişimi: replace-all (2 kalem)', str(len(dR3['items'])))
+api('POST', f"/api/insurance/rfqs/{rn2['id']}/send", json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers={**A, 'Idempotency-Key': 'v57-smoke-close-send-01'})
+api('PATCH', f"/api/insurance/rfqs/{rn2['id']}", json_body=1, data=json.dumps({'status': 'under_evaluation'}), headers=A)
+api('PATCH', f"/api/insurance/rfqs/{rn2['id']}", json_body=1, data=json.dumps({'status': 'closed'}), headers=A)
+rnM = api('POST', f'/api/insurance/policies/{pid}/renew', json_body=1, data='{}', headers=A).json()
+chk(rnM.get('rfqNo') == 'EXM-INS-2026-000011', 'yenileme: kapanan talep sonrası yeni türetim (000011)', str(rnM.get('rfqNo')))
+dRN = api('GET', f"/api/insurance/rfqs/{rnM['id']}", headers=A).json()
+chk(len(dRN['items']) == 2 and dRN['items'][0]['commodity'] == 'Soya Fasulyesi (Bulk)', 'yenileme: kaynak talebin KALEMLERİ de kopyalanır', str(len(dRN['items'])))
+# R4 — harç ayrı kalem (§8.3: vergi/harç/masraf üçlüsü; gross = net + vergi + harç + masraf)
+rfq8 = api('POST', '/api/insurance/rfqs', json_body=1, data=json.dumps({
+    'title': 'V57 Harç Testi', 'commodity': 'Fındık', 'hsCode': '0802.22', 'transportMode': 'road',
+    'originPort': 'Giresun', 'destPort': 'Varşova', 'cargoValue': 400000, 'currency': 'USD', 'coverageRequested': 'ICC (A)'}), headers=A).json()
+chk(rfq8.get('rfqNo') == 'EXM-INS-2026-000012', 'harç test talebi (EXM-INS-2026-000012)', str(rfq8.get('rfqNo')))
+rid8 = rfq8['id']
+api('POST', f'/api/insurance/rfqs/{rid8}/send', json_body=1, data=json.dumps({'agencyIds': [ag1['id']]}), headers={**A, 'Idempotency-Key': 'v57-smoke-harc-send-01'})
+api('GET', f'/api/insurance/portal/rfqs/{rid8}', headers=H1)
+api('POST', f'/api/insurance/portal/rfqs/{rid8}/accept', json_body=1, data='{}', headers=H1)
+q8 = api('POST', f'/api/insurance/portal/rfqs/{rid8}/quote-draft', json_body=1, data=json.dumps({
+    'insurerCompany': 'V57 Sigorta A.Ş.', 'branch': 'marine_cargo', 'insuredValue': 400000,
+    'premiumRateBp': 40, 'rateSource': 'V57 karayolu tarife', 'dutyAmount': 500, 'chargesAmount': 250,
+    'validUntil': '2027-06-30', 'coverages': [{'name': 'ICC (A)', 'coverageLimit': 400000}]}), headers=H1).json()
+chk(q8.get('status') == 'draft' and bool(q8.get('id')), 'taslak kaydedildi (draft — prim gönderimde deterministik hesaplanır)', json.dumps({'status': q8.get('status'), 'id': bool(q8.get('id'))}))
+sub8 = api('POST', f"/api/insurance/portal/quotes/{q8['id']}/submit", json_body=1, data='{}', headers={**H1, 'Idempotency-Key': 'v57-smoke-harc-submit-01'}).json()
+chk(sub8.get('premium', {}).get('duty') == 500 and sub8['premium']['charges'] == 250 and sub8['premium']['gross'] == 2350, 'gönderim: gross = net 1600 + vergi 0 + harç 500 + masraf 250 = 2350 (§8.3 üçlü ayrı)', json.dumps(sub8.get('premium')))
+d8 = api('GET', f'/api/insurance/rfqs/{rid8}', headers=A).json()
+chk(d8['quotes'][0].get('dutyAmount') == 500 and d8['quotes'][0]['grossPremium'] == 2350, 'karşılaştırma: dutyAmount + gross serileştiricide', json.dumps({'duty': d8['quotes'][0].get('dutyAmount'), 'gross': d8['quotes'][0]['grossPremium']}))
+api('POST', f"/api/insurance/quotes/{q8['id']}/select", json_body=1, data='{}', headers=A)
+pol8 = api('POST', '/api/insurance/policies', json_body=1, data=json.dumps({'quoteId': q8['id'], 'startDate': '2027-01-05', 'endDate': '2027-12-31'}), headers=A).json()
+pid8 = pol8['id']
+pd8 = api('GET', f'/api/insurance/policies/{pid8}', headers=A).json()
+chk(pd8['policy'].get('dutyAmount') == 500, 'poliçe: harç tekliften kopyalanır (ayrı kalem)', json.dumps(pd8['policy'].get('dutyAmount')))
+# R5 — kural tabanlı ayrıştırma (§14.3): PDF metin katmanı → ÖNERİ (asla otomatik yazmaz)
+_pdf_stream = (
+    'BT\n'
+    '(Sigorta Sirketi: V50 Sigorta A.S.) Tj\n'
+    '(Policy No: POL-2026-8877) Tj\n'
+    '(Sigorta Bedeli: USD 1,250,000.00) Tj\n'
+    '(Baslangic Tarihi: 01.01.2027) Tj\n'
+    '(Bitis Tarihi: 31.12.2027) Tj\n'
+    '(Teminat: ICC A + War Risks) Tj\n'
+    'ET\n')
+PDF_OCR = ('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\n2 0 obj<</Length ' + str(len(_pdf_stream)) + '>>stream\n' + _pdf_stream + 'endstream endobj\ntrailer<<>>\n%%EOF').encode('latin-1')
+docOCR = api('POST', f'/api/insurance/rfqs/{rid8}/documents', headers={**A, 'x-upload-ticket': upload_ticket(A, 'rfq')},
+             files={'file': ('police-belgesi.pdf', io.BytesIO(PDF_OCR), 'application/pdf')},
+             data={'category': 'policy', 'title': 'V57 Sigortacı Poliçe Belgesi', 'shareWithAgency': '1'}).json()
+chk(bool(docOCR.get('id')), 'ayrıştırma test belgesi yüklendi (metin katmanlı PDF)', str(docOCR.get('id')))
+pr1 = api('POST', f"/api/insurance/documents/{docOCR['id']}/parse", json_body=1, data='{}', headers=A).json()
+sg = {x['field']: x['value'] for x in pr1.get('suggestions', [])}
+chk(pr1.get('parsed') is True and pr1.get('textChars', 0) > 50, 'ayrıştırma: PDF metin katmanı okundu (kural tabanlı, LLM yok)', json.dumps({'parsed': pr1.get('parsed'), 'textChars': pr1.get('textChars')}))
+chk(sg.get('policyNo') == 'POL-2026-8877' and sg.get('currency') == 'USD', 'öneriler: poliçe no + para birimi (§14.3)', json.dumps({'policyNo': sg.get('policyNo'), 'currency': sg.get('currency')}))
+chk(sg.get('insuredValue') == '1,250,000.00' and sg.get('endDate') == '31.12.2027', 'öneriler: sigorta bedeli + bitiş tarihi', json.dumps({'bedel': sg.get('insuredValue'), 'bitiş': sg.get('endDate')}))
+chk('ICC (A)' in sg.get('coverageRequested', '') and 'WAR RISKS' in sg.get('coverageRequested', ''), 'öneriler: teminat (ICC A + War Risks)', sg.get('coverageRequested'))
+chk(bool(pr1.get('note')) and 'kullanıcı' in pr1['note'], 'yanıt notu: öneri KULLANICI ONAYINA tabi (otomatik yazım yok)', pr1['note'][:60])
+dAfter = api('GET', f'/api/insurance/rfqs/{rid8}', headers=A).json()
+chk(dAfter['rfq']['title'] == 'V57 Harç Testi' and not dAfter['rfq'].get('voyageEnd'), 'ayrıştırma HİÇBİR alanı otomatik yazmadı (talep değişmedi)', json.dumps({'title': dAfter['rfq']['title']}))
+docIMG = api('POST', f'/api/insurance/rfqs/{rid8}/documents', headers={**A, 'x-upload-ticket': upload_ticket(A, 'rfq')},
+             files={'file': ('taranmis.png', io.BytesIO(PNG), 'image/png')},
+             data={'category': 'policy', 'title': 'V57 Taranmış Görsel', 'shareWithAgency': '1'}).json()
+pr2 = api('POST', f"/api/insurance/documents/{docIMG['id']}/parse", json_body=1, data='{}', headers=A).json()
+chk(pr2.get('parsed') is False and bool(pr2.get('reason')), 'görsel/taranmış belge: dürüst "okunamadı" yanıtı (uydurma yok)', json.dumps({'parsed': pr2.get('parsed'), 'reason': (pr2.get('reason') or '')[:50]}))
+# R6 — denetim izi
+actsR = [e['action'] for e in api('GET', '/api/insurance/audit?pageSize=200', headers=A).json()['entries']]
+chk('insurance.document.parsed' in actsR, 'denetim izi: insurance.document.parsed')
 
 print(f'\n{"="*70}')
 print(f'SONUÇ: {"TAMAM" if not FAIL else "HATA VAR"} — {OK} check başarılı, {len(FAIL)} başarısız')

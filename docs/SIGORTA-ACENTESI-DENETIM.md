@@ -364,3 +364,20 @@ under_evaluation → closed) aynı poliçe için yeniden türetim serbestleşir.
 **Yeni denetim olayı:** insurance.policy.renewed · **Yeni Core olayı:** request.renewed
 (outbox). **Şema:** v7 (renewed_from/renewed_at — yalnız iç serializer'da döner).
 Smoke kanıtı: FAZ P, 252/252 idempotent.
+
+# v57 güncellemesi — FAZ G (items + harç + ayrıştırma) uç/denetim envanteri
+
+**Yeni uçlar:**
+
+| Uç | Yöntem | Not |
+|---|---|---|
+| /api/insurance/documents/:id/parse | POST | requireInternal; kural tabanlı (LLM yok); YALNIZ öneri döner — otomatik yazım yok; taranmış belge → dürüst "okunamadı" |
+| /api/insurance/rfqs + PATCH /rfqs/:id | items[] | requireInternal; max 40 kalem; başlık bedeli = kalem toplamı (aritmetik) ya da 400 |
+
+**Yeni denetim olayı:** insurance.document.parsed · **Yeni Core olayı yok** (items/harç
+mevcut kancalarla akar; quote.submitted payload'ı brüt prim içerir — harç dahil).
+
+**Veri bütünlüğü kuralları:** (1) mal bedeli ≠ kalem toplamı → 400 (sessiz düzeltme
+yok); (2) harç brüt prim formülünün parçasıdır — eski kayıtlarda 0 (nötr); (3) ayrıştırma
+önerileri asla kayda yazılmaz (§14.3 kullanıcı doğrulaması). **Şema:** v8. Smoke kanıtı:
+FAZ R, 275/275 idempotent.

@@ -22,7 +22,7 @@ import { PortalPasskeyModal } from './PortalPasskeyModal';
 import { cn } from '../../utils/cn';
 
 interface InsMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string; sessionExpiresAt?: number | null; mfaEnrollmentRequired?: boolean }
-interface QuoteSummary { id: string; quoteNo: string; revision: number; status: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; validUntil: string; createdAt?: string; rfqNo?: string; rfqId?: string; rfqTitle?: string }
+interface QuoteSummary { id: string; quoteNo: string; revision: number; status: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; netPremium: number | null; taxAmount: number | null; dutyAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; validUntil: string; createdAt?: string; rfqNo?: string; rfqId?: string; rfqTitle?: string }
 interface CoverageRow { name: string; description?: string | null; coverageLimit: number | null; deductible: number | null; franchise?: number | null; subLimit?: number | null; clauseRef?: string | null; specialTerms?: string | null; exclusions?: string | null }
 interface DocRow { id: string; category: string; title: string; docType: string | null; fileName: string; mimeType: string | null; fileSize: number | null; versionNo: number; docDate: string | null; status: string; reviewNote: string | null; createdAt: string }
 interface ShipEvent { event: string; note: string | null; actor: string | null; side: string; createdAt: string }
@@ -30,9 +30,9 @@ interface ShipRow { id: string; shipmentRef: string; policyNo: string | null; co
 interface EndorsementRow { id: string; endorsementNo: string; policyId: string; policyNo: string; rfqId?: string; type: string; typeLabel: string; reason: string; oldValue: string | null; newValue: string | null; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; requestedAt: string; notes: string | null }
 interface ClaimRow { id: string; claimNo: string; policyId: string; policyNo: string; shipmentRef: string | null; claimDate: string; description: string; estimatedAmount: number | null; currency: string; status: string; statusLabel: string; insurerFileRef: string | null; createdAt: string }
 interface RfqRow { id: string; rfqNo: string; title: string; commodity: string | null; transportMode: string | null; incoterms: string | null; originCountry: string | null; originPort: string | null; destCountry: string | null; destPort: string | null; transitRoute: string | null; cargoValue: number | null; freightValue?: number | null; currency: string; coverageRequested: string | null; requestedLimit: number | null; voyageStart: string | null; voyageEnd: string | null; specialNotes: string | null; status: string; priority: string; createdAt: string; myStatus: string; myStatusLabel: string; assignedAt?: string; myQuote?: QuoteSummary | null }
-interface RfqDetail { rfq: RfqRow & { productDesc: string | null; hsCode: string | null; packingType: string | null; containerType: string | null; quantity: number | null; unit: string | null; weightKg: number | null; requestedInsuredValue?: number | null; quoteDeadline?: string | null }; myQuote: (QuoteSummary & { rateSource: string; taxBp: number; paymentTerms: string | null; underwritingNotes: string | null; coverages?: CoverageRow[] }) | null; myQuoteHistory: { id: string; quoteNo: string; revision: number; status: string; statusLabel: string; grossPremium: number | null; currency: string; createdAt: string }[]; messages: { id: string; authorSide: string; authorName: string; body: string; createdAt: string }[]; coverages?: { name: string; description: string | null; requestedLimit: number | null; deductiblePreference: string | null }[]; shipments?: ShipRow[]; documents?: DocRow[] }
-interface PolicyDetail { policy: { id: string; policyNo: string; rfqNo: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; insurerPolicyNo: string | null; policyholder: string | null; insuredParty: string | null; beneficiary: string | null; startDate: string | null; endDate: string | null; status: string; statusLabel: string; notes: string | null; createdAt: string; coverages: CoverageRow[]; documents: DocRow[]; endorsements: { id: string; endorsementNo: string; type: string; typeLabel: string; reason: string; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; notes: string | null }[] }; instruction: { quoteNo: string; insuredValue: number; currency: string; premiumRateBp: number; rateSource: string; netPremium: number; grossPremium: number; deductible: number | null; exclusions: string | null; clauseReference: string | null; policyIssueDays: number | null; requiredDocs: string | null; riskTerms: string | null } | null }
-interface PolicyRow { id: string; policyNo: string; rfqNo: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; startDate: string | null; endDate: string | null; status: string; statusLabel?: string; issuedAt: string | null; createdAt: string }
+interface RfqDetail { rfq: RfqRow & { productDesc: string | null; hsCode: string | null; packingType: string | null; containerType: string | null; quantity: number | null; unit: string | null; weightKg: number | null; requestedInsuredValue?: number | null; quoteDeadline?: string | null }; myQuote: (QuoteSummary & { rateSource: string; taxBp: number; paymentTerms: string | null; underwritingNotes: string | null; coverages?: CoverageRow[] }) | null; myQuoteHistory: { id: string; quoteNo: string; revision: number; status: string; statusLabel: string; grossPremium: number | null; currency: string; createdAt: string }[]; messages: { id: string; authorSide: string; authorName: string; body: string; createdAt: string }[]; coverages?: { name: string; description: string | null; requestedLimit: number | null; deductiblePreference: string | null }[]; items?: { id: string; lineNo: number; commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null; packageCount: number | null; grossWeightKg: number | null; cargoValue: number | null; note: string | null }[]; shipments?: ShipRow[]; documents?: DocRow[] }
+interface PolicyDetail { policy: { id: string; policyNo: string; rfqNo: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; netPremium: number | null; taxAmount: number | null; dutyAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; insurerPolicyNo: string | null; policyholder: string | null; insuredParty: string | null; beneficiary: string | null; startDate: string | null; endDate: string | null; status: string; statusLabel: string; notes: string | null; createdAt: string; coverages: CoverageRow[]; documents: DocRow[]; endorsements: { id: string; endorsementNo: string; type: string; typeLabel: string; reason: string; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; notes: string | null }[] }; instruction: { quoteNo: string; insuredValue: number; currency: string; premiumRateBp: number; rateSource: string; netPremium: number; grossPremium: number; deductible: number | null; exclusions: string | null; clauseReference: string | null; policyIssueDays: number | null; requiredDocs: string | null; riskTerms: string | null } | null }
+interface PolicyRow { id: string; policyNo: string; rfqNo: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; netPremium: number | null; taxAmount: number | null; dutyAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; startDate: string | null; endDate: string | null; status: string; statusLabel?: string; issuedAt: string | null; createdAt: string }
 interface Overview { stats: { openAssignments: number; myQuotes: number; mySelected: number; myPolicies: number }; stats2?: { newRequests: number; quotePending: number; quotesDraft: number; quotesSubmitted: number; revisionsPending: number; policiesToPrepare: number; policiesActive: number; policiesExpiring: number; upcomingShipments: number; claimsOpen: number }; openRfqs: RfqRow[] }
 
 const BRANCHES: [string, string][] = [
@@ -89,7 +89,7 @@ interface NotifRow { id: string; event: string; entityType: string; entityId: st
 const emptyCov = (): CoverageRow => ({ name: '', description: '', coverageLimit: null, deductible: null, franchise: null, subLimit: null, clauseRef: '', specialTerms: '', exclusions: '' });
 const emptyQuoteForm = () => ({
   insurerCompany: '', branch: 'marine_cargo', iccClause: '', insuredValue: '',
-  premiumRatePct: '', taxRatePct: '0', chargesAmount: '', extraPremium: '', deductible: '', franchise: '', subLimit: '', coverageLimit: '',
+  premiumRatePct: '', taxRatePct: '0', dutyAmount: '', chargesAmount: '', extraPremium: '', deductible: '', franchise: '', subLimit: '', coverageLimit: '',
   cargoValue: '', freightValue: '', otherCharges: '', valuationRatioBp: '',
   clauseReference: '', exclusions: '', policyIssueDays: '', requiredDocs: '', riskTerms: '', insuredValueNote: '',
   rateSource: '', paymentTerms: '', underwritingNotes: '', validUntil: '',
@@ -282,7 +282,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
       ...emptyQuoteForm(),
       insurerCompany: q.insurerCompany, branch: q.branch, iccClause: q.iccClause || '',
       insuredValue: q.insuredValue ? String(q.insuredValue) : '',
-      premiumRatePct: String(q.premiumRatePct ?? ''), chargesAmount: q.chargesAmount ? String(q.chargesAmount) : '',
+      premiumRatePct: String(q.premiumRatePct ?? ''), dutyAmount: q.dutyAmount ? String(q.dutyAmount) : '', chargesAmount: q.chargesAmount ? String(q.chargesAmount) : '',
       deductible: q.deductible ? String(q.deductible) : '', coverageLimit: q.coverageLimit ? String(q.coverageLimit) : '',
       validUntil: q.validUntil || '',
     });
@@ -295,7 +295,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
       ...emptyQuoteForm(),
       insurerCompany: q.insurerCompany, branch: q.branch, iccClause: q.iccClause || '',
       insuredValue: q.insuredValue ? String(q.insuredValue) : '',
-      premiumRatePct: String(q.premiumRatePct ?? ''), chargesAmount: q.chargesAmount ? String(q.chargesAmount) : '',
+      premiumRatePct: String(q.premiumRatePct ?? ''), dutyAmount: q.dutyAmount ? String(q.dutyAmount) : '', chargesAmount: q.chargesAmount ? String(q.chargesAmount) : '',
       deductible: q.deductible ? String(q.deductible) : '', coverageLimit: q.coverageLimit ? String(q.coverageLimit) : '',
       validUntil: q.validUntil || '',
     });
@@ -310,6 +310,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
       insuredValue: f.insuredValue, currency: detail?.rfq.currency,
       premiumRateBp: bp(f.premiumRatePct), taxBp: bp(f.taxRatePct) ?? 0,
       extraPremium: f.extraPremium || undefined,
+      dutyAmount: f.dutyAmount || undefined,
       chargesAmount: f.chargesAmount || undefined, deductible: f.deductible || undefined,
       franchise: f.franchise || undefined, subLimit: f.subLimit || undefined, coverageLimit: f.coverageLimit || undefined,
       clauseReference: f.clauseReference || undefined, exclusions: f.exclusions || undefined,
@@ -322,7 +323,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
       coverages: f.coverages.filter(c => c.name.trim()).map(c => ({ name: c.name, description: c.description || undefined, coverageLimit: c.coverageLimit ?? undefined, deductible: c.deductible ?? undefined, franchise: c.franchise ?? undefined, subLimit: c.subLimit ?? undefined, clauseRef: c.clauseRef || undefined, specialTerms: c.specialTerms || undefined, exclusions: c.exclusions || undefined })),
     };
   };
-  const [quotePreview, setQuotePreview] = useState<{ premium: { net: number | null; tax: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] } | null>(null);
+  const [quotePreview, setQuotePreview] = useState<{ premium: { net: number | null; tax: number | null; duty: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] } | null>(null);
   const saveDraft = () => act(async () => {
     if (quoteTarget?.draftQuoteId) {
       await apiRequest(`/api/insurance/portal/quotes/${quoteTarget.draftQuoteId}`, { method: 'PATCH', body: JSON.stringify(quoteBody()) });
@@ -388,8 +389,9 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
         <label className="text-xs font-semibold text-slate-600">Prim Oranı (%) * — 0,25 = %0,25<input className={cn(inp, 'mt-0.5')} value={quoteForm.premiumRatePct} onChange={e => setQuoteForm({ ...quoteForm, premiumRatePct: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Ek Prim (Risk ek prim)<input className={cn(inp, 'mt-0.5')} value={quoteForm.extraPremium} onChange={e => setQuoteForm({ ...quoteForm, extraPremium: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600 md:col-span-3">Oran Kaynağı * (izlenebilirlik: sigorta şirketi teyidi, anlaşma, tarife…)<textarea className={cn(inp, 'mt-0.5')} rows={2} value={quoteForm.rateSource} onChange={e => setQuoteForm({ ...quoteForm, rateSource: e.target.value })} /></label>
-        <label className="text-xs font-semibold text-slate-600">Vergi/Harç Oranı (%)<input className={cn(inp, 'mt-0.5')} value={quoteForm.taxRatePct} onChange={e => setQuoteForm({ ...quoteForm, taxRatePct: e.target.value })} /></label>
-        <label className="text-xs font-semibold text-slate-600">Ek Masraflar<input className={cn(inp, 'mt-0.5')} value={quoteForm.chargesAmount} onChange={e => setQuoteForm({ ...quoteForm, chargesAmount: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Vergi Oranı (%)<input className={cn(inp, 'mt-0.5')} value={quoteForm.taxRatePct} onChange={e => setQuoteForm({ ...quoteForm, taxRatePct: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Harç (§8.3 — ayrı kalem)<input className={cn(inp, 'mt-0.5')} value={quoteForm.dutyAmount} onChange={e => setQuoteForm({ ...quoteForm, dutyAmount: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Diğer Masraflar<input className={cn(inp, 'mt-0.5')} value={quoteForm.chargesAmount} onChange={e => setQuoteForm({ ...quoteForm, chargesAmount: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600 md:col-span-3">§8.2 Bedel Kırılımı (opsiyonel — doluysa toplamı sigorta bedeline eşit OLMALI): Mal Bedeli + Navlun + Diğer Masraflar</label>
         <label className="text-xs font-semibold text-slate-600">Mal Bedeli (kırılım)<input className={cn(inp, 'mt-0.5')} value={quoteForm.cargoValue} onChange={e => setQuoteForm({ ...quoteForm, cargoValue: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Navlun (kırılım)<input className={cn(inp, 'mt-0.5')} value={quoteForm.freightValue} onChange={e => setQuoteForm({ ...quoteForm, freightValue: e.target.value })} /></label>
@@ -431,7 +433,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
       </div>
       {quotePreview && (
         <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-xs text-slate-700">
-          <b>§8.7 Teklif Önizleme</b> — net {quotePreview.premium.net} + vergi {quotePreview.premium.tax} + masraf {quotePreview.premium.charges} = <b>brüt {quotePreview.premium.gross}</b> · {quotePreview.coverages.length} teminat satırı · hesap girdilerinizden deterministik (uydurma yok)
+          <b>§8.7 Teklif Önizleme</b> — net {quotePreview.premium.net} + vergi {quotePreview.premium.tax} + harç {quotePreview.premium.duty ?? 0} + masraf {quotePreview.premium.charges} = <b>brüt {quotePreview.premium.gross}</b> · {quotePreview.coverages.length} teminat satırı · hesap girdilerinizden deterministik (uydurma yok)
         </div>
       )}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
@@ -439,7 +441,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
           <>
             <button className={cn(btn, 'border border-slate-300')} onClick={() => setQuoteTarget(null)}>Vazgeç</button>
             <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!quoteTarget.draftQuoteId} onClick={() => act(async () => {
-              const r = await apiRequest(`/api/insurance/portal/quotes/${quoteTarget.draftQuoteId}`) as { premium: { net: number | null; tax: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] };
+              const r = await apiRequest(`/api/insurance/portal/quotes/${quoteTarget.draftQuoteId}`) as { premium: { net: number | null; tax: number | null; duty: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] };
               setQuotePreview(r);
             }, '')}>Önizle</button>
             <button className={cn(btn, 'border border-blue-400 text-blue-800 hover:bg-blue-50')} onClick={saveDraft}><FileText className="h-4 w-4" /> Taslak Kaydet</button>
@@ -547,6 +549,14 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
                     <div className="mt-2">
                       <p className="text-xs font-bold text-slate-700">Paylaşılan Talep Belgeleri</p>
                       {detail.documents.map(d => <p key={d.id} className="text-xs text-slate-600">• <a className="text-blue-700 underline" href={`/api/insurance/documents/${d.id}/file`} target="_blank" rel="noreferrer">{d.title}</a> <span className="text-slate-400">[{d.fileName}] {DOC_STATUS_LABELS[d.status] || d.status}</span></p>)}
+                    </div>
+                  )}
+                  {!!detail.items?.length && (
+                    <div className="mt-2">
+                      <p className="text-xs font-bold text-slate-700">Kalemler (§20 — çok kalemli talep)</p>
+                      <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b border-slate-200 text-left text-slate-500"><th className="py-1 pr-2">#</th><th className="py-1 pr-2">Emtia</th><th className="py-1 pr-2">GTİP</th><th className="py-1 pr-2">Miktar</th><th className="py-1 pr-2">Mal Bedeli</th></tr></thead><tbody>
+                        {detail.items.map(it => <tr key={it.id} className="border-b border-slate-100 text-slate-600"><td className="py-1 pr-2">{it.lineNo + 1}</td><td className="py-1 pr-2">{it.commodity || '—'}{it.note ? ` · ${it.note}` : ''}</td><td className="py-1 pr-2 font-mono">{it.hsCode || '—'}</td><td className="py-1 pr-2">{it.quantity ?? '—'} {it.unit || ''}{it.packageCount ? ` · ${it.packageCount} koli` : ''}</td><td className="py-1 pr-2">{it.cargoValue != null ? amt(it.cargoValue, detail.rfq.currency) : '—'}</td></tr>)}
+                      </tbody></table></div>
                     </div>
                   )}
                   {!!detail.shipments?.length && (
@@ -693,7 +703,7 @@ interface CertRow { id: string; certNo: string; policyId: string; policyNo: stri
                   </div>
                   <div className="mt-2 grid gap-1 text-xs text-slate-600 md:grid-cols-4">
                     <p><b>Sigorta Bedeli:</b> {amt(policyDetail.policy.insuredValue, policyDetail.policy.currency)}</p><p><b>Oran:</b> %{(Number(policyDetail.policy.premiumRateBp) / 100).toFixed(2)}</p>
-                    <p><b>Net:</b> {amt(policyDetail.policy.netPremium, policyDetail.policy.currency)}</p><p><b>Brüt Prim:</b> {amt(policyDetail.policy.grossPremium, policyDetail.policy.currency)}</p>
+                    <p><b>Net:</b> {amt(policyDetail.policy.netPremium, policyDetail.policy.currency)}</p><p><b>Vergi:</b> {amt(policyDetail.policy.taxAmount || 0, policyDetail.policy.currency)} · <b>Harç:</b> {amt(policyDetail.policy.dutyAmount || 0, policyDetail.policy.currency)} · <b>Masraf:</b> {amt(policyDetail.policy.chargesAmount || 0, policyDetail.policy.currency)}</p><p><b>Brüt Prim:</b> {amt(policyDetail.policy.grossPremium, policyDetail.policy.currency)}</p>
                   </div>
                   {!!policyDetail.policy.coverages.length && <p className="mt-1 text-xs text-slate-600"><b>Teminatlar:</b> {policyDetail.policy.coverages.map(c => c.name).join(' · ')}</p>}
                   <p className="mt-2 text-xs font-bold text-slate-700">Poliçe Belgeleri — belge yükleyin (fatura, packing list, poliçe taslağı…); EXIMERA inceler ve onaylar</p>

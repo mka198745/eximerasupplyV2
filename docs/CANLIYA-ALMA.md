@@ -610,3 +610,17 @@ python3 scripts/v50_ins_smoke.py
 - **Veritabanı:** şema **v7** (insurance_rfqs → renewed_from/renewed_at). Kurulumda
   otomatik uygulanır; `node scripts/production-check.mjs` beklentisi v7'dir.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **252/252** (idempotent).
+
+# v57 güncellemesi — FAZ G (çok kalemli RFQ + harç + kural tabanlı ayrıştırma)
+
+- **Veritabanı:** şema **v8** (`insurance_rfq_items` tablosu + quotes/policies
+  `duty_amount` kolonları). `node scripts/production-check.mjs` beklentisi v8'dir.
+- **Çok kalemli talep:** admin talep formunda "Kalem Listesi" — kalemler doluysa
+  başlık mal bedeli kalemlerin toplamıdır; uyuşmazlıkta talep OLUŞMAZ (400). Tek
+  polinomial kargo için kalem listesi boş bırakılır (eski davranış).
+- **Harç:** teklif formunda Vergi Oranı + Harç + Diğer Masraflar AYRI alanlardır;
+  brüt prim = net + vergi + harç + masraf. Eski tekliflerde harç 0'dır (etkisiz).
+- **Ayrıştırma (§14.3):** admin belge satırında "Ayrıştır" — yalnız ÖNERİ üretir;
+  hiçbir alan otomatik yazılmaz. Taranmış/görsel belgelerde "metin katmanı okunamadı"
+  yanıtı normaldir (dürüst davranış — uydurma yok). LLM/outer servis KULLANILMAZ.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **275/275** (idempotent).

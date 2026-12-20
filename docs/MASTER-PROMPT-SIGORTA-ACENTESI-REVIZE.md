@@ -1401,6 +1401,7 @@ migration, v6) ve `mysqlStore.ts` (MySQL DDL). Farklar ve eşleme:
 | TEXT created_at (ISO-8601 string) | VARCHAR(30) | portal standardı: zaman alanları ISO string; MySQL'de DATETIME'a çevrim opsiyonel |
 | PRIMARY KEY (id TEXT) | id VARCHAR(64) PRIMARY KEY | nanoid/uuid uzunluğu |
 | `key` (rezerv kelime riski) | **ins_key** VARCHAR(80) PK + **ins_value** TEXT | `key` MySQL rezerv kelimesi — sütun adı ins_key/ins_value |
+| v57 `insurance_rfq_items` (§20 items) | id VARCHAR(64) PK + rfq_id VARCHAR(64) + INDEX idx_ins_items_rfq(rfq_id,line_no) | çok kalemli RFQ; cargo_value BIGINT; quotes/policies duty_amount BIGINT NOT NULL DEFAULT 0 (§8.3) |
 | event_id TEXT UNIQUE | event_id VARCHAR(80) NOT NULL UNIQUE | idempotency sözleşmesi her iki katmanda |
 
 **İndeksler (MySQL tarafında inline, SQLite'ta CREATE INDEX):**

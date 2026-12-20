@@ -724,6 +724,23 @@ export class SQLiteStore {
       this.ensureColumn('insurance_rfqs', 'renewed_from', 'renewed_from TEXT');
       this.ensureColumn('insurance_rfqs', 'renewed_at', 'renewed_at TEXT');
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(7, datetime('now'))").run();
+      // v57 FAZ G — çok kalemli RFQ (master §20 items; A-6 ⚠6) + harç ayrı kalem (§8.3 üçlü ayrım)
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_rfq_items(
+          id TEXT PRIMARY KEY,
+          rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
+          line_no INTEGER NOT NULL DEFAULT 0,
+          commodity TEXT, hs_code TEXT,
+          quantity REAL, unit TEXT,
+          package_count INTEGER, gross_weight_kg REAL,
+          cargo_value INTEGER,
+          note TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_ins_items_rfq ON insurance_rfq_items(rfq_id, line_no);
+      `);
+      this.ensureColumn('insurance_quotes', 'duty_amount', 'duty_amount INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('insurance_policies', 'duty_amount', 'duty_amount INTEGER NOT NULL DEFAULT 0');
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(8, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

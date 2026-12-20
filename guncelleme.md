@@ -2890,3 +2890,63 @@ closed` sonrası yeniden türetim serbest (000009); audit + `request.renewed` Co
   yalnız talep edilirse: bu zemin (renewed_from bağları) üzerinden FAZ G+ planlanır.
 - BACKLOG'tan bu madde kapanmıştır; kalan: OCR, çok kalemli RFQ, harç ayrı kalem, mobil
   grid-cols iyileştirmeleri.
+
+---
+
+## 49) v57 — FAZ G: BACKLOG kapanışı (çok kalemli RFQ + harç ayrı kalem + kural tabanlı ayrıştırma)
+
+**Tarih:** 2026-12-20 · **Kapsam:** Analiz doc BACKLOG tablosunun kalan üç maddesi
+(⚠6 çok kalemli RFQ, §8.3 harç, §14.3 OCR — hepsi kural tabanlı, LLM yok).
+
+### 49.1) Çok kalemli RFQ (§20 items; A-6 ⚠6)
+
+- **Şema v8:** `insurance_rfq_items` tablosu (rfq_id FK CASCADE, line_no, commodity,
+  hs_code, quantity, unit, package_count, gross_weight_kg, cargo_value, note) —
+  `database.ts` + `mysqlStore.ts` paralel (bkz. §24.16 satırı).
+- **Kural (uydurma yok):** `items[]` verilirse başlık mal bedeli kalemlerin
+  **TOPLAMINDAN** gelir (aritmetik — varsayım değil); ikisi de verilmişse uyuşmazlık
+  **400**. `POST /rfqs` (max 40 kalem), `PATCH /rfqs/:id` (replace-all), GET detayları
+  (iç + portal) kalemleri döner. Portal izolasyonu: atanmamış acente → 404.
+- **Yenileme uyumu:** FAZ F türetimi kaynak talebin kalemlerini de kopyalar.
+- **UI:** admin talep formunda kalem listesi editörü (satır ekle/sil); iç + portal
+  detaylarında kalem tablosu.
+
+### 49.2) Harç ayrı kalem (§8.3: vergi/harç/masraf üçlüsü)
+
+- **Şema v8:** `insurance_quotes.duty_amount` + `insurance_policies.duty_amount`
+  (INTEGER NOT NULL DEFAULT 0 — eski kayıtlar nötr).
+- **Formül:** brüt = net prim + ek prim → vergi + **harç** + diğer masraflar
+  (`calcPremium` duty parametresiyle). Taslak + revizyon + gönderim + önizleme +
+  karşılaştırma + poliçe serileştiricilerinde `dutyAmount` ayrı kalem.
+- **UI:** portal teklif formunda "Harç (§8.3 — ayrı kalem)" girişi (Vergi Oranı etiketi
+  ayrıştı); §8.7 önizleme metni "net + vergi + harç + masraf = brüt"; admin + portal
+  poliçe detayında Vergi/Harç/Masraf ayrı ayrı gösterilir ("kalemleri ayrı ayrı
+  gösterilmelidir" kuralı). S7 finans fazı bu kolonlar üzerine inşa edilebilir.
+
+### 49.3) Kural tabanlı belge ayrıştırma (§14.3 — OCR, LLM YASAK)
+
+- **Uç:** `POST /api/insurance/documents/:id/parse` (requireInternal) — PDF metin
+  katmanı (stream→FlateDecode→Tj/TJ literal) veya metin/CSV okunur; taranmış/görsel
+  belgede **dürüstçe "okunamadı"** (uydurma yok).
+- **Kurallar (§14.3 alanları):** poliçe no, sigorta şirketi, para birimi, sigorta
+  bedeli, başlangıç/bitiş tarihleri, teminat (ICC A/B/C + War/Strikes) — eşleşme YOKSA
+  öneri YOK.
+- **Güvenlik kuralı (§14.3):** sonuçlar **yalnız öneridir** — hiçbir alan otomatik
+  yazılmaz; yanıt notu kullanıcı doğrulamasını zorunlu kılar; denetim izi
+  `insurance.document.parsed`.
+- **UI:** admin belge satırlarında (talep + poliçe) "Ayrıştır" butonu → öneri modalı.
+
+### 49.4) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ R (+23 check): **275/275, idempotent** (iki koşum).
+Kapsam: 3 kalemli RFQ (başlık bedeli = kalem toplamı, aritmetik), uyuşmazlık 400,
+kalem replace-all, portal izolasyon 404, yenileme kalem kopyası, harç üçlüsü
+(gross = net 1600 + vergi 0 + harç 500 + masraf 250 = 2350), poliçe harç kopyası,
+PDF metin katmanı ayrıştırma (poliçe no + para birimi + bedel + tarih + teminat
+önerileri), otomatik yazım yok, görsel belgede dürüst "okunamadı", denetim izi.
+
+### 49.5) Sonraki adımlar
+
+- BACKLOG'ta kalan: yalnız responsive grid-cols iyileştirmeleri (görsel — §23 dışı).
+- Tam yenileme modülü / OCR'ın acente yüzeyine açılması / S7 finans fazı: talep
+  üzerine ayrı tur.

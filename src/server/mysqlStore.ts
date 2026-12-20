@@ -459,6 +459,18 @@ export class MySQLStore {
         created_by VARCHAR(64) NULL, created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
         INDEX idx_ins_rfqs_status (status, created_at)
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_rfq_items(
+        id VARCHAR(64) PRIMARY KEY,
+        rfq_id VARCHAR(64) NOT NULL,
+        line_no INT NOT NULL DEFAULT 0,
+        commodity VARCHAR(160) NULL, hs_code VARCHAR(30) NULL,
+        quantity DOUBLE NULL, unit VARCHAR(30) NULL,
+        package_count INT NULL, gross_weight_kg DOUBLE NULL,
+        cargo_value BIGINT NULL,
+        note VARCHAR(300) NULL,
+        created_at VARCHAR(30) NOT NULL,
+        INDEX idx_ins_items_rfq (rfq_id, line_no)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       CREATE TABLE IF NOT EXISTS insurance_rfq_agencies(
         id VARCHAR(64) PRIMARY KEY,
         rfq_id VARCHAR(64) NOT NULL,
@@ -739,6 +751,9 @@ export class MySQLStore {
       // v56 FAZ F — yenileme akışı: poliçeden RFQ türetme kaynak bağları
       ['insurance_rfqs', 'renewed_from', 'renewed_from VARCHAR(64) NULL'],
       ['insurance_rfqs', 'renewed_at', 'renewed_at VARCHAR(30) NULL'],
+      // v57 FAZ G — harç ayrı kalem (§8.3: vergi/harç/masraf üçlüsü)
+      ['insurance_quotes', 'duty_amount', 'duty_amount BIGINT NOT NULL DEFAULT 0'],
+      ['insurance_policies', 'duty_amount', 'duty_amount BIGINT NOT NULL DEFAULT 0'],
     ] as [string, string, string][]) await this.ensureColumn(t, c, d);
     await this.pool.query("UPDATE insurance_policies SET status='preparation' WHERE status='draft'");
   }

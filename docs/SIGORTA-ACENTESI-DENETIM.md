@@ -216,3 +216,45 @@ iç akışı (quote_submitted/rfq_accepted/endorsement_updated/policy_document_u
 shipment_updated) · izolasyon 404 · okundu azalma · read-all → 0 · §7.3 rfq_updated ·
 §15 rfq_message · görev open→done · asistan: sertifika eksik BULUR (pid), 2027-01-31 bitiş
 ≤30 gün DEĞİL (uydurma yok), bekleyen zeyilname/hasar 0 · dashboard/portal okunmadı sayaçları.
+---
+
+# v52 güncellemesi — FAZ B (Varlık ve alan tamamlama) uç/denetim envanteri
+
+## 1) Yeni uçlar (8)
+
+| Uç | Erişim | Kural |
+|---|---|---|
+| GET /portal/quotes/:id | acente (kendi) | taslakta canlı deterministik prim önizleme (preview:true); coverages'a exclusions |
+| POST /portal/policies/:id/endorsements | acente (CAN_POLICY) | yalnız issued/active/endorsed; reason zorunlu; requested_source='agency'; iç bildirim |
+| PATCH /rfqs/:id/assignments/:aid | iç | yalnız status=expired/cancelled veya note; declined güncellenemez; expired→RFQ (aktif teklif yoksa) expired |
+| GET /certificates | iç | status filtre, 200 limit, acente adı katılır |
+| GET /portal/certificates | acente | yalnız kendi poliçelerinin sertifikaları (izolasyon) |
+| POST /portal/policies/:id/certificates | acente (CAN_POLICY) | yalnız issued/active/endorsed; status pending; cert_no EXM-ICRT |
+| POST /portal/certificates/:id/documents | acente (CAN_POLICY) | belge kasası; category='certificate', share=1; approved'da yükleme 400 |
+| PATCH /certificates/:id | iç | approved/rejected/pending; **belgesiz karar 400**; red notu acenteye bildirilir |
+
+## 2) Genişleyen uçlar
+
+- POST /rfqs/:id/send: acente-bazlı not (`notes[agencyId]`) veya ortak `note` → assignment_note.
+- GET/PATCH /agencies (+POST): branches dizisi (INS_BRANCH_KEYS filtreli, ≤30) + liste `?branch=` LIKE filtresi.
+- RFQ INSERT + detay: production_country, incoterms_named_place (rfqForAgency + rfqForInternal).
+- quote-draft / PATCH /quotes: cargoValue/freightValue/otherCharges/valuationRatioBp + satır exclusions.
+- POST /portal/quotes/:id/submit: kırılım alanlarından en az biri doluysa toplam == insured_value (değilse 400).
+- POST /quotes/:id/revise-request: `type` (additional_coverage/deductible_change/extra_document/other); mesaj başlığı `[Revizyon talebi — <tür> — <quote_no>]`.
+- GET /quotes + /portal/rfqs: valueBreakdown + revisionRequestType; portal listesi transportMode/country/dateFrom/dateTo(exclusive) filtreleri.
+- GET /portal/rfqs/:id: assignmentNote görünür; GET /endorsements + policy detay: requestedSource/Label.
+- GET /portal/overview: stats2 — docsRejected + certificatesPending.
+
+## 3) Denetim izi + izolasyon kanıtı (FAZ L smoke)
+
+- Yeni audit olayları: insurance.certificate.created / certificate.document_uploaded /
+  certificate.decided / endorsement.agency_requested / assignment.updated.
+- İzolasyon: başka acentenin poliçesinde sertifika açma 404; sertifika listesi acentede
+  kendi kayıtları (acentе2 boş); iç sertifika ucu acenteye 403; asistan eksik-sertifika
+  listesi onay sonrası gerçek kayıttan düşer (uydurma yok).
+
+## 4) Smoke kanıtı (FAZ L — 44 yeni check)
+
+138/138 idempotent. Önemli deterministik kanıt: kırılımlı teklif brüt 42416 USD
+(net 34400 = 8.6M×40bp; vergi 516 = %1,5; masraf 7500); tutarsız kırılımda submit 400;
+sertifika no EXM-ICRT-2026-000001; atama expired → RFQ expired.

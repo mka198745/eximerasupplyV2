@@ -14,7 +14,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Building2, Plus, RefreshCw, Users, Activity, Search,
-  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell,
+  X, Check, KeyRound, Send, Scale, ScrollText, BadgeCheck, FileText, Ship, Waves, AlertTriangle, Bot, Bell, BadgeCheck as CertIcon,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -32,7 +32,7 @@ interface ShipRow { id: string; shipmentRef: string; commodity: string | null; q
 interface ReqCovRow { id: string; name: string; description: string | null; specialConditions: string | null; requestedLimit: number | null; deductiblePreference: string | null; seq: number }
 interface RfqDetail { rfq: RfqRow & { productDesc: string | null; hsCode: string | null; incoterms: string | null; gtipVerified?: number | null; originCountry: string | null; destCountry: string | null; transitRoute: string | null; packingType: string | null; containerType: string | null; quantity: number | null; unit: string | null; weightKg: number | null; coverageRequested: string | null; requestedLimit: number | null; voyageStart: string | null; voyageEnd: string | null; specialNotes: string | null; eximeraRef?: string | null }; assignments: AssignmentRow[]; quotes: QuoteCompare[]; messages: MessageRow[]; coverages?: ReqCovRow[]; shipments?: ShipRow[]; documents?: DocRow[] }
 interface PolicyRow { id: string; policyNo: string; rfqNo: string; agencyId: string; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRatePct: number; rateSource: string | null; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; startDate: string; endDate: string; status: string; issuedBy: string | null; issuedAt: string | null; notes: string | null; createdAt: string; coverages?: CoverageRow[]; insurerPolicyNo?: string | null }
-interface EndorsementRow { id: string; endorsementNo: string; policyId: string; policyNo: string; insurerPolicyNo?: string | null; agencyName: string; type: string; typeLabel: string; reason: string; oldValue: string | null; newValue: string | null; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; requestedBy: string | null; requestedAt: string; respondedAt?: string | null; decidedAt?: string | null; notes: string | null }
+interface EndorsementRow { id: string; endorsementNo: string; policyId: string; policyNo: string; insurerPolicyNo?: string | null; agencyName: string; type: string; typeLabel: string; reason: string; oldValue: string | null; newValue: string | null; extraPremium: number | null; refundAmount: number | null; currency: string; status: string; statusLabel: string; requestedSource?: string; requestedBy: string | null; requestedAt: string; respondedAt?: string | null; decidedAt?: string | null; notes: string | null }
 interface ClaimRow { id: string; claimNo: string; policyId: string; policyNo: string; rfqNo?: string; agencyName?: string; shipmentRef: string | null; claimDate: string; description: string; estimatedAmount: number | null; currency: string; status: string; statusLabel: string; insurerFileRef: string | null; createdAt: string }
 interface QuoteRow { id: string; quoteNo: string; rfqId: string; rfqNo: string; revision: number; agencyName: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; rateSource: string; netPremium: number | null; grossPremium: number | null; validUntil: string; status: string; statusLabel: string; createdAt: string }
 interface TrackingRow { requestId: string; rfqNo: string; eximeraRef: string | null; title: string; currency: string; agencyName: string | null; quoteNo: string | null; grossPremium: number | null; policyId: string | null; policyNo: string | null; insurerPolicyNo: string | null; policyStatus: string | null; policyStatusLabel: string | null; startDate: string | null; endDate: string | null; policyValue: number | null; shipmentId: string | null; shipmentRef: string | null; shipmentValue: number | null; insuranceStatus: string | null; insuranceStatusLabel: string | null; shipmentStatus: string | null; shipmentStatusLabel: string | null; estLoadDate: string | null; actLoadDate: string | null; estArrivalDate: string | null; actArrivalDate: string | null; claimStatus: string | null; claimStatusLabel: string | null; lastActivity: string }
@@ -41,6 +41,7 @@ interface PolicyDetail extends PolicyRow { endorsements?: { id: string; endorsem
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
 interface NotifRow { id: string; event: string; entityType: string; entityId: string | null; title: string; body: string | null; emailStatus: string; readAt: string | null; createdAt: string }
 interface TaskRow { id: string; assignedTo: string; entityType: string | null; entityId: string | null; title: string; dueAt: string | null; status: string; createdBy: string | null; createdAt: string }
+interface CertRow { id: string; certNo: string; policyNo: string; agencyName: string; shipmentRef: string | null; status: string; statusLabel: string; docId: string | null; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null; createdAt: string }
 interface AssistTrk { expiringPolicies: { policyNo: string; endDate: string; status: string; agencyName: string }[]; shipmentsWithoutPolicy: { shipmentRef: string; commodity: string | null; insuranceStatus: string; estLoadDate: string | null }[]; missingCertificates: { policyNo: string; status: string; agencyName: string }[]; pendingEndorsements: { endorsementNo: string; status: string; policyNo: string }[]; claimWaiting: { claimNo: string; status: string; daysOpen: number }[]; note: string }
 interface DashStats { agenciesTotal: number; agenciesActive: number; rfqsOpen: number; rfqsAwarded: number; quotesSubmitted: number; quotesSelected: number; policiesActive: number; policiesIssued: number; requestsTotal?: number; requestsNew?: number; quotesAwaiting?: number; revisionsPending?: number; policiesPreparation?: number; shipmentsInTransit?: number; policiesExpiring?: number; claimsOpen?: number; missingDocs?: number }
 
@@ -91,20 +92,20 @@ async function apiUpload(url: string, form: FormData): Promise<unknown> {
 }
 
 const emptyRfqForm = () => ({
-  title: '', commodity: '', productDesc: '', hsCode: '', transportMode: 'sea', incoterms: '',
+  title: '', commodity: '', productDesc: '', hsCode: '', transportMode: 'sea', incoterms: '', incotermsNamedPlace: '', productionCountry: '',
   originCountry: '', originPort: '', destCountry: '', destPort: '', transitRoute: '',
   packingType: '', containerType: '', quantity: '', unit: '', weightKg: '', cargoValue: '', currency: 'USD',
   freightValue: '', otherCharges: '', requestedInsuredValue: '', eximeraRef: '', quoteDeadline: '',
   coverageRequested: '', requestedLimit: '', voyageStart: '', voyageEnd: '', specialNotes: '', internalNotes: '', priority: 'normal',
 });
-const emptyAgencyForm = () => ({ name: '', code: '', legalName: '', country: '', city: '', taxId: '', email: '', phone: '', contactPerson: '', website: '', address: '', notes: '' });
+const emptyAgencyForm = () => ({ name: '', code: '', legalName: '', country: '', city: '', taxId: '', email: '', phone: '', contactPerson: '', website: '', address: '', notes: '', branches: '' });
 const emptyUserForm = () => ({ username: '', password: '', role: 'ins_agency_owner', email: '' });
 const emptyShipForm = () => ({ shipmentRef: '', commodity: '', quantity: '', unit: '', insuredValue: '', currency: 'USD', transportMode: 'sea', originPort: '', destPort: '', vesselName: '', voyageNo: '', containerNo: '', estLoadDate: '', estArrivalDate: '' });
 const emptyEndorseForm = () => ({ type: 'route', reason: '', oldValue: '', newValue: '', extraPremium: '' });
 const emptyClaimForm = () => ({ claimDate: '', shipmentRef: '', description: '', estimatedAmount: '', currency: 'USD' });
 
 export function InsuranceAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4000); };
 
@@ -133,7 +134,9 @@ export function InsuranceAgencyView() {
   const [notifUnread, setNotifUnread] = useState(0);
   const [tasks, setTasks] = useState<TaskRow[]>([]);
   const [taskForm, setTaskForm] = useState({ title: '', assignedTo: '', dueAt: '' });
+  const [sendNote, setSendNote] = useState('');
   const [assistTrk, setAssistTrk] = useState<AssistTrk | null>(null);
+  const [certs, setCerts] = useState<CertRow[]>([]);
   const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
@@ -160,6 +163,8 @@ export function InsuranceAgencyView() {
       setTasks(tk.tasks || []);
       const atk = await apiRequest('/api/insurance/assist/tracking');
       setAssistTrk(atk);
+      const cts = await apiRequest('/api/insurance/certificates');
+      setCerts(cts.certificates || []);
       const al = await apiRequest('/api/insurance/tracking/alerts');
       setAlerts(al.alerts || []);
       const au = await apiRequest('/api/insurance/audit?pageSize=40');
@@ -217,7 +222,8 @@ export function InsuranceAgencyView() {
     setRfqForm(emptyRfqForm()); setShowRfqForm(false); setSendModal({ rfqId: r.id, selected: [] });
   }, 'Sigorta talebi oluşturuldu — acente seçip dağıtın');
   const createAgency = () => act(async () => {
-    await apiRequest('/api/insurance/agencies', { method: 'POST', body: JSON.stringify(agencyForm) });
+    const branches = agencyForm.branches.split(',').map(x => x.trim()).filter(Boolean);
+    await apiRequest('/api/insurance/agencies', { method: 'POST', body: JSON.stringify({ ...agencyForm, branches }) });
     setAgencyForm(emptyAgencyForm()); setShowAgencyForm(false);
   }, 'Acente kaydedildi');
   const createUser = () => act(async () => {
@@ -243,7 +249,7 @@ export function InsuranceAgencyView() {
       {flash && <div className={cn('rounded-lg border px-4 py-2 text-sm', flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800')}>{flash.text}</div>}
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler']] as const).map(([k, l]) => (
+        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar']] as const).map(([k, l]) => (
           <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
@@ -719,13 +725,15 @@ export function InsuranceAgencyView() {
           <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-500">
-                <th className="px-3 py-2">No</th><th className="px-3 py-2">Poliçe</th><th className="px-3 py-2">Acente</th><th className="px-3 py-2">Tip</th><th className="px-3 py-2">Gerekçe / Değişim</th><th className="px-3 py-2">Ek Prim / İade</th><th className="px-3 py-2">Durum</th><th className="px-3 py-2"></th>
+                <th className="px-3 py-2">No</th><th className="px-3 py-2">Poliçe</th><th className="px-3 py-2">Acente</th><th className="px-3 py-2">Kaynak</th><th className="px-3 py-2">Tip</th><th className="px-3 py-2">Gerekçe / Değişim</th><th className="px-3 py-2">Ek Prim / İade</th><th className="px-3 py-2">Durum</th><th className="px-3 py-2"></th>
               </tr></thead>
               <tbody>
                 {endorsements.map(e => (
                   <tr key={e.id} className="border-b border-slate-100 hover:bg-slate-50">
                     <td className="px-3 py-2 font-mono text-xs">{e.endorsementNo}</td>
                     <td className="px-3 py-2 font-mono text-xs">{e.policyNo}</td>
+                    <td className="px-3 py-2 text-xs">{e.agencyName || '—'}</td>
+                    <td className="px-3 py-2 text-xs">{e.requestedSource === 'agency' ? <span className="rounded-full border border-blue-200 bg-blue-50 px-1.5 text-blue-700">Acente</span> : <span className="rounded-full border border-slate-200 bg-slate-100 px-1.5 text-slate-600">EXIMERA</span>}</td>
                     <td className="px-3 py-2">{e.agencyName}</td>
                     <td className="px-3 py-2">{e.typeLabel}</td>
                     <td className="px-3 py-2 text-xs">{e.reason}{e.oldValue || e.newValue ? <p className="text-slate-400">{e.oldValue || '—'} → {e.newValue || '—'}</p> : ''}</td>
@@ -794,6 +802,8 @@ export function InsuranceAgencyView() {
               <label className="text-xs font-semibold text-slate-600">GTİP/HS (kullanıcı sağlar)<input className={cn(inp, 'mt-0.5')} value={rfqForm.hsCode} onChange={e => setRfqForm({ ...rfqForm, hsCode: e.target.value })} /></label>
               <label className="text-xs font-semibold text-slate-600">Taşıma Şekli<select className={cn(inp, 'mt-0.5')} value={rfqForm.transportMode} onChange={e => setRfqForm({ ...rfqForm, transportMode: e.target.value })}>{TRANSPORT_MODES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
               <label className="text-xs font-semibold text-slate-600">Incoterms 2020 (named place rotada)<select className={cn(inp, 'mt-0.5')} value={rfqForm.incoterms} onChange={e => setRfqForm({ ...rfqForm, incoterms: e.target.value })}><option value="">—</option>{INCOTERMS.map(x => <option key={x}>{x}</option>)}</select></label>
+              <label className="text-xs font-semibold text-slate-600">Named Place (teslim yeri — §5.5 ayrı kayıt)<input className={cn(inp, 'mt-0.5')} value={rfqForm.incotermsNamedPlace} onChange={e => setRfqForm({ ...rfqForm, incotermsNamedPlace: e.target.value })} /></label>
+              <label className="text-xs font-semibold text-slate-600">Üretim Ülkesi (§5.2 — menşeden ayrı)<input className={cn(inp, 'mt-0.5')} value={rfqForm.productionCountry} onChange={e => setRfqForm({ ...rfqForm, productionCountry: e.target.value })} /></label>
               <label className="text-xs font-semibold text-slate-600">Çıkış Ülkesi<input className={cn(inp, 'mt-0.5')} value={rfqForm.originCountry} onChange={e => setRfqForm({ ...rfqForm, originCountry: e.target.value })} /></label>
               <label className="text-xs font-semibold text-slate-600">Çıkış Limanı/Yeri<input className={cn(inp, 'mt-0.5')} value={rfqForm.originPort} onChange={e => setRfqForm({ ...rfqForm, originPort: e.target.value })} /></label>
               <label className="text-xs font-semibold text-slate-600">Varış Ülkesi<input className={cn(inp, 'mt-0.5')} value={rfqForm.destCountry} onChange={e => setRfqForm({ ...rfqForm, destCountry: e.target.value })} /></label>
@@ -842,7 +852,8 @@ export function InsuranceAgencyView() {
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button className={cn(btn, 'border border-slate-300')} onClick={() => setSendModal(null)}>Vazgeç</button>
-              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { const r = await apiRequest(`/api/insurance/rfqs/${sendModal.rfqId}/send`, { method: 'POST', body: JSON.stringify({ agencyIds: sendModal.selected }) }) as { sent: number }; setSendModal(null); notify('ok', `${r.sent} acenteye dağıtıldı`); }, 'Dağıtım tamamlandı')}>Dağıt</button>
+              <input className="mb-3 w-full rounded border border-slate-300 px-2 py-1.5 text-sm" placeholder="Acente notu (isteğe bağlı — §6.1, seçili tüm acentelere yazılır)" value={sendNote} onChange={e => setSendNote(e.target.value)} />
+              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { const r = await apiRequest(`/api/insurance/rfqs/${sendModal.rfqId}/send`, { method: 'POST', body: JSON.stringify({ agencyIds: sendModal.selected, note: sendNote || undefined }) }) as { sent: number }; setSendModal(null); setSendNote(''); notify('ok', `${r.sent} acenteye dağıtıldı`); }, 'Dağıtım tamamlandı')}>Dağıt</button>
             </div>
           </div>
         </div>
@@ -858,6 +869,7 @@ export function InsuranceAgencyView() {
                 <label key={k} className="text-xs font-semibold text-slate-600">{l}<input className={cn(inp, 'mt-0.5')} value={String(agencyForm[k] || '')} onChange={e => setAgencyForm({ ...agencyForm, [k]: e.target.value })} /></label>
               ))}
               <label className="md:col-span-2 text-xs font-semibold text-slate-600">Adres<textarea className={cn(inp, 'mt-0.5')} rows={2} value={agencyForm.address} onChange={e => setAgencyForm({ ...agencyForm, address: e.target.value })} /></label>
+              <label className="md:col-span-2 text-xs font-semibold text-slate-600">Branş Uzmanlıkları (§6.1 filtre — virgülle: icc_a, war_risks, reefer_cargo…)<input className={cn(inp, 'mt-0.5')} value={agencyForm.branches} onChange={e => setAgencyForm({ ...agencyForm, branches: e.target.value })} /></label>
               <label className="md:col-span-2 text-xs font-semibold text-slate-600">İç Not (acente göremez)<textarea className={cn(inp, 'mt-0.5 bg-amber-50')} rows={2} value={agencyForm.notes} onChange={e => setAgencyForm({ ...agencyForm, notes: e.target.value })} /></label>
             </div>
             <div className="mt-4 flex justify-end gap-2">
@@ -1042,6 +1054,40 @@ export function InsuranceAgencyView() {
                 <p className="text-[11px] text-slate-400 md:col-span-2">{assistTrk.note}</p>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {tab === 'sertifikalar' && (
+        <div className="space-y-4">
+          <p className="text-xs text-slate-500">Sertifika defteri (§10.3/§22.1): acente açar → belge yükler → EXIMERA onaylar. Belgesiz karara kapatılmıştır (uydurma yok). Onaylanmayan sertifikalar Takip Asistanında "eksik sertifika" olarak görünür.</p>
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-sm">
+              <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-500">
+                <th className="px-3 py-2">Sertifika No</th><th className="px-3 py-2">Poliçe</th><th className="px-3 py-2">Acente</th><th className="px-3 py-2">Sevkiyat</th><th className="px-3 py-2">Durum</th><th className="px-3 py-2">Karar</th><th className="px-3 py-2">Tarih</th><th className="px-3 py-2"></th>
+              </tr></thead>
+              <tbody>
+                {certs.map(c => (
+                  <tr key={c.id} className="border-b border-slate-100 hover:bg-slate-50">
+                    <td className="px-3 py-2 font-mono text-xs">{c.certNo}</td>
+                    <td className="px-3 py-2 font-mono text-xs">{c.policyNo}</td>
+                    <td className="px-3 py-2 text-xs">{c.agencyName}</td>
+                    <td className="px-3 py-2 text-xs">{c.shipmentRef || '—'}</td>
+                    <td className="px-3 py-2"><span className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', c.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : c.status === 'rejected' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>{c.statusLabel}</span></td>
+                    <td className="px-3 py-2 text-xs text-slate-500">{c.reviewedBy ? `${c.reviewedBy}${c.reviewNote ? `: ${c.reviewNote}` : ''}` : '—'}</td>
+                    <td className="px-3 py-2 text-xs">{c.createdAt?.slice(0, 10)}</td>
+                    <td className="px-3 py-2 text-right">
+                      {c.docId && <a className={cn(btn, 'border border-slate-300 bg-white')} href={`/api/insurance/documents/${c.docId}/file`} target="_blank" rel="noreferrer">Belge</a>}
+                      {c.status !== 'approved' && c.docId && <>
+                        <button className={cn(btn, 'ml-1 border border-emerald-300 bg-emerald-50 text-emerald-700')} onClick={() => act(async () => { await apiRequest(`/api/insurance/certificates/${c.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'approved', reviewNote: window.prompt('Karar notu (opsiyonel):') || undefined }) }); }, 'Sertifika onaylandı')}>Onayla</button>
+                        <button className={cn(btn, 'ml-1 border border-red-300 bg-red-50 text-red-700')} onClick={() => act(async () => { const note = window.prompt('Red gerekçesi (acente görür):'); if (!note) throw new Error('Gerekçe zorunlu.'); await apiRequest(`/api/insurance/certificates/${c.id}`, { method: 'PATCH', body: JSON.stringify({ status: 'rejected', reviewNote: note }) }); }, 'Sertifika reddedildi')}>Reddet</button>
+                      </>}
+                    </td>
+                  </tr>
+                ))}
+                {!certs.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-400">Sertifika kaydı yok.</td></tr>}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

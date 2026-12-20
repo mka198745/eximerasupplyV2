@@ -230,6 +230,13 @@ göremez — 404/403 testi).
 acente yüzeyinde görünür ve mevcut akışı bozmaz; kırılım toplamı = sigorta bedeli (assert);
 yeni kolonlar migration v3 + mysqlStore senkron; tüm eski smoke check'leri geçmeye devam.
 
+> **Uygulama notu (v52 gerçek — plan farkları):** migration **v4** olarak geçti (v3 v51'de
+> kullanıldı); zeyilname kaynağı `requested_source` = `internal`('EXIMERA') / `agency`('Acente')
+> (plan'daki 'eximera' değil); değerleme alanı `valuation_ratio_bp` (tamsayı baz puan — cent değil);
+> revizyon türleri 4 adet (additional_coverage/deductible_change/extra_document/other);
+> cert no **EXM-ICRT-** (doğru planlanmıştı); atama notu send anında `notes[agencyId]`/`note`
+> ile yazılır ve portal detayda görünür; smoke +44 check (plan ~15) → 138/138 idempotent.
+
 ### FAZ C (v53) — Güvenlik sertleştirme + self-service + raporlar (§21, §17, §18.5, §22.2)
 
 **Kapsam:**

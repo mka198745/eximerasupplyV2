@@ -519,3 +519,21 @@ python3 scripts/v50_ins_smoke.py
 - Doğrulama: admin Sigorta Acentesi → **Bildirimler** sekmesi (görevler + takip asistanı);
   portal kullanıcısı → **Bildirimler** sekmesi.
 - Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **94/94** (idempotent).
+---
+
+# v52 güncellemesi — FAZ B (Varlık ve alan tamamlama)
+
+- Ek env değişkeni YOK. Şema v4 boot'ta otomatik (schema_migrations'da **4** satırı OLMALI;
+  20 `insurance_*` tablosu — yeni tablo `insurance_certificates`).
+- **Sertifika defteri:** admin Sigorta Acentesi → **Sertifikalar** sekmesi (onayla/reddet +
+  belge linki); portal → **Sertifikalarım** sekmesi (aç/yükle/güncelle; onaylıda yükleme kapalı).
+  Sertifika no formatı `EXM-ICRT-2026-NNNNNN`. Belgesiz karar sunucu tarafında 400 döner.
+- **Zeyilname kaynağı:** admin Zeyilnameler tablosunda **Kaynak** kolonu (EXIMERA / Acente) —
+  acente talebi yeni `POST /portal/policies/:id/endorsements` ucuyla açılır.
+- **Şema farkı:** RFQ formunda named place + üretim ülkesi; acente kaydında branş uzmanlıkları
+  (virgülle ayrılmış anahtarlar: icc_a, war_risks, reefer_cargo…); teklifte bedel kırılımı.
+- Doğrulama: admin Sigorta Acentesi → acente kartında Branş Uzmanlıkları; dağıtım modalında
+  acente notu; teklif tablosunda kırılım sütunları; Sertifikalar sekmesi.
+- Smoke: `python3 scripts/v50_ins_smoke.py` → beklenti **138/138** (idempotent).
+  Not: script çalıştırılmadan önce admin parolası geçici hash'e alınır ve koşum sonrası
+  `/tmp/admin_hash_backup.txt`'ten geri yüklenir (bkz. v50 bölümü).

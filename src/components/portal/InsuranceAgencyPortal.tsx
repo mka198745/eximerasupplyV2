@@ -15,14 +15,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck, Gauge, FileText, ScrollText, LogOut, Menu, X, Plus, Check,
-  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2, Bell,
+  Send, Landmark, XCircle, HelpCircle, History, Ship, Waves, PhoneCall, FolderOpen, Undo2, Bell, BadgeCheck,
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 
 interface InsMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface QuoteSummary { id: string; quoteNo: string; revision: number; status: string; insurerCompany: string; branch: string; iccClause: string | null; insuredValue: number | null; currency: string; premiumRateBp: number; premiumRatePct: number; netPremium: number | null; taxAmount: number | null; chargesAmount: number | null; grossPremium: number | null; deductible: number | null; coverageLimit: number | null; validUntil: string; createdAt?: string; rfqNo?: string; rfqId?: string; rfqTitle?: string }
-interface CoverageRow { name: string; description?: string | null; coverageLimit: number | null; deductible: number | null; franchise?: number | null; subLimit?: number | null; clauseRef?: string | null; specialTerms?: string | null }
+interface CoverageRow { name: string; description?: string | null; coverageLimit: number | null; deductible: number | null; franchise?: number | null; subLimit?: number | null; clauseRef?: string | null; specialTerms?: string | null; exclusions?: string | null }
 interface DocRow { id: string; category: string; title: string; docType: string | null; fileName: string; mimeType: string | null; fileSize: number | null; versionNo: number; docDate: string | null; status: string; reviewNote: string | null; createdAt: string }
 interface ShipEvent { event: string; note: string | null; actor: string | null; side: string; createdAt: string }
 interface ShipRow { id: string; shipmentRef: string; policyNo: string | null; commodity: string | null; quantity: number | null; unit: string | null; insuredValue: number | null; currency: string | null; transportMode: string | null; originPort: string | null; destPort: string | null; vesselName: string | null; voyageNo: string | null; containerNo: string | null; estLoadDate: string | null; actLoadDate: string | null; estArrivalDate: string | null; actArrivalDate: string | null; insuranceStatus: string; insuranceStatusLabel: string; shipmentStatus: string; shipmentStatusLabel: string; events: ShipEvent[] }
@@ -70,10 +70,11 @@ async function apiUpload(url: string, form: FormData): Promise<unknown> {
 }
 
 interface NotifRow { id: string; event: string; entityType: string; entityId: string | null; title: string; body: string | null; emailStatus: string; readAt: string | null; createdAt: string }
-const emptyCov = (): CoverageRow => ({ name: '', description: '', coverageLimit: null, deductible: null, franchise: null, subLimit: null, clauseRef: '', specialTerms: '' });
+const emptyCov = (): CoverageRow => ({ name: '', description: '', coverageLimit: null, deductible: null, franchise: null, subLimit: null, clauseRef: '', specialTerms: '', exclusions: '' });
 const emptyQuoteForm = () => ({
   insurerCompany: '', branch: 'marine_cargo', iccClause: '', insuredValue: '',
   premiumRatePct: '', taxRatePct: '0', chargesAmount: '', extraPremium: '', deductible: '', franchise: '', subLimit: '', coverageLimit: '',
+  cargoValue: '', freightValue: '', otherCharges: '', valuationRatioBp: '',
   clauseReference: '', exclusions: '', policyIssueDays: '', requiredDocs: '', riskTerms: '', insuredValueNote: '',
   rateSource: '', paymentTerms: '', underwritingNotes: '', validUntil: '',
   coverages: [] as CoverageRow[],
@@ -82,7 +83,7 @@ const emptyQuoteForm = () => ({
 export function InsuranceAgencyPortal() {
   const [me, setMe] = useState<InsMe | null>(null);
   const [booted, setBooted] = useState(false);
-  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler' | 'bildirimler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'talepler' | 'teklifler' | 'policeler' | 'sevkiyatlar' | 'zeyilnameler' | 'hasarlar' | 'belgeler' | 'bildirimler' | 'sertifikalar'>('ozet');
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4200); };
 
@@ -129,6 +130,8 @@ export function InsuranceAgencyPortal() {
   const [docs, setDocs] = useState<DocRow[]>([]);
   const [notifs, setNotifs] = useState<NotifRow[]>([]);
   const [notifUnread, setNotifUnread] = useState(0);
+  interface CertRow { id: string; certNo: string; policyId: string; policyNo: string; shipmentRef: string | null; status: string; statusLabel: string; docId: string | null; reviewedBy: string | null; reviewedAt: string | null; reviewNote: string | null; createdAt: string }
+  const [certs, setCerts] = useState<CertRow[]>([]);
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [policyDetail, setPolicyDetail] = useState<PolicyDetail | null>(null);
   const [msgDraft, setMsgDraft] = useState('');
@@ -147,6 +150,7 @@ export function InsuranceAgencyPortal() {
       const en = await apiRequest('/api/insurance/portal/endorsements'); setEndorsements((en as { endorsements: EndorsementRow[] }).endorsements || []);
       const cl = await apiRequest('/api/insurance/portal/claims'); setClaims((cl as { claims: ClaimRow[] }).claims || []);
       const dd = await apiRequest('/api/insurance/portal/documents'); setDocs((dd as { documents: DocRow[] }).documents || []);
+      const cc = await apiRequest('/api/insurance/portal/certificates'); setCerts((cc as { certificates: CertRow[] }).certificates || []);
       const nn = await apiRequest('/api/insurance/notifications?pageSize=100'); setNotifs((nn as { notifications: NotifRow[] }).notifications || []); setNotifUnread((nn as { unread: number }).unread || 0);
     } catch (e) { notify('err', e instanceof Error ? e.message : 'Yükleme hatası'); }
   }, []);
@@ -227,9 +231,12 @@ export function InsuranceAgencyPortal() {
       riskTerms: f.riskTerms || undefined, insuredValueNote: f.insuredValueNote || undefined,
       rateSource: f.rateSource, paymentTerms: f.paymentTerms || undefined,
       underwritingNotes: f.underwritingNotes || undefined, validUntil: f.validUntil,
-      coverages: f.coverages.filter(c => c.name.trim()).map(c => ({ name: c.name, description: c.description || undefined, coverageLimit: c.coverageLimit ?? undefined, deductible: c.deductible ?? undefined, franchise: c.franchise ?? undefined, subLimit: c.subLimit ?? undefined, clauseRef: c.clauseRef || undefined, specialTerms: c.specialTerms || undefined })),
+      cargoValue: f.cargoValue || undefined, freightValue: f.freightValue || undefined, otherCharges: f.otherCharges || undefined,
+      valuationRatioBp: f.valuationRatioBp ? Math.round(Number(f.valuationRatioBp) * 100) : undefined,
+      coverages: f.coverages.filter(c => c.name.trim()).map(c => ({ name: c.name, description: c.description || undefined, coverageLimit: c.coverageLimit ?? undefined, deductible: c.deductible ?? undefined, franchise: c.franchise ?? undefined, subLimit: c.subLimit ?? undefined, clauseRef: c.clauseRef || undefined, specialTerms: c.specialTerms || undefined, exclusions: c.exclusions || undefined })),
     };
   };
+  const [quotePreview, setQuotePreview] = useState<{ premium: { net: number | null; tax: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] } | null>(null);
   const saveDraft = () => act(async () => {
     if (quoteTarget?.draftQuoteId) {
       await apiRequest(`/api/insurance/portal/quotes/${quoteTarget.draftQuoteId}`, { method: 'PATCH', body: JSON.stringify(quoteBody()) });
@@ -275,7 +282,7 @@ export function InsuranceAgencyPortal() {
   const card = 'rounded-xl border border-slate-200 bg-white p-4 shadow-sm';
   const TABS: [typeof tab, string, typeof Gauge][] = [
     ['ozet', 'Özet', Gauge], ['talepler', 'Sigorta Taleplerim', FileText], ['teklifler', 'Tekliflerim', Landmark], ['policeler', 'Poliçelerim', ScrollText],
-    ['sevkiyatlar', 'Sevkiyatlarım', Ship], ['zeyilnameler', 'Zeyilnamelerim', Waves], ['hasarlar', 'Hasarlarım', PhoneCall], ['belgeler', 'Belgelerim', FolderOpen], ['bildirimler', 'Bildirimler', Bell],
+    ['sevkiyatlar', 'Sevkiyatlarım', Ship], ['zeyilnameler', 'Zeyilnamelerim', Waves], ['hasarlar', 'Hasarlarım', PhoneCall], ['belgeler', 'Belgelerim', FolderOpen], ['bildirimler', 'Bildirimler', Bell], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
   ];
 
   /* ── Teklif formu (taslak oluştur/düzenle + revize ortak) ── */
@@ -296,6 +303,11 @@ export function InsuranceAgencyPortal() {
         <label className="text-xs font-semibold text-slate-600 md:col-span-3">Oran Kaynağı * (izlenebilirlik: sigorta şirketi teyidi, anlaşma, tarife…)<textarea className={cn(inp, 'mt-0.5')} rows={2} value={quoteForm.rateSource} onChange={e => setQuoteForm({ ...quoteForm, rateSource: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Vergi/Harç Oranı (%)<input className={cn(inp, 'mt-0.5')} value={quoteForm.taxRatePct} onChange={e => setQuoteForm({ ...quoteForm, taxRatePct: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Ek Masraflar<input className={cn(inp, 'mt-0.5')} value={quoteForm.chargesAmount} onChange={e => setQuoteForm({ ...quoteForm, chargesAmount: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600 md:col-span-3">§8.2 Bedel Kırılımı (opsiyonel — doluysa toplamı sigorta bedeline eşit OLMALI): Mal Bedeli + Navlun + Diğer Masraflar</label>
+        <label className="text-xs font-semibold text-slate-600">Mal Bedeli (kırılım)<input className={cn(inp, 'mt-0.5')} value={quoteForm.cargoValue} onChange={e => setQuoteForm({ ...quoteForm, cargoValue: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Navlun (kırılım)<input className={cn(inp, 'mt-0.5')} value={quoteForm.freightValue} onChange={e => setQuoteForm({ ...quoteForm, freightValue: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Diğer Masraflar (kırılım)<input className={cn(inp, 'mt-0.5')} value={quoteForm.otherCharges} onChange={e => setQuoteForm({ ...quoteForm, otherCharges: e.target.value })} /></label>
+        <label className="text-xs font-semibold text-slate-600">Ek Değerleme Oranı (%bp — bilgi)<input className={cn(inp, 'mt-0.5')} value={quoteForm.valuationRatioBp} onChange={e => setQuoteForm({ ...quoteForm, valuationRatioBp: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Muafiyet (Deductible)<input className={cn(inp, 'mt-0.5')} value={quoteForm.deductible} onChange={e => setQuoteForm({ ...quoteForm, deductible: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Franchise (İlk Hasar Payı)<input className={cn(inp, 'mt-0.5')} value={quoteForm.franchise} onChange={e => setQuoteForm({ ...quoteForm, franchise: e.target.value })} /></label>
         <label className="text-xs font-semibold text-slate-600">Alt Limit (Sub-limit)<input className={cn(inp, 'mt-0.5')} value={quoteForm.subLimit} onChange={e => setQuoteForm({ ...quoteForm, subLimit: e.target.value })} /></label>
@@ -325,14 +337,24 @@ export function InsuranceAgencyPortal() {
               <input className={cn(inp, 'rounded-r-none')} placeholder="Alt limit" value={c.subLimit ?? ''} onChange={e => setQuoteForm(f => ({ ...f, coverages: f.coverages.map((x, j) => j === i ? { ...x, subLimit: e.target.value === '' ? null : Number(e.target.value) || null } : x) }))} />
               <button className="rounded-r-lg border border-l-0 border-slate-300 px-2 text-red-500 hover:bg-red-50" onClick={() => setQuoteForm(f => ({ ...f, coverages: f.coverages.filter((_, j) => j !== i) }))}><X className="h-4 w-4" /></button>
             </div>
-            <input className={cn(inp, 'md:col-span-12')} placeholder="Özel şart / istisna" value={c.specialTerms || ''} onChange={e => setQuoteForm(f => ({ ...f, coverages: f.coverages.map((x, j) => j === i ? { ...x, specialTerms: e.target.value } : x) }))} />
+            <input className={cn(inp, 'md:col-span-6')} placeholder="Özel şart" value={c.specialTerms || ''} onChange={e => setQuoteForm(f => ({ ...f, coverages: f.coverages.map((x, j) => j === i ? { ...x, specialTerms: e.target.value } : x) }))} />
+            <input className={cn(inp, 'md:col-span-6')} placeholder="İstisnalar (§8.4 satır bazlı)" value={c.exclusions || ''} onChange={e => setQuoteForm(f => ({ ...f, coverages: f.coverages.map((x, j) => j === i ? { ...x, exclusions: e.target.value } : x) }))} />
           </div>
         ))}
       </div>
+      {quotePreview && (
+        <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-2.5 text-xs text-slate-700">
+          <b>§8.7 Teklif Önizleme</b> — net {quotePreview.premium.net} + vergi {quotePreview.premium.tax} + masraf {quotePreview.premium.charges} = <b>brüt {quotePreview.premium.gross}</b> · {quotePreview.coverages.length} teminat satırı · hesap girdilerinizden deterministik (uydurma yok)
+        </div>
+      )}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         {!quoteTarget.reviseQuoteId && (
           <>
             <button className={cn(btn, 'border border-slate-300')} onClick={() => setQuoteTarget(null)}>Vazgeç</button>
+            <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!quoteTarget.draftQuoteId} onClick={() => act(async () => {
+              const r = await apiRequest(`/api/insurance/portal/quotes/${quoteTarget.draftQuoteId}`) as { premium: { net: number | null; tax: number | null; charges: number | null; gross: number | null }; coverages: { name: string }[] };
+              setQuotePreview(r);
+            }, '')}>Önizle</button>
             <button className={cn(btn, 'border border-blue-400 text-blue-800 hover:bg-blue-50')} onClick={saveDraft}><FileText className="h-4 w-4" /> Taslak Kaydet</button>
             <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={submitDraft}><Send className="h-4 w-4" /> {quoteTarget.draftQuoteId ? 'Güncelle ve Gönder' : 'Kaydet ve Gönder'}</button>
           </>
@@ -615,7 +637,26 @@ export function InsuranceAgencyPortal() {
                     <p><b>Kloz:</b> {iccLabel(p.iccClause)}</p><p><b>Muafiyet:</b> {amt(p.deductible, p.currency)}</p>
                     <p><b>Vade:</b> {p.startDate || '—'} → {p.endDate || '—'}</p><p><b>Düzenlenme:</b> {dt(p.issuedAt)}</p>
                   </div>
-                  <div className="mt-2"><button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void openPolicy(p.id)}>Talimatı / Detayı Aç</button></div>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button className={cn(btn, 'border border-slate-300 bg-white')} onClick={() => void openPolicy(p.id)}>Talimatı / Detayı Aç</button>
+                    {['issued', 'active', 'endorsed'].includes(p.status) && (
+                      <>
+                        <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!canPolicy} onClick={() => act(async () => {
+                          const ref = window.prompt('Sevkiyat referansı (opsiyonel — örn. EXM-SH-2026-900123):', '') || '';
+                          const r = await apiRequest(`/api/insurance/portal/policies/${p.id}/certificates`, { method: 'POST', body: JSON.stringify({ shipmentRef: ref || undefined }) }) as { certNo: string };
+                          await load();
+                          return `Sertifika kaydı açıldı: ${r.certNo} — Belgelerim→Sertifikalar sekmesinden belge yükleyin`;
+                        }, 'Sertifika kaydı açıldı')}>Sertifika Aç</button>
+                        <button className={cn(btn, 'border border-slate-300 bg-white')} disabled={!canPolicy} onClick={() => act(async () => {
+                          const reason = window.prompt('Zeyilname gerekçesi (zorunlu — rota/gemi/tarih/bedel değişikliği…):');
+                          if (!reason) throw new Error('Gerekçe zorunlu.');
+                          const r = await apiRequest(`/api/insurance/portal/policies/${p.id}/endorsements`, { method: 'POST', body: JSON.stringify({ type: 'route', reason }) }) as { endorsementNo: string };
+                          await load();
+                          return `Zeyilname talebi ${r.endorsementNo} — EXIMERA iç birimine bildirildi`;
+                        }, 'Zeyilname talebi kaydedildi')}>Zeyilname İste</button>
+                      </>
+                    )}
+                  </div>
                 </div>
               ))}
               {!policies.length && <div className={card}><p className="text-sm text-slate-400">Poliçeniz yok. Teklifiniz kabul edildiğinde EXIMERA poliçe talimatı açar; bilgileri girip belge yüklersiniz.</p></div>}
@@ -757,6 +798,39 @@ export function InsuranceAgencyPortal() {
                       </tr>
                     ))}
                     {!docs.length && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">Belge yok.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {tab === 'sertifikalar' && (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500">Sigorta sertifikaları (§10.3/§22.1): düzenlenmiş poliçeniz için sertifika kaydı açar, belgeyi yüklersiniz, EXIMERA onaylar. Onaylanmadan işlem tamamlanmış sayılmaz.</p>
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full text-sm">
+                  <thead><tr className="border-b border-slate-200 bg-slate-50 text-left text-xs uppercase text-slate-500"><th className="px-3 py-2">Sertifika No</th><th className="px-3 py-2">Poliçe</th><th className="px-3 py-2">Sevkiyat</th><th className="px-3 py-2">Durum</th><th className="px-3 py-2">Karar</th><th className="px-3 py-2">Tarih</th><th className="px-3 py-2"></th></tr></thead>
+                  <tbody>
+                    {certs.map(c => (
+                      <tr key={c.id} className="border-b border-slate-100 hover:bg-slate-50">
+                        <td className="px-3 py-2 font-mono">{c.certNo}</td>
+                        <td className="px-3 py-2 font-mono text-xs">{c.policyNo}</td>
+                        <td className="px-3 py-2 text-xs">{c.shipmentRef || '—'}</td>
+                        <td className="px-3 py-2"><span className={cn('rounded-full border px-2 py-0.5 text-xs font-semibold', c.status === 'approved' ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : c.status === 'rejected' ? 'border-red-200 bg-red-50 text-red-700' : 'border-amber-200 bg-amber-50 text-amber-700')}>{c.statusLabel}</span></td>
+                        <td className="px-3 py-2 text-xs text-slate-500">{c.reviewedBy ? `${c.reviewedBy}${c.reviewNote ? `: ${c.reviewNote}` : ''}` : '—'}</td>
+                        <td className="px-3 py-2 text-xs">{dt(c.createdAt)}</td>
+                        <td className="px-3 py-2 text-right">
+                          {c.docId && <a className={cn(btn, 'border border-slate-300 bg-white')} href={`/api/insurance/documents/${c.docId}/file`} target="_blank" rel="noreferrer">Belge</a>}
+                          {c.status !== 'approved' && (
+                            <label className={cn(btn, 'ml-1 inline-block cursor-pointer border border-slate-300 bg-white')} htmlFor={`certfile-${c.id}`}>
+                              {c.docId ? 'Belge Güncelle' : 'Belge Yükle'}
+                              <input id={`certfile-${c.id}`} type="file" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) void (async () => { try { const fd = new FormData(); fd.append('file', f); fd.append('title', `Sertifika ${c.certNo}`); await apiUpload(`/api/insurance/portal/certificates/${c.id}/documents`, fd); await load(); notify('ok', 'Sertifika belgesi yüklendi — EXIMERA onayına düştü'); } catch (er) { notify('err', er instanceof Error ? er.message : 'Yükleme hatası'); } })(); }} />
+                            </label>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!certs.length && <tr><td colSpan={7} className="px-3 py-6 text-center text-slate-400">Sertifika kaydı yok — Poliçelerim sekmesinden "Sertifika Aç" ile başlatın.</td></tr>}
                   </tbody>
                 </table>
               </div>

@@ -2397,7 +2397,8 @@ S8 scorecard+asistan, S9 uyarılar+raporlar, S10 Core entegrasyon (docs/GAP-ANAL
 
 | Zip | İçerik | sha256 (ilk 12) |
 |---|---|---|
-| **v51 (güncel)** | FAZ A — Bildirim + görev + takip asistanı: portal içi bildirim merkezi (17 olay tipi, ~25 uç kancası; e-posta kanalı SMTP config bağlı — yoksa disabled, uydurma yok), RFQ revizyon bildirimi (§7.3), acente→iç mesaj ucu (§15), görev takibi (insan görevi, AI açamaz), 4. asistan Sigorta Takip Asistanı (bitiş ≤30g/poliçesiz sevkiyat/eksik sertifika/bekleyen zeyilname/açık hasar — kural tabanlı, LLM yok); şema v3 (+notifications, +tasks → 19 tablo); portal 9. sekme + admin Bildirimler/Görevler/Asistan kartları; smoke 94/94 idempotent; revize master prompt analiz + amend kaydı (docs/MASTER-PROMPT-*) | `60aa3c1b971d` |
+| **v52 (güncel)** | FAZ B — Varlık ve alan tamamlama: sertifika defteri (EXM-ICRT; acente açar→belge yükler→EXIMERA onaylar; belgesiz karar 400, onaylı sertifikaya yükleme 400; acente-bazlı izolasyon), zeyilname talep kaynağı (requested_source internal/agency + Kaynak kolonu; acente talebi ucu), teklif bedel kırılımı (cargo/freight/other + valuation_ratio_bp; submit'te toplam=bedel kontrolü), teminat satırı istisnaları (§8.4), quote önizleme (§8.7 canlı deterministik prim — uydurma yok), RFQ named place + üretim ülkesi + 'other' taşıma modu, acente branş uzmanlığı + branş filtresi + atama notu (acente görür, sonradan düzeltilebilir; expired/cancelled atama yönetimi), revizyon türü etiketi (§9.2), portal liste filtreleri (tarih/taşıma modu/ülke) + özet stats2 (docsRejected/certificatesPending); şema v4 (+certificates → 20 tablo); portal Sertifikalarım sekmesi + poliçe kartı Sertifika Aç/Zeyilname İste butonları + admin Sertifikalar sekmesi + dağıtım modalı acente notu; smoke 138/138 idempotent | `d5048541cd22` |
+| **v51** | FAZ A — Bildirim + görev + takip asistanı: portal içi bildirim merkezi (17 olay tipi, ~25 uç kancası; e-posta kanalı SMTP config bağlı — yoksa disabled, uydurma yok), RFQ revizyon bildirimi (§7.3), acente→iç mesaj ucu (§15), görev takibi (insan görevi, AI açamaz), 4. asistan Sigorta Takip Asistanı (bitiş ≤30g/poliçesiz sevkiyat/eksik sertifika/bekleyen zeyilname/açık hasar — kural tabanlı, LLM yok); şema v3 (+notifications, +tasks → 19 tablo); portal 9. sekme + admin Bildirimler/Görevler/Asistan kartları; smoke 94/94 idempotent; revize master prompt analiz + amend kaydı (docs/MASTER-PROMPT-*) | `60aa3c1b971d` |
 | **v50** | S2/S3/S7/S8 — Sigorta zengin model + belge kasası + takip/zeyilname/hasar + asistanlar: şema v2 (8 yeni tablo → 17), 76 uç, zengin RFQ (GTİP/navlun/değerleme/öncelik/teminat satırları), quote draft→submit→withdraw-onay akışı, 10-durum poliçe makinesi + talimat, sevkiyat takip (insurance_status ≠ shipment_status), 8 kapsam uyarı kuralı, zeyilname 6 durum (sigortacı onayı zorunlu), hasar 12 durum (closed yalnız iç birim), 4 kural tabanlı asistan (LLM yok), para alanları cent standardı, belge izolasyonu varlık-bazlı, admin+portal 8 sekme; smoke 77/77 idempotent | `0965b6efaa7f` |
 | **v49** | S1 — Sigorta Acenteleri Portalı altyapısı + çekirdek zincir: bağımsız depo `eximera-insurance.db` (şema v1, 9 tablo), 7 rol + RBAC + audit, anonim sigorta RFQ (müşteri kimliği yok, iç not acenteye asla görünmez), paralel acente dağıtımı, teklif (20 branş, ICC/War/Strikes klozları, prim oranı + **oran kaynağı zorunlu**, teminat satırları, deterministik net/vergi/brüt hesap — minor unit INTEGER), karşılaştırma (**otomatik seçim YASAK**), seçim → poliçe (taslak→düzenlendi→yürürlükte; otomatik varsayım yok), acente portalı /sigortaacentesi (portal-resolve) + admin Sigorta Acentesi bölümü; acente başka teklifi göremez/kendi teklifini seçemez | `cb2157bfe71c` |
 | **v48** | S6 — Maritime Intelligence (kural tabanlı, LLM yok): 6 ajan (fiyat sapma, operasyon/gecikme, belge geçerliliği, finans varyansı, acente performansı, birleşik risk skoru), yetersiz veri → öngörü yok (uydurma yasak), kural parametreleri + pasifleştirme (admin), öngörü akışı new→ack→actioned/dismissed (imza dedup), sor paneli (6 sabit soru → gerçek sorgu); AI award/ödeme/silme YAPMAZ; ship şema v6 (2 tablo, 27) otomatik göç | `97b9fd3083ee` |
@@ -2574,3 +2575,84 @@ kontrolleri dahil.
 **FAZ B (v52):** sertifika defteri (insurance_certificates + portal sekmesi), EXIMERA-initiated
 zeyilname, teklif bedel kırılımı, named place/üretim ülkesi/'Other' mod, acente branş filtresi,
 quote önizleme, portal liste filtreleri — analiz doc FAZ B listesine göre.
+## BÖLÜM 44 — v52: FAZ B — Varlık ve alan tamamlama (§5.2/5.4/5.5, §6.1-6.2, §8.2/8.4/8.7, §9.2, §10.3/§22.1, §12.1)
+
+> **Zip:** `eximerasupply-prebuilt.zip` — sha `d5048541cd22b5e33d42622982533fdb0d50cebb9851c5f32749aa14908776e6`
+> **Kapsam:** Revize master prompt analizinin FAZ B listesi. Acente branş uzmanlığı,
+> sertifika defteri, EXIMERA-initiated zeyilname çözümü, teklif bedel kırılımı, named place,
+> quote önizleme, portal filtreleri. Yenileme akışı FAZ E sonrasına ertelendi (karar 2026-12-19).
+
+### 44.0) Ne eklendi? (kullanıcı dili)
+
+- **Sertifika defteri (§10.3/§22.1):** acente düzenlenmiş/yürürlükteki poliçe için sertifika
+  kaydı açar (sevkiyat referansı opsiyonel), belge yükler; EXIMERA onaylar/reddeder (gerekçe
+  zorunlu). Belgesiz karara kapatılmıştır — uydurma yok. Onaylı sertifikaya yükleme kapalıdır.
+  Portala "Sertifikalarım" sekmesi, admin panele "Sertifikalar" sekmesi eklendi; onaylanmayan
+  sertifikalar Takip Asistanında "eksik sertifika" olarak görünmeye devam eder.
+- **Zeyilname talep kaynağı (§12.2 çözümü):** zeyilnameler artık kaynağını gösterir —
+  "EXIMERA Talebi" (iç birim) veya "Acente Talebiniz" (yeni acente ucu). Admin tabloda
+  Kaynak kolonu; akış ve durum makinesi değişmedi.
+- **Teklif bedel kırılımı (§8.2):** acente mal bedeli / navlun / diğer masraf kırılımını girer;
+  değerleme oranı (bp) beyan edilir. Kırılım alanlarından en az biri doluysa toplamı sigorta
+  bedeline eşit olmalıdır — aksi halde gönderim reddedilir (assert). Teminat satırlarına
+  istisna alanı (§8.4) eklendi; istisnalar poliçeye kopyalanır.
+- **Quote önizleme (§8.7):** acente taslağını göndermeden önce canlı, deterministik prim
+  önizlemesi görür (net + vergi + masraf = brüt; hesap girdilerinden üretilir, uydurma yok).
+- **RFQ alanları (§5.2/5.5):** named place (teslim yeri) ve üretim ülkesi ayrı kayıtlar olarak
+  eklendi (menşeden bağımsız); taşıma şekli kataloğuna "Diğer" modu eklendi.
+- **Acente uzmanlık eşleştirme (§6.1):** acenteye branş uzmanlıkları atanır (20 branş);
+  iç birim acente listesini branşa göre filtreler. Dağıtım sırasında acenteye özel not yazılır —
+  acente bu notu talep detayında görür; not sonradan düzeltilebilir.
+- **Atama yönetimi (§6.2 kalanları):** atama-bazında expired/cancelled; expired atama,
+  aktif teklifi olmayan talebi "expired" durumuna çeker. Reddedilmiş atama güncellenemez.
+- **Revizyon türü (§9.2):** iç birim revizyon talebine tür seçer (ek teminat / muafiyet /
+  ek belge / diğer) — tür etiketi acenteye giden mesajın başına işlenir.
+- **Portal filtreleri (§7.2):** acente liste ekranında tarih aralığı, taşıma modu, ülke filtresi.
+- **Özet sayaçları (§7.1):** portala reddedilen belge + bekleyen sertifika sayaçları.
+
+### 44.1) Teknik özet
+
+- **Şema v4:** `insurance_certificates` (cert_no EXM-ICRT-2026-NNNNNN, policy_id,
+  shipment_ref, status pending/approved/rejected, doc_id, uploaded_by/at, reviewed_by/at,
+  review_note) + 12 ensureColumn (production_country, incoterms_named_place, requested_source,
+  revision_request_type, cargo_value/freight_value/other_charges/valuation_ratio_bp,
+  branches, assignment_note, shipment_ref, revision_request_type). SQLite + MySQL DDL senkron;
+  boot'ta otomatik göç. Toplam 20 `insurance_*` tablosu.
+- **Yeni uçlar (8):** GET /portal/quotes/:id (önizleme; taslakta canlı hesap), POST
+  /portal/policies/:id/endorsements (acente talebi, requested_source='agency', iç bildirim),
+  PATCH /rfqs/:id/assignments/:aid (yalnız expired/cancelled + not), GET /certificates,
+  GET /portal/certificates, POST /portal/policies/:id/certificates, POST
+  /portal/certificates/:id/documents (belge kasası, category='certificate', share=1),
+  PATCH /certificates/:id (belgesiz karar 400; red notu acenteye bildirilir).
+- **Genişletmeler:** katalog exportları (transport 'other', revizyon türleri, sertifika ve
+  kaynak etiketleri); send'e atama notu (acentebazlı `notes[agencyId]` veya ortak `note`);
+  agencies branches CRUD + `?branch=` LIKE filtresi; quote-draft/PATCH kırılım + satır
+  istisnaları; submit kırılım tutarlılık kontrolü; poliçe teminatlarına istisna kopya;
+  revise-request türü + mesaj etiketi; portal RFQ detayına assignmentNote; portal RFQ
+  listesi filtreleri (transportMode / country / dateFrom / dateTo-exclusive); portal overview
+  stats2 (docsRejected + certificatesPending); zeyilname listelerine requestedSource+Label.
+- **UI:** portal — kırılım girdileri + oranı, satır istisnası alanı, Önizle butonu + §8.7
+  paneli, poliçe kartına "Sertifika Aç" + "Zeyilname İste", Sertifikalarım sekmesi
+  (yükle/güncelle/belge link; approved'da yükleme kapalı); admin — RFQ formuna named place +
+  üretim ülkesi, dağıtım modalına acente notu, acente formuna branş uzmanlıkları,
+  zeyilname tabına Kaynak kolonu, Sertifikalar sekmesi (onayla/reddet + belge linki).
+- **Denetim izi (6 yeni olay):** insurance.certificate.created / certificate.document_uploaded /
+  certificate.decided / endorsement.agency_requested / assignment.updated / quote.revision_requested
+  (v51'de vardı — tür alanı eklendi).
+
+### 44.2) Smoke kanıtı
+
+`scripts/v50_ins_smoke.py` FAZ L (+44 check): **138/138, idempotent** (iki koşum). Kapsam:
+named place/üretim ülkesi kalıcılığı, 'other' mod, branş filtresi (eşleşen/eşleşmeyen),
+atama notu görünürlüğü + düzeltme + geçersiz durum reddi + expired akışı + declined koruması,
+kırılım + canlı önizleme (net 34400 + vergi 516 + masraf 7500 = brüt 42416),
+tutarsız kırılım gönderim reddi, valueBreakdown iç listede, revizyon tür etiketi,
+acente/EXIMERA zeyilname kaynak ayrımı, sertifika izolasyonu (başka acente 404 + liste boş +
+iç uç 403), belgesiz karar 400, yükleme→onay akışı, asistan eksik-sertifika çıkışı,
+portal filtreleri, stats2, denetim izi olayları.
+
+### 44.3) Sonraki faz
+
+**FAZ C (v53):** güvenlik sertleştirme + self-service + raporlar — rate limiting,
+Idempotency-Key, replay koruması, MFA (passkey), acente self-service raporları (analiz doc
+FAZ C listesine göre). Yenileme akışı FAZ E sonrası ayrı turda.

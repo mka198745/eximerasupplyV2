@@ -608,6 +608,38 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_ins_tasks_user ON insurance_tasks(assigned_to, status);
       `);
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'))").run();
+      // v52 FAZ B — sertifika defteri + varlık/alan tamamlama (master §5.4/§6.1/§8.2/§8.4/§9.2/§10.3/§12.1/§22.1)
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS insurance_certificates(
+          id TEXT PRIMARY KEY,
+          cert_no TEXT UNIQUE NOT NULL,
+          policy_id TEXT NOT NULL REFERENCES insurance_policies(id) ON DELETE CASCADE,
+          shipment_ref TEXT,
+          status TEXT NOT NULL DEFAULT 'pending',
+          doc_id TEXT,
+          uploaded_by TEXT,
+          uploaded_at TEXT,
+          reviewed_by TEXT,
+          reviewed_at TEXT,
+          review_note TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_ins_certs_policy ON insurance_certificates(policy_id, status);
+      `);
+      for (const [t, c, d] of [
+        ['insurance_quotes', 'cargo_value', 'cargo_value INTEGER'],
+        ['insurance_quotes', 'freight_value', 'freight_value INTEGER'],
+        ['insurance_quotes', 'other_charges', 'other_charges INTEGER'],
+        ['insurance_quotes', 'valuation_ratio_bp', 'valuation_ratio_bp INTEGER'],
+        ['insurance_quotes', 'revision_request_type', 'revision_request_type TEXT'],
+        ['insurance_quote_coverages', 'exclusions', 'exclusions TEXT'],
+        ['insurance_policy_coverages', 'exclusions', 'exclusions TEXT'],
+        ['insurance_rfqs', 'production_country', 'production_country TEXT'],
+        ['insurance_rfqs', 'incoterms_named_place', 'incoterms_named_place TEXT'],
+        ['insurance_agencies', 'branches', 'branches TEXT'],
+        ['insurance_rfq_agencies', 'assignment_note', 'assignment_note TEXT'],
+        ['insurance_endorsements', 'requested_source', "requested_source TEXT NOT NULL DEFAULT 'internal'"],
+      ] as [string, string, string][]) this.ensureColumn(t, c, d);
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

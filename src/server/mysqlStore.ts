@@ -610,6 +610,16 @@ export class MySQLStore {
         INDEX idx_ins_claim_ev (claim_id),
         CONSTRAINT fk_ins_claim_ev FOREIGN KEY (claim_id) REFERENCES insurance_claims(id) ON DELETE CASCADE
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+      CREATE TABLE IF NOT EXISTS insurance_certificates(
+        id VARCHAR(64) PRIMARY KEY, cert_no VARCHAR(40) NOT NULL UNIQUE,
+        policy_id VARCHAR(64) NOT NULL, shipment_ref VARCHAR(60) NULL,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending', doc_id VARCHAR(64) NULL,
+        uploaded_by VARCHAR(100) NULL, uploaded_at VARCHAR(30) NULL,
+        reviewed_by VARCHAR(100) NULL, reviewed_at VARCHAR(30) NULL, review_note TEXT NULL,
+        created_at VARCHAR(30) NOT NULL, updated_at VARCHAR(30) NULL,
+        INDEX idx_ins_certs_policy (policy_id, status),
+        CONSTRAINT fk_ins_cert_pol FOREIGN KEY (policy_id) REFERENCES insurance_policies(id) ON DELETE CASCADE
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       CREATE TABLE IF NOT EXISTS insurance_notifications(
         id VARCHAR(64) PRIMARY KEY, username VARCHAR(100) NOT NULL, agency_id VARCHAR(64) NULL,
         audience VARCHAR(10) NOT NULL, event_type VARCHAR(60) NOT NULL, entity_type VARCHAR(40) NOT NULL,
@@ -628,6 +638,18 @@ export class MySQLStore {
     `);
     // v50 — revize uyum kolonları + poliçe durum göçü
     for (const [t, c, d] of [
+      ['insurance_quotes', 'cargo_value', 'cargo_value INTEGER NULL'],
+      ['insurance_quotes', 'freight_value', 'freight_value INTEGER NULL'],
+      ['insurance_quotes', 'other_charges', 'other_charges INTEGER NULL'],
+      ['insurance_quotes', 'valuation_ratio_bp', 'valuation_ratio_bp INTEGER NULL'],
+      ['insurance_quotes', 'revision_request_type', 'revision_request_type VARCHAR(40) NULL'],
+      ['insurance_quote_coverages', 'exclusions', 'exclusions TEXT NULL'],
+      ['insurance_policy_coverages', 'exclusions', 'exclusions TEXT NULL'],
+      ['insurance_rfqs', 'production_country', 'production_country VARCHAR(60) NULL'],
+      ['insurance_rfqs', 'incoterms_named_place', 'incoterms_named_place VARCHAR(120) NULL'],
+      ['insurance_agencies', 'branches', 'branches TEXT NULL'],
+      ['insurance_rfq_agencies', 'assignment_note', 'assignment_note VARCHAR(500) NULL'],
+      ['insurance_endorsements', 'requested_source', "requested_source VARCHAR(10) NOT NULL DEFAULT 'internal'"],
       ['insurance_policy_coverages', 'franchise', 'franchise INTEGER NULL'],
       ['insurance_policy_coverages', 'sub_limit', 'sub_limit INTEGER NULL'],
       ['insurance_policy_coverages', 'clause_ref', 'clause_ref VARCHAR(200) NULL'],

@@ -117,23 +117,31 @@ ls -la .env 2>/dev/null && echo ".env VAR — dokunulmadı" || echo ".env YOK �
 ```
 
 Yoksa (değerler cPanel → Setup Node.js App → Environment Variables listesiyle **birebir**
-aynı yazılmalı — o liste çalışma zamanının gerçek kaynağıdır, .env kanonik kopyadır):
+aynı yazılmalı — o liste çalışma zamanının gerçek kaynağıdır, .env kanonik kopyadır).
+**ANA app kanonik env** (DEPLOY-GUZELHOSTIN.md §5.4 + 8b-4):
 
 ```bash
 cat > .env <<'ENVEOF'
-APP_URL="https://ALANADINIZ"
+NODE_ENV=production
+HOSTNAME=0.0.0.0
 DB_ENGINE=sqlite
-SQLITE_PATH="./data/eximera.sqlite"
+SQLITE_PATH=/home/eximeras/public_html/eximerasupply/data/eximera.sqlite
+NEXT_PUBLIC_SITE_URL=https://eximerasupply.com
 PUBLIC_BLOCKS_ADMIN=true
-# SMTP panelde tanımlıysa değerleri panelden alıp aynı yaz:
+# SMTP panelde tanımlıysa değerleri panelden alıp aynı yaz (opsiyonel — yoksa in-app bildirim):
 #SMTP_HOST=mail.alanadiniz.com
 #SMTP_PORT=587
 #SMTP_SECURE=false
-#SMTP_USER=bildirim@alanadiniz.com
+#SMTP_USER=portal@alanadiniz.com
 #SMTP_PASS="xxxxxxxx"
+#SMTP_FROM="EXIMERA Portal <portal@alanadiniz.com>"
 ENVEOF
-nano .env   # ALANADINIZ + SMTP satırlarını düzenle
+nano .env   # alan adı + SMTP satırlarını düzenle
 ```
+
+> ⚠️ `SQLITE_PATH` **mutlak düz yol** (`.env.example`'daki `./data/...` biçimi panel kurulumunda
+> kullanılmaz; `sqlite:` öneki koymak boot'u patlatır). `APP_URL` anahtar değildir — doğru
+> anahtar `NEXT_PUBLIC_SITE_URL`'dür.
 
 **Gerçek değerleri canlı süreçten kurtarma** (panel listesi eleleme yerine — uygulama çalışırken
 bir kez koşulur; süreç env'i cPanel'in enjekte ettiği GERÇEK değerlerdir):
@@ -141,7 +149,7 @@ bir kez koşulur; süreç env'i cPanel'in enjekte ettiği GERÇEK değerlerdir):
 ```bash
 PID=$(pgrep -f "start-standalone" | head -1)
 echo "PID=$PID cwd=$(readlink /proc/$PID/cwd)"   # cwd bu klasör olmalı
-cat /proc/$PID/environ | tr '\0' '\n' | grep -E '^(APP_URL|DB_ENGINE|SQLITE_PATH|PUBLIC_BLOCKS_ADMIN|SMTP_|WXM_|INS_)' | sort > .env
+cat /proc/$PID/environ | tr '\0' '\n' | grep -E '^(NODE_ENV|HOSTNAME|DB_ENGINE|SQLITE_PATH|NEXT_PUBLIC_SITE_URL|PUBLIC_BLOCKS_ADMIN|SMTP_|WXM_|INS_)' | sort > .env
 chmod 600 .env && cat .env
 ```
 

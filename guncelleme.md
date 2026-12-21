@@ -110,6 +110,31 @@ ls -la data/*.sqlite
 `.next/`, `node_modules/`, `src/`, `app/`, `public/`, `scripts/`, `docs/`, `package.json`,
 `guncelleme.md` güncellenir; `data/` dokunulmaz. `npm install` / build **çalıştırılmaz**.
 
+### 4a) `.env` kontrolü (yoksa yeniden oluştur)
+
+```bash
+ls -la .env 2>/dev/null && echo ".env VAR — dokunulmadı" || echo ".env YOK — aşağıdaki şablonla oluştur"
+```
+
+Yoksa (değerler cPanel → Setup Node.js App → Environment Variables listesiyle **birebir**
+aynı yazılmalı — o liste çalışma zamanının gerçek kaynağıdır, .env kanonik kopyadır):
+
+```bash
+cat > .env <<'ENVEOF'
+APP_URL="https://ALANADINIZ"
+DB_ENGINE=sqlite
+SQLITE_PATH="./data/eximera.sqlite"
+PUBLIC_BLOCKS_ADMIN=true
+# SMTP panelde tanımlıysa değerleri panelden alıp aynı yaz:
+#SMTP_HOST=mail.alanadiniz.com
+#SMTP_PORT=587
+#SMTP_SECURE=false
+#SMTP_USER=bildirim@alanadiniz.com
+#SMTP_PASS="xxxxxxxx"
+ENVEOF
+nano .env   # ALANADINIZ + SMTP satırlarını düzenle
+```
+
 ### 5) Start / Stop / Restart — uygulama scriptleriyle (v29+)
 
 Artık uygulama içinde **start / stop / restart / status** scriptleri var
@@ -255,7 +280,8 @@ cat ~/eximera-parts/eximera.part-00 ~/eximera-parts/eximera.part-01 ~/eximera-pa
 sha256sum ~/eximera-prebuilt.zip   # BIRLESTIRME.txt'deki sha ile birebir aynı olmalı
 
 # 3) Yeni klasörü boşalt (subdomain klasöründe varsayılan index.html/cPanel simgeleri olabilir)
-find . -mindepth 1 -maxdepth 1 ! -name '.well-known' -exec rm -rf {} +
+find . -mindepth 1 -maxdepth 1 ! -name '.well-known' ! -name '.env' -exec rm -rf {} +
+#    (.env varsa KORUNUR — kanonik env kaydı; yoksa cPanel panel env listesiyle yeniden oluştur)
 
 # 4) Paketi aç — data/ HARIÇ (admin kendi boş veritabanını KURMAZ, ana app'inki paylaşılır)
 unzip -q ~/eximera-prebuilt.zip -x "data/*"

@@ -135,6 +135,19 @@ ENVEOF
 nano .env   # ALANADINIZ + SMTP satırlarını düzenle
 ```
 
+**Gerçek değerleri canlı süreçten kurtarma** (panel listesi eleleme yerine — uygulama çalışırken
+bir kez koşulur; süreç env'i cPanel'in enjekte ettiği GERÇEK değerlerdir):
+
+```bash
+PID=$(pgrep -f "start-standalone" | head -1)
+echo "PID=$PID cwd=$(readlink /proc/$PID/cwd)"   # cwd bu klasör olmalı
+cat /proc/$PID/environ | tr '\0' '\n' | grep -E '^(APP_URL|DB_ENGINE|SQLITE_PATH|PUBLIC_BLOCKS_ADMIN|SMTP_|WXM_|INS_)' | sort > .env
+chmod 600 .env && cat .env
+```
+
+> Not: uygulama `.env`'i kendisi YÜKLEMEZ (dotenv importu yok) — çalışma zamanı env'i
+> cPanel panelinden gelir; `.env` kanonik kopya + production-check doğrulama hedefidir.
+
 ### 5) Start / Stop / Restart — uygulama scriptleriyle (v29+)
 
 Artık uygulama içinde **start / stop / restart / status** scriptleri var

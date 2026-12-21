@@ -49,8 +49,9 @@ cd /home/eximeras/public_html/eximerasupply
 ```bash
 mkdir -p ~/eximera-yedek-$(date +%F-%H%M)
 cp data/*.sqlite ~/eximera-yedek-$(date +%F-%H%M)/
+cp data/eximera-insurance.db* ~/eximera-yedek-$(date +%F-%H%M)/ 2>/dev/null   # v49+: sigorta DB'si (.db + wal/shm)
 cp -r data/uploads ~/eximera-yedek-$(date +%F-%H%M)/uploads 2>/dev/null
-ls ~/eximera-yedek-$(date +%F-%H%M)/   # → eximera.sqlite wxm.sqlite portal.sqlite (uploads)
+ls ~/eximera-yedek-$(date +%F-%H%M)/   # → eximera.sqlite wxm.sqlite portal.sqlite eximera-insurance.db (uploads)
 ```
 
 ### 2) Parçaları GitHub'dan HOME'a indir + birleştir + doğrula
@@ -157,6 +158,12 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/portal.sqlite');console.log('companies:',db.prepare('SELECT COUNT(*) c FROM companies').get().c,'orders:',db.prepare('SELECT COUNT(*) c FROM orders').get().c,'documents:',db.prepare('SELECT COUNT(*) c FROM documents').get().c,'payments:',db.prepare('SELECT COUNT(*) c FROM payments').get().c)"
 ```
 
+```bash
+# Sigorta DB göçü (v49+): ilk restart'ta otomatik — v60 ile v9 beklenir:
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera-insurance.db');console.log(JSON.stringify(db.prepare('SELECT MAX(version) v FROM schema_migrations').get()), 'status_history:', !!db.prepare(\"SELECT name FROM sqlite_master WHERE name='insurance_status_history'\").get())"
+#   → {"v":9} status_history: true
+```
+
 Tarayıcı kontrolleri:
 1. Portal giriş ekranı açılıyor, **demo butonu yok** (parola zorunlu)
 2. Admin ile giriş → İç Birim Paneli'nde sekmeler: Gelen Talepler, Sipariş Yönetimi,
@@ -164,6 +171,26 @@ Tarayıcı kontrolleri:
 3. Alıcı hesabıyla giriş → Ana Dashboard, Siparişlerim, Sevkiyat, Ödemeler, Belgeler,
    Ürün & Kalite, Destek, Raporlarım
 4. Bir siparişin belgeleri/ödemeleri görünüyor (modüler split göçü veriyi taşımış olmalı)
+
+### 6b) v60 doğrulamaları (FAZ J — Origin guard + subdomain tatbikatı)
+
+```bash
+# Host-içi tam doğrulama (beklenti 16/16 — şema v9 + kritik tablolar):
+node scripts/production-check.mjs
+
+# Subdomain tatbikatı (host kanıtı — c1…c9, beklenti 9/9 PASS):
+BASE_URL=https://ALANADINIZ ADMIN_URL=https://mustafakadiradmin.ALANADINIZ \
+  node scripts/subdomain-drill.mjs
+
+# Origin guard hızlı curl kanıtı (beklenti: 403):
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://ALANADINIZ/api/insurance/integration/jobs/run \
+  -H "Origin: https://kotu-ornek.example" -d '{}'
+```
+
+c4/c9 **401** dönerse: proxy Host/X-Forwarded-Host'u yeniden yazıyor demektir →
+proxy'yi X-Forwarded-Host iletmeye zorlayın ya da `INS_ORIGIN_ENFORCE=1` +
+`INS_EXTRA_ALLOWED_ORIGINS=https://<gerçek-host>` env ekleyin. Oturum/parola/TTL
+politika tablosu + J3 runbook: `docs/CANLIYA-ALMA.md` v60 bölümleri.
 
 ---
 

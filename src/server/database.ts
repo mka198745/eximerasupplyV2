@@ -457,6 +457,13 @@ export class SQLiteStore {
           created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
         CREATE INDEX IF NOT EXISTS idx_ins_policies_ag ON insurance_policies(agency_id, status);
         CREATE INDEX IF NOT EXISTS idx_ins_policies_quote ON insurance_policies(quote_id);
+        CREATE TABLE IF NOT EXISTS insurance_policy_coverages(
+          id TEXT PRIMARY KEY,
+          policy_id TEXT NOT NULL REFERENCES insurance_policies(id) ON DELETE CASCADE,
+          name TEXT NOT NULL, description TEXT,
+          coverage_limit INTEGER, deductible INTEGER, special_terms TEXT,
+          seq INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS idx_ins_pcov ON insurance_policy_coverages(policy_id);
         CREATE TABLE IF NOT EXISTS insurance_rfq_messages(
           id TEXT PRIMARY KEY,
           rfq_id TEXT NOT NULL REFERENCES insurance_rfqs(id) ON DELETE CASCADE,
@@ -1109,90 +1116,6 @@ export class SQLiteStore {
       `);
     }
     if (this.role === 'portal') {
-      // v10 — P3.1 alıcı rol-matrisi + P3.3 alıcı AI kuralları (DB-backed).
-      // buyer_role_permissions override'ları yalnız admin panelinden yazılır; yoksa
-      // portalRouter'daki DEFAULT_BUYER_MATRIX geçerlidir. ai_rules üretici deseniyle
-      // birebir aynıdır (motor kuralı intent'lerden ÖNCE dener).
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS buyer_role_permissions(
-          role TEXT NOT NULL, module TEXT NOT NULL,
-          can_view INTEGER NOT NULL DEFAULT 0, can_edit INTEGER NOT NULL DEFAULT 0,
-          updated_by TEXT, updated_at TEXT,
-          PRIMARY KEY(role, module)
-        );
-        CREATE TABLE IF NOT EXISTS ai_rules(
-          id TEXT PRIMARY KEY, rule_key TEXT UNIQUE,
-          assistant_id TEXT NOT NULL,
-          pattern TEXT NOT NULL,
-          reply TEXT NOT NULL,
-          priority INTEGER NOT NULL DEFAULT 100,
-          enabled INTEGER NOT NULL DEFAULT 1,
-          updated_by TEXT,
-          created_at TEXT NOT NULL, updated_at TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_portal_ai_rules_assistant ON ai_rules(assistant_id, enabled);
-        INSERT OR IGNORE INTO schema_migrations VALUES(10,datetime('now'));
-      `);
-    }
-    if (this.role === 'portal') {
-      // v11 — P3.4 bildirim tercihleri (kullanıcı baz) + P3.5 hesap kilitleme (kalıcı).
-      // portal_notifications.user_id: v11'den itibaren bildirimler KULLANICI bazlı yazılır
-      // (tercihi kapalı kullanıcıya kayıt açılmaz); eski satırlarda user_id NULL — herkes görür.
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS notification_preferences(
-          user_id TEXT NOT NULL, event_key TEXT NOT NULL,
-          in_app INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 1,
-          updated_at TEXT,
-          PRIMARY KEY(user_id, event_key)
-        );
-        CREATE TABLE IF NOT EXISTS login_security(
-          username TEXT PRIMARY KEY,
-          failed_attempts INTEGER NOT NULL DEFAULT 0,
-          locked_until TEXT,
-          last_ip TEXT, last_attempt_at TEXT,
-          unlocked_by TEXT, unlocked_at TEXT
-        );
-        INSERT OR IGNORE INTO schema_migrations VALUES(11,datetime('now'));
-      `);
-      // v10 öncesi DB'lerde portal_notifications'a user_id yok — idempotent ALTER:
-      const notifCols = this.db.prepare("PRAGMA table_info(portal_notifications)").all() as Array<{ name: string }>;
-      if (!notifCols.some(c => c.name === 'user_id')) {
-        this.db.exec('ALTER TABLE portal_notifications ADD COLUMN user_id TEXT');
-      }
-    }
-    if (this.role === 'portal') {
-      // v12 — P3.8: gözetim/numune/lab kayıtları (§5.3G) — kolon bazlı kalitenin ÖTESİNDE
-      // ayrık, denetlenebilir kayıt tabloları. Kayıtları yalnız EXIMERA iç birımı (role='admin')
-      // ekler/günceller; alıcı yalnız kendi siparişlerine ait kayıtları GÖRÜR (uydurma yok).
-      this.db.exec(`
-        CREATE TABLE IF NOT EXISTS quality_inspections(
-          id TEXT PRIMARY KEY, order_id TEXT NOT NULL, company_id TEXT NOT NULL,
-          inspection_type TEXT NOT NULL DEFAULT 'pre_production',
-          status TEXT NOT NULL DEFAULT 'scheduled',
-          inspector TEXT, agency TEXT,
-          scheduled_at TEXT, performed_at TEXT,
-          aql_level TEXT, sample_size INTEGER,
-          passed_qty INTEGER, failed_qty INTEGER,
-          result TEXT, findings TEXT, attachments_note TEXT,
-          created_by TEXT NOT NULL,
-          created_at TEXT NOT NULL, updated_at TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_qi_order ON quality_inspections(order_id, created_at);
-        CREATE INDEX IF NOT EXISTS idx_qi_company ON quality_inspections(company_id, created_at);
-        CREATE TABLE IF NOT EXISTS quality_samples(
-          id TEXT PRIMARY KEY, inspection_id TEXT NOT NULL REFERENCES quality_inspections(id) ON DELETE CASCADE,
-          sample_code TEXT NOT NULL, sample_type TEXT NOT NULL DEFAULT 'retained',
-          size_qty TEXT, drawn_at TEXT, location TEXT,
-          lab_name TEXT, test_method TEXT,
-          result TEXT, result_note TEXT,
-          created_by TEXT NOT NULL,
-          created_at TEXT NOT NULL, updated_at TEXT
-        );
-        CREATE INDEX IF NOT EXISTS idx_qs_inspection ON quality_samples(inspection_id, created_at);
-        INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(12,datetime('now'));
-      `);
-    }
-    if (this.role === 'portal') {
       // FAZ 1: Buyer Portal
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
@@ -1288,6 +1211,90 @@ export class SQLiteStore {
         CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, collection TEXT NOT NULL, owner TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS records_collection ON records(collection,owner,created_at);
       `);
+    if (this.role === 'portal') {
+      // v10 — P3.1 alıcı rol-matrisi + P3.3 alıcı AI kuralları (DB-backed).
+      // buyer_role_permissions override'ları yalnız admin panelinden yazılır; yoksa
+      // portalRouter'daki DEFAULT_BUYER_MATRIX geçerlidir. ai_rules üretici deseniyle
+      // birebir aynıdır (motor kuralı intent'lerden ÖNCE dener).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS buyer_role_permissions(
+          role TEXT NOT NULL, module TEXT NOT NULL,
+          can_view INTEGER NOT NULL DEFAULT 0, can_edit INTEGER NOT NULL DEFAULT 0,
+          updated_by TEXT, updated_at TEXT,
+          PRIMARY KEY(role, module)
+        );
+        CREATE TABLE IF NOT EXISTS ai_rules(
+          id TEXT PRIMARY KEY, rule_key TEXT UNIQUE,
+          assistant_id TEXT NOT NULL,
+          pattern TEXT NOT NULL,
+          reply TEXT NOT NULL,
+          priority INTEGER NOT NULL DEFAULT 100,
+          enabled INTEGER NOT NULL DEFAULT 1,
+          updated_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_portal_ai_rules_assistant ON ai_rules(assistant_id, enabled);
+        INSERT OR IGNORE INTO schema_migrations VALUES(10,datetime('now'));
+      `);
+    }
+    if (this.role === 'portal') {
+      // v11 — P3.4 bildirim tercihleri (kullanıcı baz) + P3.5 hesap kilitleme (kalıcı).
+      // portal_notifications.user_id: v11'den itibaren bildirimler KULLANICI bazlı yazılır
+      // (tercihi kapalı kullanıcıya kayıt açılmaz); eski satırlarda user_id NULL — herkes görür.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS notification_preferences(
+          user_id TEXT NOT NULL, event_key TEXT NOT NULL,
+          in_app INTEGER NOT NULL DEFAULT 1, email INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT,
+          PRIMARY KEY(user_id, event_key)
+        );
+        CREATE TABLE IF NOT EXISTS login_security(
+          username TEXT PRIMARY KEY,
+          failed_attempts INTEGER NOT NULL DEFAULT 0,
+          locked_until TEXT,
+          last_ip TEXT, last_attempt_at TEXT,
+          unlocked_by TEXT, unlocked_at TEXT
+        );
+        INSERT OR IGNORE INTO schema_migrations VALUES(11,datetime('now'));
+      `);
+      // v10 öncesi DB'lerde portal_notifications'a user_id yok — idempotent ALTER:
+      const notifCols = this.db.prepare("PRAGMA table_info(portal_notifications)").all() as Array<{ name: string }>;
+      if (!notifCols.some(c => c.name === 'user_id')) {
+        this.db.exec('ALTER TABLE portal_notifications ADD COLUMN user_id TEXT');
+      }
+    }
+    if (this.role === 'portal') {
+      // v12 — P3.8: gözetim/numune/lab kayıtları (§5.3G) — kolon bazlı kalitenin ÖTESİNDE
+      // ayrık, denetlenebilir kayıt tabloları. Kayıtları yalnız EXIMERA iç birımı (role='admin')
+      // ekler/günceller; alıcı yalnız kendi siparişlerine ait kayıtları GÖRÜR (uydurma yok).
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS quality_inspections(
+          id TEXT PRIMARY KEY, order_id TEXT NOT NULL, company_id TEXT NOT NULL,
+          inspection_type TEXT NOT NULL DEFAULT 'pre_production',
+          status TEXT NOT NULL DEFAULT 'scheduled',
+          inspector TEXT, agency TEXT,
+          scheduled_at TEXT, performed_at TEXT,
+          aql_level TEXT, sample_size INTEGER,
+          passed_qty INTEGER, failed_qty INTEGER,
+          result TEXT, findings TEXT, attachments_note TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_qi_order ON quality_inspections(order_id, created_at);
+        CREATE INDEX IF NOT EXISTS idx_qi_company ON quality_inspections(company_id, created_at);
+        CREATE TABLE IF NOT EXISTS quality_samples(
+          id TEXT PRIMARY KEY, inspection_id TEXT NOT NULL REFERENCES quality_inspections(id) ON DELETE CASCADE,
+          sample_code TEXT NOT NULL, sample_type TEXT NOT NULL DEFAULT 'retained',
+          size_qty TEXT, drawn_at TEXT, location TEXT,
+          lab_name TEXT, test_method TEXT,
+          result TEXT, result_note TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL, updated_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_qs_inspection ON quality_samples(inspection_id, created_at);
+        INSERT OR IGNORE INTO schema_migrations(version,applied_at) VALUES(12,datetime('now'));
+      `);
+    }
     }
   }
 

@@ -42,7 +42,14 @@ taze paket açılır. Böylece eski dosyalarla yeni paket karışmaz.
 ```bash
 source /home/eximeras/nodevenv/public_html/eximerasupply/24/bin/activate
 cd /home/eximeras/public_html/eximerasupply
+node -v   # sürüm yazmalı — "bash: node: command not found" görürsen ortam aktive EDİLMEMİŞ demektir
 ```
+
+> ⚠️ **"bash: node: command not found"** = her yeni terminal oturumunda ortam bir kez
+> aktive edilmeli (yukarıdaki `source ...`). `activate` yoksa / çalışmazsa alternatif:
+> `export PATH=/home/eximeras/nodevenv/public_html/eximerasupply/24/bin:$PATH`
+> (restart/start scriptleri de node'u PATH'ten bulur — aktive etmeden restart boşa çalışır).
+> cPanel Passenger kurulumunda panel alternatifi: cPanel → Setup Node.js App → Restart.
 
 ### 1) Canlı veritabanı yedeği (her zaman, atlamadan)
 

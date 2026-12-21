@@ -718,3 +718,32 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 6. Sandbox kanıtı: 2026-12-20 — `BASE_URL=http://127.0.0.1:3000` ile 9/9 PASS;
    `INS_EXTRA_ALLOWED_ORIGINS=https://izinli-ornek.example` ile yabancı 403 / izinli
    401 ayrıca curl ile kanıtlandı.
+
+# CANLI DEPLOY KAYDI — v60.1 (2026-12-21)
+
+**Paket:** `eximerasupply-prebuilt.zip` · host'a açılan sha `a6c85fcab883c59a2a331714c1faa9e1a30b1439d21e98b3a7ff15f229c5be91`
+**Depo HEAD (arşiv):** `d91ed26` — deploy edilen paketle işlevsel olarak aynı (fark yalnız drill c9 teşhis notu; son paket sha `786e5f3b241a7020682381257cb4230d7d3887833b04676c24610f8552238084`)
+**Kurulumlar:** ANA app (`public_html/eximerasupply`) + ADMIN app (`public_html/mustafakadiradmin`) — aynı zip; admin `data/`'yı symlink ile paylaşır.
+
+## Doğrulama kanıtları (host, 2026-12-21)
+
+- `/api/health` → `ok:true` · ana sayfa 200 · robots.txt tümü disklenmiş
+- Sigorta DB: şema **v9** + `insurance_status_history` ✓ + `insurance_policy_coverages` ✓ · Portal DB: **v12**
+- `production-check.mjs` → **16/16** (`.env` kanonik anahtarlarla yeniden yaratıldıktan sonra)
+- `subdomain-drill.mjs` → **c1–c9 TAMAM (9/9)** — c9 admin güncelleme + restart sonrası 403 (guard admin subdomain'de de aktif)
+- Origin guard curl kanıtı: yabancı Origin POST → **403**
+
+## Günün olayları ve kalıcı çözümleri (arşiv — tekrar yaşanırsa)
+
+1. **Taze-kurulum göç çökmesi** (`no such table: insurance_policy_coverages`, database.ts ensureColumn) → **v60.1 düzeltmesi:** SQLite sigorta v1 bloğuna CREATE eklendi (v50'den beri yalnız router'daki lazy bootstrap'ta vardı) + portal v10-12 göç blokları v1-9 bloklarının önünden v9 sonrasına taşındı. Taze-boot regresyon testi: boş veri dizininde 4 depo tam göç (insurance v9/30 tablo, portal v12/25, ship v6/28, ana v10/7). Commit `15f3730`.
+2. **`bash: node: command not found`** → her terminal oturumunda `source .../24/bin/activate` ritüeli + PATH fallback notu (guncelleme.md 0. adım). Commit `aa76894`.
+3. **Klasör temizliğinde `.env` kaybı** (production-check 3 FAIL; app panel-env ile çalışmaya devam etti — kod .env'i yüklemez) → **4a adımı:** kanonik anahtar listesi (DEPLOY-GUZELHOSTIN §5.4: `NODE_ENV`/`HOSTNAME`/`DB_ENGINE`/`SQLITE_PATH` **mutlak**/`NEXT_PUBLIC_SITE_URL`/`PUBLIC_BLOCKS_ADMIN`; `APP_URL` anahtar değildir) + `/proc/PID/environ` canlı süreçten kurtarma. Commit'ler `4f42d6a`, `5508c61`.
+4. **drill c9 404** = admin app ESKİ KOD çalıştırıyor (jobs/run rotası v59'da eklendi; c8 200 yanıltıcıdır — sayfa rotası eski kodda da vardı) → admin klasör güncellemesi + restart; drill'e teşhis notu. Commit `c32f357`.
+5. **Yedek adımı düzeltmesi:** `cp data/eximera-insurance.db*` eklendi (sigorta DB `.db` uzantılı — `data/*.sqlite` yedek dışı bırakıyordu, v49+'dan beri). Commit `9444e63`.
+6. **ADMIN env kanonik listesi** (guncelleme.md §8a): ADMIN_MODE/ADMIN_SESSION_COOKIE/ADMIN_RP_ID/ADMIN_ORIGIN/ADMIN_ALLOWED_HOSTS/ADMIN_PASSKEY_REQUIRED/DB_ENGINE/SQLITE_PATH — `PUBLIC_BLOCKS_ADMIN` admin'e EKLENMEZ (login 403).
+
+## Host tarafı saklama durumu
+
+- Deploy öncesi yedek: `~/eximera-yedek-2026-12-21-*/` (7 DB + uploads)
+- Kanıt çıktıları: production-check (16/16) + drill (9/9) — ops kaydında
+- Sandbox arşivi: `backups/canli-deploy-2026-12-21/` (7 DB snapshot — paket baseline)

@@ -94,7 +94,8 @@ if (ADMIN_URL) {
     const c8 = await req(ADMIN_URL, 'GET', '/');
     chk(c8.status === 200 || c8.status === 302, 'c8 admin paneli ana sayfa', `GET / → ${c8.status}`);
     const c9 = await req(ADMIN_URL, 'POST', '/api/insurance/integration/jobs/run', { origin: foreign, body: JOBS, hostOverride: ADMIN_URL === base ? (DRILL_HOST || undefined) : undefined });
-    chk(c9.status === 403, 'c9 admin subdomain: yabancı Origin POST → 403', `→ ${c9.status}${c9.status === 401 ? ' ⚠ admin kurulumunda da X-Forwarded-Host iletin' : ''}`);
+    const c9note = c9.status === 401 ? ' ⚠ admin kurulumunda da X-Forwarded-Host iletin' : (c9.status === 404 ? ' ⚠ 404 = admin app ESKİ KOD çalıştırıyor (jobs/run rotası v59\'da eklendi) → admin klasörünü güncelleyip restart edin (guncelleme.md Bölüm 8a)' : '');
+  chk(c9.status === 403, 'c9 admin subdomain: yabancı Origin POST → 403', `→ ${c9.status}${c9note}`);
   } catch (e) {
     chk(false, 'admin host istekleri', e.message);
   }

@@ -16,7 +16,7 @@ import { DatabaseModuleView } from './views/DatabaseModuleView';
 import { BuyerPortalView } from './views/BuyerPortalView';
 import { ShipAgencyView } from './views/ShipAgencyView';
 import { InsuranceAgencyView } from './views/InsuranceAgencyView';
-import { ProducerPortalView, ServicePortalView } from './views/WorkPortalAdminView';
+import { ProducerPortalView } from './views/WorkPortalAdminView';
 import { ApiZeroTrustView } from './views/ApiZeroTrustView';
 import { IconLibraryView } from './views/IconLibraryView';
 import { SystemReportModal } from './components/SystemReportModal';
@@ -374,9 +374,6 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
           )}
           {activeView === 'producer_portal' && (
             <ProducerPortalView initialTab={activeProducerTab} onTabChange={setActiveProducerTab} />
-          )}
-          {activeView === 'service_portal' && (
-            <ServicePortalView />
           )}
           {activeView === 'shipagency_portal' && (
             <ShipAgencyView initialTab={activeShipTab} onTabChange={setActiveShipTab} />

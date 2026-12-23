@@ -1057,7 +1057,6 @@ export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group:
 
 /** Admin panel sekmeleri (Sidebar + index.tsx bu iki bileşeni kullanır) */
 export function ProducerPortalView(props: { initialTab?: string; onTabChange?: (t: string) => void } = {}) { return <WorkPortalAdminView group="uretici" {...props} />; }
-export function ServicePortalView() { return <WorkPortalAdminView group="hizmet" />; }
 
 /* ── P1.8: AI asistan kuralları yönetimi (yalnız EXIMERA iç birımı) ── */
 interface AiRuleRow { id: string; rule_key: string; assistant_id: string; pattern: string; reply: string; priority: number; enabled: number; updated_by: string | null; updated_at: string | null }

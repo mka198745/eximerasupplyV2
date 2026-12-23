@@ -1,6 +1,8 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v49: S1 Sigorta Acenteleri Portalı** — tamamen
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.11: Ana sayfa + admin panel UI revizeleri**
+> (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
+> çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
 > v1 / 9 tablo, 7 rol, audit'li): anonim sigorta RFQ (müşteri kimliği yok, iç notlar
 > acenteye asla görünmez) → paralel acente dağıtımı → teklif (20 branş, ICC/War/Strikes
@@ -18,7 +20,7 @@
 > Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi acente yüzü; admin Gemi
 > Acentesi sekmesi; ship.sqlite şema **v6, 27 tablo** — canlıda ilk restart'ta v1'den
 > sırayla otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27`
+> **sha256:** `a16b99138e5dadfcfdb6012b45fe3115021966aa6a6af03af6568271ad6da3b8`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -79,7 +81,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27
+a16b99138e5dadfcfdb6012b45fe3115021966aa6a6af03af6568271ad6da3b8
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -150,8 +152,13 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # v49 — sigorta portal deposu canlıda otomatik OLUŞUR (şema v1, 9 tablo):
 ls data/eximera-insurance.db
 node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera-insurance.db');console.log('sigorta şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);console.log('sigorta tablolar:',db.prepare(\"SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name<>'schema_migrations' ORDER BY name\").all().map(r=>r.name).join(','))"
-# → sigorta şema: 1
-# → sigorta tablolar: insurance_agencies,insurance_audit,insurance_policies,insurance_policy_coverages,insurance_quote_coverages,insurance_quotes,insurance_rfq_agencies,insurance_rfq_messages,insurance_rfqs
+# → sigorta şema: 9  (v49 yazısındaki '1' ESKİDİR — v50–v60 göçleri boot'ta otomatik)
+# → sigorta tablolar: 29 adet (insurance_agencies,insurance_api_events,insurance_audit,insurance_certificates,
+#   insurance_claim_events,insurance_claims,insurance_coverage_alerts,insurance_documents,insurance_endorsements,
+#   insurance_idempotency,insurance_inbox_events,insurance_job_queue,insurance_notifications,insurance_outbox_events,
+#   insurance_policies,insurance_policy_coverages,insurance_quote_coverages,insurance_quotes,insurance_request_coverages,
+#   insurance_rfq_agencies,insurance_rfq_items,insurance_rfq_messages,insurance_rfqs,insurance_settings,
+#   insurance_shipment_events,insurance_shipments,insurance_status_history,insurance_tasks,insurance_user_prefs)
 
 # Sigorta portal uçları ayakta mı (oturumsuz 401 beklendiği — uçlar korunuyor):
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
@@ -310,7 +317,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine cb2157bfe71c0923598e0b7c973e465304ca949cc3b11ec76497c5c43ef86c27 (v45) olmalı (yeni indirme GEREKMEZ)
+# → yine a16b99138e5dadfcfdb6012b45fe3115021966aa6a6af03af6568271ad6da3b8 (v61.11) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -747,3 +754,49 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 - Deploy öncesi yedek: `~/eximera-yedek-2026-12-21-*/` (7 DB + uploads)
 - Kanıt çıktıları: production-check (16/16) + drill (9/9) — ops kaydında
 - Sandbox arşivi: `backups/canli-deploy-2026-12-21/` (7 DB snapshot — paket baseline)
+
+---
+
+# v61.11 güncellemesi — Ana sayfa + admin panel UI revizeleri (BU DAĞITIM)
+
+> **Kapsam:** v60.1 canlıdan bu yana UI-only revizeler. **Şema göçü YOK, env değişikliği YOK,
+> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `a16b99138e5dadfcfdb6012b45fe3115021966aa6a6af03af6568271ad6da3b8`
+> (kod: b50c948 · paket: 691464b · dal: `arena/34638b0c-eximerasupplyv2`).
+
+## İçerik (v61.1 → v61.11)
+
+1. **Ana sayfa:** uzun açılış paragrafları kaldırıldı (v61.1); "EXİMERA TEDARİK ZİNCİRİ
+   NE İŞ YAPAR" bölüm başlığı kaldırıldı (v61.10); hero logo sembolü (emblem) küçültüldü
+   `clamp(200px,28vw,380px)` → `clamp(150px,20vw,280px)` (v61.11) — rozet, kartlar,
+   bant, wordmark ve tüm diğer oranlar aynen.
+2. **Admin sidebar:** Üretici ▾ / Alıcı ▾ / Gemi ▾ / Sigorta ▾ açılır gruplar (alt
+   sekmeler: 9/9/10/14 — id'ler görünüm içi sekmelerle birebir); **Blog Yönetimi** WXM
+   grubundan ayrılıp bağımsız portal (8 alt sekme); WXM grubu 13 modüle indi;
+   **Hizmet Portalı admin yüzeyi tamamen kaldırıldı** (genel /hizmet portalı ve
+   /api/service uçları CANLIDA DEĞİŞMEDİ — yalnız admin paneldeki sekme/görünüm silindi).
+3. **Görünüm içi sekme şeritleri kaldırıldı:** Üretici + Alıcı (v61.7/8) ve Gemi +
+   Sigorta (v61.9) — sekme geçişi yalnız sidebar'dan; Gemi zili başlık bandının sağ
+   üstüne taşındı (koyu tema varyantı); Sigorta iç atlamaları sidebar senkronuna
+   bağlandı (switchTab).
+
+## Beklenen durumlar (A-6 doğrulamasında)
+
+- portal şema **12** · ship şema **6** · sigorta şema **9** (29 sigorta tablosu —
+  yukarıdaki güncel çıktılarla aynı)
+- `users` sayısı ve portal verileri A-1 yedeğiyle aynı (değişiklik beklenmez)
+
+## v61.11 tarayıcı doğrulaması (A-7/B-8'e EK)
+
+1. Ana sayfa: hero'daki emblem küçük ve orantılı; "NE İŞ YAPAR" başlığı YOK; rozet
+   "EXIMERA TEDARİK ZİNCİRİ" + 3 kart + "Tek Tedarikçi. Tek Fatura…" bandı yerinde.
+2. Admin (kökten 200): WXM ▾ içinde Blog YOK (13 modül); **Blog Yönetimi** bağımsız
+   satır ▾ (8 alt sekme); İŞ PORTALLARI'nda Üretici/Alıcı/Gemi/Sigorta ▾ + **Hizmet
+   Portalı YOK**; dört portal görünümünde iç sekme şeridi YOK; Gemi'de zil başlık
+   bandının sağ üstünde; Sigorta'da poliçe/zeyilname/hasar modallarından atlama
+   yapınca sidebar vurgusu doğru sekmede.
+3. Admin girişi: **orijinal admin parolası + passkey** iki adımlı akış.
+
+## Smoke
+
+- v50 smoke (77/77) GEREKMEZ — v61.x API/şema dokunmadı; yeterli: health 200 +
+  yukarıdaki tarayıcı listesi + bir portal girişi regresyonu.

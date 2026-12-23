@@ -69,7 +69,6 @@ export const ALL_SYSTEM_PAGES: PageConfig[] = [
         content: {
           tagline: 'EXIMERA TEDARİK ZİNCİRİ',
           paragraphs: [
-            'İhtiyacınız olan ürünleri güvenle satın alın. Farklı üreticiler, karmaşık operasyonlar ve çok sayıda tedarikçiyle tek tek uğraşmadan, siparişlerinizin; satın alımından başlayarak tüm süreçleri tedarikçiniz Eximera Tedarik Zinciri üzerinden yönetin.',
             'Her siparişte kalite, rekabetçi fiyat ve zamanında teslimatı bir arada sunuyoruz. Siparişinizin hazırlanmasından depo teslimatına kadar tüm süreç, tek sorumluluk anlayışıyla Eximera Trade güvencesi altında yürütülür.',
             'Uluslararası ürün tedarikinde karşılaşabileceğiniz belirsizlikleri ortadan kaldırıyor, satın alma sürecinizi güvenilir, öngörülebilir ve sürdürülebilir hale getiriyoruz. Siz yalnızca ihtiyacınız olan ürünleri seçin; ürünleriniz, Eximera Trade kalitesi ve güvencesiyle adresinize ulaşsın.',
             'Eximera Tedarik Zinciri, yalnızca ürün satın aldığınız bir firma değil; uzun vadeli tedarik güveninizi inşa eden çözüm ortağınızdır.',

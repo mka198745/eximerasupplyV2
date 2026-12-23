@@ -25,11 +25,15 @@ import { useLanguage } from '../../utils/LanguageContext';
 
 const DEFAULT_HEADING = 'EXİMERA TEDARİK ZİNCİRİ NE İŞ YAPAR';
 const DEFAULT_TAGLINE = 'EXIMERA TEDARİK ZİNCİRİ';
-/* v61 revize: "…tek muhatabız." açılış cümlesi ana sayfadan kaldırıldı (kullanıcı talebi).
- * Eski cümle eski DB/seed içeriğinden gelse bile render edilmez (aşağıdaki filtre). */
-const REMOVED_PARAGRAPH = 'Bizden tedarik etmek istediğiniz ürünler için; Uluslararası geçerli olan bağımsız kalite kontrol raporları, güvenli yükleme gözetimi, gümrükleme, nakliye ve depo teslimatına kadar uzanan tüm süreçte tek muhatabız.';
-const DEFAULT_PARAGRAPHS = [
+/* v61 revize: ana sayfadaki uzun açılış paragrafları kullanıcı talebiyle kaldırıldı
+ * ("…tek muhatabız." ve "İhtiyacınız olan ürünleri güvenle satın alın…").
+ * Kaldırılanlar eski DB/seed içeriğinden gelse bile render edilmez (aşağıdaki filtre);
+ * kapanış blokları konum değil METİN çapasıyla bağlanır — paragraf eksilse kaymaz. */
+const REMOVED_PARAGRAPHS = [
+  'Bizden tedarik etmek istediğiniz ürünler için; Uluslararası geçerli olan bağımsız kalite kontrol raporları, güvenli yükleme gözetimi, gümrükleme, nakliye ve depo teslimatına kadar uzanan tüm süreçte tek muhatabız.',
   'İhtiyacınız olan ürünleri güvenle satın alın. Farklı üreticiler, karmaşık operasyonlar ve çok sayıda tedarikçiyle tek tek uğraşmadan, siparişlerinizin; satın alımından başlayarak tüm süreçleri tedarikçiniz Eximera Tedarik Zinciri üzerinden yönetin.',
+];
+const DEFAULT_PARAGRAPHS = [
   'Her siparişte kalite, rekabetçi fiyat ve zamanında teslimatı bir arada sunuyoruz. Siparişinizin hazırlanmasından depo teslimatına kadar tüm süreç, tek sorumluluk anlayışıyla Eximera Trade güvencesi altında yürütülür.',
   'Uluslararası ürün tedarikinde karşılaşabileceğiniz belirsizlikleri ortadan kaldırıyor, satın alma sürecinizi güvenilir, öngörülebilir ve sürdürülebilir hale getiriyoruz. Siz yalnızca ihtiyacınız olan ürünleri seçin; ürünleriniz, Eximera Trade kalitesi ve güvencesiyle adresinize ulaşsın.',
   'Eximera Tedarik Zinciri, yalnızca ürün satın aldığınız bir firma değil; uzun vadeli tedarik güveninizi inşa eden çözüm ortağınızdır.',
@@ -96,14 +100,15 @@ export function EximeraTradeWhy({ mode = 'turnkey', cms }: { mode?: 'default' | 
   const paragraphsRaw = Array.isArray(cms?.content?.paragraphs) && cms!.content!.paragraphs!.length > 0
     ? cms!.content!.paragraphs!
     : DEFAULT_PARAGRAPHS;
-  // Kaldırılan açılış cümlesi (eski DB/seed içeriğinden gelse bile) her kaynaktan süzülür.
-  const paragraphs = paragraphsRaw.filter((p: string) => p !== REMOVED_PARAGRAPH);
+  // Kaldırılan paragraflar (eski DB/seed içeriğinden gelse bile) her kaynaktan süzülür.
+  const paragraphs = paragraphsRaw.filter((p: string) => !REMOVED_PARAGRAPHS.includes(p));
 
-  // Keep the original paragraphs available for the closing text block.
-  const intro = paragraphs[0];
-  const partner = paragraphs[3] || '';
-  const singleResponsibility = paragraphs[4] || 'Tek Tedarikçi. Tek Fatura. Tek Muhatap. Tek Sorumluluk.';
-  const globalVision = paragraphs[5] || '';
+  // Kapanış blokları metin çapasıyla bağlanır (konum kaymasından bağımsız).
+  const partner = paragraphs.find((p: string) => p.startsWith('Eximera Tedarik Zinciri, yalnızca'))
+    || 'Eximera Tedarik Zinciri, yalnızca ürün satın aldığınız bir firma değil; uzun vadeli tedarik güveninizi inşa eden çözüm ortağınızdır.';
+  const singleResponsibility = paragraphs.find((p: string) => p.startsWith('Tek Tedarikçi. Tek Fatura'))
+    || 'Tek Tedarikçi. Tek Fatura. Tek Muhatap. Tek Sorumluluk.';
+  const globalVision = paragraphs.find((p: string) => p.startsWith('Uluslararası arenada iş yapmak')) || '';
 
   return (
     <section className={cn('py-24 md:py-28 relative overflow-hidden', isLight ? 'bg-slate-50' : 'bg-slate-950')}>
@@ -137,14 +142,7 @@ export function EximeraTradeWhy({ mode = 'turnkey', cms }: { mode?: 'default' | 
           )}
         </AnimatedSection>
 
-        {/* Intro paragraph — emphasized with the same gradient treatment as the tagline */}
-        <AnimatedSection direction="up" delay={150} className="mt-10 md:mt-14">
-          <p className="relative text-xl md:text-2xl lg:text-3xl font-black tracking-tight leading-tight max-w-4xl">
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-500">
-              {t(intro)}
-            </span>
-          </p>
-        </AnimatedSection>
+        {/* (v61) Öne çıkan uzun açılış paragrafı kaldırıldı — bölüm başlık + kartlar + bant + kapanışla akar */}
 
         {/* Benefit cards */}
         <div className="mt-16 lg:mt-20 grid grid-cols-1 md:grid-cols-3 gap-6">

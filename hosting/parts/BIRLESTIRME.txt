@@ -5,7 +5,7 @@ Birleştirme (3 parça):
   cat eximera.part-00 eximera.part-01 eximera.part-02 > eximerasupply-prebuilt.zip
 
 Bütünlük doğrulama (sha256):
-  7a9c79888b536e7a31bc26c8d8b56bf91fa2b099e8e6a546d562359ddb9eb893
+  e5a7c83432ea0919042d9cf2414f742e40428904e96c1e08390b898660f44a25
 
 Ardından: unzip -q eximerasupply-prebuilt.zip -x "data/*"  (canlı veriyi korur)
 Kurulum: docs/DEPLOY-GUZELHOSTIN.md + guncelleme.md (en güncel BÖLÜM)

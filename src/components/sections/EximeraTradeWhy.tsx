@@ -25,8 +25,10 @@ import { useLanguage } from '../../utils/LanguageContext';
 
 const DEFAULT_HEADING = 'EXİMERA TEDARİK ZİNCİRİ NE İŞ YAPAR';
 const DEFAULT_TAGLINE = 'EXIMERA TEDARİK ZİNCİRİ';
+/* v61 revize: "…tek muhatabız." açılış cümlesi ana sayfadan kaldırıldı (kullanıcı talebi).
+ * Eski cümle eski DB/seed içeriğinden gelse bile render edilmez (aşağıdaki filtre). */
+const REMOVED_PARAGRAPH = 'Bizden tedarik etmek istediğiniz ürünler için; Uluslararası geçerli olan bağımsız kalite kontrol raporları, güvenli yükleme gözetimi, gümrükleme, nakliye ve depo teslimatına kadar uzanan tüm süreçte tek muhatabız.';
 const DEFAULT_PARAGRAPHS = [
-  'Bizden tedarik etmek istediğiniz ürünler için; Uluslararası geçerli olan bağımsız kalite kontrol raporları, güvenli yükleme gözetimi, gümrükleme, nakliye ve depo teslimatına kadar uzanan tüm süreçte tek muhatabız.',
   'İhtiyacınız olan ürünleri güvenle satın alın. Farklı üreticiler, karmaşık operasyonlar ve çok sayıda tedarikçiyle tek tek uğraşmadan, siparişlerinizin; satın alımından başlayarak tüm süreçleri tedarikçiniz Eximera Tedarik Zinciri üzerinden yönetin.',
   'Her siparişte kalite, rekabetçi fiyat ve zamanında teslimatı bir arada sunuyoruz. Siparişinizin hazırlanmasından depo teslimatına kadar tüm süreç, tek sorumluluk anlayışıyla Eximera Trade güvencesi altında yürütülür.',
   'Uluslararası ürün tedarikinde karşılaşabileceğiniz belirsizlikleri ortadan kaldırıyor, satın alma sürecinizi güvenilir, öngörülebilir ve sürdürülebilir hale getiriyoruz. Siz yalnızca ihtiyacınız olan ürünleri seçin; ürünleriniz, Eximera Trade kalitesi ve güvencesiyle adresinize ulaşsın.',
@@ -91,15 +93,17 @@ export function EximeraTradeWhy({ mode = 'turnkey', cms }: { mode?: 'default' | 
   const isLight = theme === 'light';
   const heading = cms?.title || DEFAULT_HEADING;
   const tagline = cms?.content?.tagline || DEFAULT_TAGLINE;
-  const paragraphs = Array.isArray(cms?.content?.paragraphs) && cms!.content!.paragraphs!.length > 0
+  const paragraphsRaw = Array.isArray(cms?.content?.paragraphs) && cms!.content!.paragraphs!.length > 0
     ? cms!.content!.paragraphs!
     : DEFAULT_PARAGRAPHS;
+  // Kaldırılan açılış cümlesi (eski DB/seed içeriğinden gelse bile) her kaynaktan süzülür.
+  const paragraphs = paragraphsRaw.filter((p: string) => p !== REMOVED_PARAGRAPH);
 
   // Keep the original paragraphs available for the closing text block.
   const intro = paragraphs[0];
-  const partner = paragraphs[4] || '';
-  const singleResponsibility = paragraphs[5] || 'Tek Tedarikçi. Tek Fatura. Tek Muhatap. Tek Sorumluluk.';
-  const globalVision = paragraphs[6] || '';
+  const partner = paragraphs[3] || '';
+  const singleResponsibility = paragraphs[4] || 'Tek Tedarikçi. Tek Fatura. Tek Muhatap. Tek Sorumluluk.';
+  const globalVision = paragraphs[5] || '';
 
   return (
     <section className={cn('py-24 md:py-28 relative overflow-hidden', isLight ? 'bg-slate-50' : 'bg-slate-950')}>

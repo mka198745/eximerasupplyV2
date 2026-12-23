@@ -401,7 +401,7 @@ function OrderDetailModal({ order, onClose, flash }: { order: OrderRow; onClose:
   );
 }
 
-export function BuyerPortalView() {
+export function BuyerPortalView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
   const [tab, setTab] = useState<'ozet' | 'firmalar' | 'talepler' | 'siparisler' | 'faaliyetler' | 'yetkiler' | 'ai' | 'guvenlik' | 'ogrenme'>('ozet');
   const [stats, setStats] = useState<MeStats | null>(null);
   const [error, setError] = useState('');
@@ -413,6 +413,14 @@ export function BuyerPortalView() {
   const [cTotalPages, setCTotalPages] = useState(1);
   const [cQuery, setCQuery] = useState('');
   const [showNewCompany, setShowNewCompany] = useState(false);
+
+  const switchTab = (t: typeof tab) => { setTab(t); onTabChange?.(t); };
+
+  // Sidebar açılır listesinden gelen alt sekme seçimi
+  useEffect(() => {
+    if (initialTab && ['ozet', 'firmalar', 'talepler', 'siparisler', 'faaliyetler', 'yetkiler', 'ai', 'guvenlik', 'ogrenme'].includes(initialTab)) setTab(initialTab as typeof tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
   const [usersCompany, setUsersCompany] = useState<CompanyRow | null>(null);
   const [detailReq, setDetailReq] = useState<RequestRow | null>(null);
   const [detailOrder, setDetailOrder] = useState<OrderRow | null>(null);
@@ -510,7 +518,7 @@ export function BuyerPortalView() {
       {/* Sekmeler */}
       <div className="flex flex-wrap gap-2">
         {TABS.map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setTab(id)}
+          <button key={id} onClick={() => switchTab(id)}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
             <Icon size={15} /> {label}
           </button>

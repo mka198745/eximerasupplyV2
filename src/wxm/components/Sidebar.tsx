@@ -36,7 +36,9 @@ import {
   Factory,
   Truck,
   Anchor,
-  Layers
+  Layers,
+  Lock,
+  Lightbulb
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -48,6 +50,8 @@ interface SidebarProps {
   blogEnabled?: boolean;
   activeProducerTab?: string;
   setActiveProducerTab?: (tab: string) => void;
+  activeBuyerTab?: string;
+  setActiveBuyerTab?: (tab: string) => void;
 }
 
 /** WXM modül id'leri — aktif görünüm bu listedeyse grup otomatik açılır */
@@ -61,11 +65,14 @@ export function Sidebar({
   setActiveBlogTab,
   blogEnabled = true,
   activeProducerTab = 'ozet',
-  setActiveProducerTab
+  setActiveProducerTab,
+  activeBuyerTab = 'ozet',
+  setActiveBuyerTab
 }: SidebarProps) {
   const [isWxmExpanded, setIsWxmExpanded] = useState(true);
   const [isBlogExpanded, setIsBlogExpanded] = useState(true);
   const [isProducerExpanded, setIsProducerExpanded] = useState(false);
+  const [isBuyerExpanded, setIsBuyerExpanded] = useState(false);
 
   const blogSubItems = [
     { id: 'posts', label: 'Tüm Yazılar', icon: List },
@@ -160,6 +167,36 @@ export function Sidebar({
     setActiveView('producer_portal');
     if (setActiveProducerTab) {
       setActiveProducerTab(subId);
+    }
+  };
+
+  /* v61 — Alıcı Portalı: Üretici Portalı deseniyle açılır grup (9 alt sekme;
+   * id'ler BuyerPortalView iç sekme id'leriyle birebir) */
+  const buyerSubItems = [
+    { id: 'ozet', label: 'Özet', icon: Activity },
+    { id: 'firmalar', label: 'Firmalar', icon: Building2 },
+    { id: 'talepler', label: 'Teklif Talepleri', icon: FileText },
+    { id: 'siparisler', label: 'Siparişler', icon: ClipboardList },
+    { id: 'faaliyetler', label: 'Faaliyetler', icon: List },
+    { id: 'yetkiler', label: 'Yetki Matrisi', icon: ShieldCheck },
+    { id: 'ai', label: 'AI Kuralları', icon: Bot },
+    { id: 'guvenlik', label: 'Güvenlik', icon: Lock },
+    { id: 'ogrenme', label: 'Öğrenme', icon: Lightbulb }
+  ];
+
+  const handleParentBuyerClick = () => {
+    if (activeView !== 'buyer_portal') {
+      setActiveView('buyer_portal');
+      setIsBuyerExpanded(true);
+    } else {
+      setIsBuyerExpanded((prev) => !prev);
+    }
+  };
+
+  const handleSubBuyerClick = (subId: string) => {
+    setActiveView('buyer_portal');
+    if (setActiveBuyerTab) {
+      setActiveBuyerTab(subId);
     }
   };
 
@@ -329,6 +366,90 @@ export function Sidebar({
         {portalItems.map((item) => {
           const IconComponent = item.icon;
           const isMainActive = activeView === item.id;
+
+          if (item.id === 'buyer_portal') {
+            return (
+              <div key={item.id} className="space-y-1">
+                {/* Parent Menu Item */}
+                <button
+                  onClick={handleParentBuyerClick}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    isMainActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <IconComponent
+                      size={18}
+                      className={cn(
+                        "transition-transform duration-200 group-hover:scale-110",
+                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                          isMainActive ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {isBuyerExpanded ? (
+                      <ChevronDown
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Sub Menu Items (Accordion) */}
+                {isBuyerExpanded && (
+                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                    {buyerSubItems.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = isMainActive && activeBuyerTab === sub.id;
+
+                      return (
+                        <button
+                          key={sub.id}
+                          onClick={() => handleSubBuyerClick(sub.id)}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                            isSubActive
+                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                          )}
+                        >
+                          <SubIcon
+                            size={14}
+                            className={cn(
+                              isSubActive
+                                ? "text-blue-600 dark:text-blue-400"
+                                : "text-slate-400 dark:text-slate-500"
+                            )}
+                          />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
 
           if (item.id === 'producer_portal') {
             return (

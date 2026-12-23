@@ -95,12 +95,20 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
   );
 }
 
-export function ShipAgencyView() {
-  const [tab, setTab] = useState<'ozet' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
+export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
+  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
   const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
   const flash = (m: string, err = false) => { if (err) setError(m); else { setFlashMsg(m); setError(''); setTimeout(() => setFlashMsg(''), 3500); } };
+
+  const switchTab = (t: typeof tab) => { setTab(t); onTabChange?.(t); };
+
+  // Sidebar açılır listesinden gelen alt sekme seçimi
+  useEffect(() => {
+    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
 
   const [dash, setDash] = useState<{ stats: Record<string, number>; recentRfqs: Record<string, unknown>[]; recentOps: Record<string, unknown>[] } | null>(null);
 
@@ -111,7 +119,7 @@ export function ShipAgencyView() {
   useEffect(() => { loadDash(); }, [loadDash]);
 
   const TABS: [typeof tab, string, typeof Building2][] = [
-    ['ozet', 'Özet', Activity], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
+    ['ozet', 'Özet', Activity], ['bildirimler', 'Bildirimler', Mail], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
     ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['belgeler', 'Belgeler', Files],
     ['finans', 'Finans (PDA/FDA)', Wallet], ['zeka', 'Maritime Intelligence', Radar], ['faaliyetler', 'Faaliyetler', ClipboardList],
   ];
@@ -129,17 +137,19 @@ export function ShipAgencyView() {
 
       <div className="flex flex-wrap gap-2">
         {TABS.map(([id, label, Icon]) => (
-          <button key={id} onClick={() => setTab(id)}
+          <button key={id} onClick={() => switchTab(id)}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
             <Icon size={15} /> {label}
           </button>
         ))}
         <div className="ml-auto"><NotificationsBell onOpen={() => setNotifOpen(true)} /></div>
       </div>
-      {notifOpen && <NotificationsPanel onClose={() => setNotifOpen(false)} flash={flash} />}
+      {notifOpen && <NotificationsModal onClose={() => setNotifOpen(false)} flash={flash} />}
 
       {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
       {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}
+
+      {tab === 'bildirimler' && <div className="bg-white dark:bg-slate-950 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 space-y-3"><NotificationsPanel flash={flash} inline /></div>}
 
       {tab === 'ozet' && dash && (
         <div className="space-y-4">
@@ -164,7 +174,7 @@ export function ShipAgencyView() {
       )}
 
       {tab === 'acenteler' && <AgenciesTab flash={flash} />}
-      {tab === 'rfq' && <RfqTab flash={flash} onGoCompare={() => setTab('teklifler')} />}
+      {tab === 'rfq' && <RfqTab flash={flash} onGoCompare={() => switchTab('teklifler')} />}
       {tab === 'teklifler' && <CompareTab flash={flash} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
       {tab === 'belgeler' && <DocsTab flash={flash} />}
@@ -1105,7 +1115,7 @@ function NotificationsBell({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function NotificationsPanel({ onClose, flash }: { onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+function NotificationsPanel({ onClose, flash, inline = false }: { onClose?: () => void; flash: (m: string, err?: boolean) => void; inline?: boolean }) {
   const [rows, setRows] = useState<Record<string, any>[] | null>(null);
   const [unread, setUnread] = useState(0);
   const [showPrefs, setShowPrefs] = useState(false);
@@ -1126,12 +1136,11 @@ function NotificationsPanel({ onClose, flash }: { onClose: () => void; flash: (m
       if (prefs) setPrefs(prefs.map(p => p.event === event ? { ...p, [key]: val } : p));
     } catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
   };
-  return (
-    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-950 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-3">
+  const inner = (
+    <>
         <div className="flex items-center justify-between">
           <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">Bildirim Merkezi {unread > 0 && <span className="ml-2 text-xs font-bold px-2 py-0.5 rounded-full bg-red-500 text-white">{unread} okunmamış</span>}</h3>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>
+          {!inline && <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><X size={18} /></button>}
         </div>
         <div className="flex items-center gap-2">
           <button onClick={() => markRead()} disabled={unread === 0} className="text-[11px] font-bold px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300 disabled:opacity-40">Tümünü okundu işaretle</button>
@@ -1163,7 +1172,17 @@ function NotificationsPanel({ onClose, flash }: { onClose: () => void; flash: (m
             </div>
           ))}
         </div>
-        <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">Kapat</button></div>
+        {!inline && <div className="flex justify-end"><button onClick={onClose} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-600 dark:text-slate-300">Kapat</button></div>}
+    </>
+  );
+  return inner;
+}
+
+function NotificationsModal({ onClose, flash }: { onClose: () => void; flash: (m: string, err?: boolean) => void }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div className="bg-white dark:bg-slate-950 rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 space-y-3">
+        <NotificationsPanel flash={flash} onClose={onClose} />
       </div>
     </div>
   );

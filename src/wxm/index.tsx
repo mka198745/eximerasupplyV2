@@ -112,6 +112,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
   const [isAdminProfileOpen, setIsAdminProfileOpen] = useState(false);
   const [activeProducerTab, setActiveProducerTab] = useState<string>('ozet');
   const [activeBuyerTab, setActiveBuyerTab] = useState<string>('ozet');
+  const [activeShipTab, setActiveShipTab] = useState<string>('ozet');
   const [activeBlogTab, setActiveBlogTab] = useState<'posts' | 'editor' | 'categories' | 'tags' | 'appearance' | 'plugins' | 'settings' | 'database'>('posts');
   const [themes] = useState<ThemeConfig[]>(() => {
     const saved = databaseState.getItem('wxm_themes');
@@ -350,6 +351,8 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         setActiveProducerTab={setActiveProducerTab}
         activeBuyerTab={activeBuyerTab}
         setActiveBuyerTab={setActiveBuyerTab}
+        activeShipTab={activeShipTab}
+        setActiveShipTab={setActiveShipTab}
       />
 
       <div className="flex-1 flex flex-col min-w-0">
@@ -373,7 +376,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
             <ServicePortalView />
           )}
           {activeView === 'shipagency_portal' && (
-            <ShipAgencyView />
+            <ShipAgencyView initialTab={activeShipTab} onTabChange={setActiveShipTab} />
           )}
           {activeView === 'insurance_portal' && (
             <InsuranceAgencyView />

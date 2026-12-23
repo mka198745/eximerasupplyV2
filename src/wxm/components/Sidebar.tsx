@@ -38,7 +38,13 @@ import {
   Anchor,
   Layers,
   Lock,
-  Lightbulb
+  Lightbulb,
+  Bell,
+  Trophy,
+  Ship,
+  Files,
+  Wallet,
+  Radar
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -52,6 +58,8 @@ interface SidebarProps {
   setActiveProducerTab?: (tab: string) => void;
   activeBuyerTab?: string;
   setActiveBuyerTab?: (tab: string) => void;
+  activeShipTab?: string;
+  setActiveShipTab?: (tab: string) => void;
 }
 
 /** WXM modül id'leri — aktif görünüm bu listedeyse grup otomatik açılır */
@@ -67,12 +75,15 @@ export function Sidebar({
   activeProducerTab = 'ozet',
   setActiveProducerTab,
   activeBuyerTab = 'ozet',
-  setActiveBuyerTab
+  setActiveBuyerTab,
+  activeShipTab = 'ozet',
+  setActiveShipTab
 }: SidebarProps) {
   const [isWxmExpanded, setIsWxmExpanded] = useState(true);
   const [isBlogExpanded, setIsBlogExpanded] = useState(true);
   const [isProducerExpanded, setIsProducerExpanded] = useState(false);
   const [isBuyerExpanded, setIsBuyerExpanded] = useState(false);
+  const [isShipExpanded, setIsShipExpanded] = useState(false);
 
   const blogSubItems = [
     { id: 'posts', label: 'Tüm Yazılar', icon: List },
@@ -197,6 +208,37 @@ export function Sidebar({
     setActiveView('buyer_portal');
     if (setActiveBuyerTab) {
       setActiveBuyerTab(subId);
+    }
+  };
+
+  /* v61 — Gemi Acentesi: Üretici/Alıcı deseniyle açılır grup (10 alt sekme;
+   * id'ler ShipAgencyView iç sekme id'leriyle birebir) */
+  const shipSubItems = [
+    { id: 'ozet', label: 'Özet', icon: Activity },
+    { id: 'bildirimler', label: 'Bildirimler', icon: Bell },
+    { id: 'acenteler', label: 'Acenteler', icon: Building2 },
+    { id: 'rfq', label: 'RFQ Talepleri', icon: FileText },
+    { id: 'teklifler', label: 'Teklif Karşılaştırma', icon: Trophy },
+    { id: 'operasyonlar', label: 'Operasyonlar', icon: Ship },
+    { id: 'belgeler', label: 'Belgeler', icon: Files },
+    { id: 'finans', label: 'Finans (PDA/FDA)', icon: Wallet },
+    { id: 'zeka', label: 'Maritime Intelligence', icon: Radar },
+    { id: 'faaliyetler', label: 'Faaliyetler', icon: ClipboardList }
+  ];
+
+  const handleParentShipClick = () => {
+    if (activeView !== 'shipagency_portal') {
+      setActiveView('shipagency_portal');
+      setIsShipExpanded(true);
+    } else {
+      setIsShipExpanded((prev) => !prev);
+    }
+  };
+
+  const handleSubShipClick = (subId: string) => {
+    setActiveView('shipagency_portal');
+    if (setActiveShipTab) {
+      setActiveShipTab(subId);
     }
   };
 
@@ -426,6 +468,90 @@ export function Sidebar({
                         <button
                           key={sub.id}
                           onClick={() => handleSubBuyerClick(sub.id)}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                            isSubActive
+                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                          )}
+                        >
+                          <SubIcon
+                            size={14}
+                            className={cn(
+                              isSubActive
+                                ? "text-blue-600 dark:text-blue-400"
+                                : "text-slate-400 dark:text-slate-500"
+                            )}
+                          />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (item.id === 'shipagency_portal') {
+            return (
+              <div key={item.id} className="space-y-1">
+                {/* Parent Menu Item */}
+                <button
+                  onClick={handleParentShipClick}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    isMainActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <IconComponent
+                      size={18}
+                      className={cn(
+                        "transition-transform duration-200 group-hover:scale-110",
+                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                          isMainActive ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {isShipExpanded ? (
+                      <ChevronDown
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Sub Menu Items (Accordion) */}
+                {isShipExpanded && (
+                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                    {shipSubItems.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = isMainActive && activeShipTab === sub.id;
+
+                      return (
+                        <button
+                          key={sub.id}
+                          onClick={() => handleSubShipClick(sub.id)}
                           className={cn(
                             "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
                             isSubActive

@@ -363,11 +363,6 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
 
       {flash && <div className={cn('rounded-lg border px-4 py-2 text-sm', flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800')}>{flash.text}</div>}
 
-      <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
-        {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar'], ['entegrasyon', 'Core Entegrasyon'], ['raporlar', 'Raporlar'], ['belgeler', 'Belgeler'], ['sistem', 'Sistem Ayarları']] as const).map(([k, l]) => (
-          <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => switchTab(k)}>{l}</button>
-        ))}
-      </div>
 
       {tab === 'ozet' && dash && (
         <div className="space-y-4">
@@ -790,7 +785,7 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
                       try {
                         const r = await apiRequest(`/api/insurance/policies/${policyDetail.id}/renew`, { method: 'POST', body: '{}' }) as { id: string; rfqNo: string };
                         notify('ok', `Yenileme talebi açıldı: ${r.rfqNo}`);
-                        setPolicyDetail(null); setDetail(null); setTab('talepler');
+                        setPolicyDetail(null); setDetail(null); switchTab('talepler');
                         await load(); await openDetail(r.id);
                       } catch (e) { notify('err', e instanceof Error ? e.message : 'Yenileme hatası'); }
                     })();
@@ -1151,7 +1146,7 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
             <label className="mt-2 block text-xs font-semibold text-slate-600">Bitiş Tarihi *<input type="date" className={cn(inp, 'mt-0.5')} value={policyModal.endDate} onChange={e => setPolicyModal({ ...policyModal, endDate: e.target.value })} /></label>
             <div className="mt-4 flex justify-end gap-2">
               <button className={cn(btn, 'border border-slate-300')} onClick={() => setPolicyModal(null)}>Vazgeç</button>
-              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/policies', { method: 'POST', body: JSON.stringify({ quoteId: policyModal.quote.id, startDate: policyModal.startDate, endDate: policyModal.endDate }) }); setPolicyModal(null); setTab('policeler'); }, 'Poliçe talimatı açıldı — acente bilgileri girecek, EXIMERA düzenleyecek')}>Poliçe Talimatı Aç</button>
+              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest('/api/insurance/policies', { method: 'POST', body: JSON.stringify({ quoteId: policyModal.quote.id, startDate: policyModal.startDate, endDate: policyModal.endDate }) }); setPolicyModal(null); switchTab('policeler'); }, 'Poliçe talimatı açıldı — acente bilgileri girecek, EXIMERA düzenleyecek')}>Poliçe Talimatı Aç</button>
             </div>
           </div>
         </div>
@@ -1174,7 +1169,7 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button className={cn(btn, 'border border-slate-300')} onClick={() => setEndorseModalOpen(false)}>Vazgeç</button>
-              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest(`/api/insurance/policies/${policyDetail.id}/endorsements`, { method: 'POST', body: JSON.stringify({ ...endorseForm, extraPremium: endorseForm.extraPremium || undefined }) }); setEndorseModalOpen(false); setTab('zeyilname'); }, 'Zeyilname talebi kaydedildi — acente belge yükleyecek')}>Zeyilname Talebi Aç</button>
+              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest(`/api/insurance/policies/${policyDetail.id}/endorsements`, { method: 'POST', body: JSON.stringify({ ...endorseForm, extraPremium: endorseForm.extraPremium || undefined }) }); setEndorseModalOpen(false); switchTab('zeyilname'); }, 'Zeyilname talebi kaydedildi — acente belge yükleyecek')}>Zeyilname Talebi Aç</button>
             </div>
           </div>
         </div>
@@ -1197,7 +1192,7 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button className={cn(btn, 'border border-slate-300')} onClick={() => setClaimModalOpen(false)}>Vazgeç</button>
-              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest(`/api/insurance/policies/${policyDetail.id}/claims`, { method: 'POST', body: JSON.stringify({ ...claimForm, estimatedAmount: claimForm.estimatedAmount || undefined }) }); setClaimModalOpen(false); setTab('hasar'); }, 'Hasar bildirimi kaydedildi')}>Hasar Bildir</button>
+              <button className={cn(btn, 'bg-blue-700 text-white hover:bg-blue-600')} onClick={() => act(async () => { await apiRequest(`/api/insurance/policies/${policyDetail.id}/claims`, { method: 'POST', body: JSON.stringify({ ...claimForm, estimatedAmount: claimForm.estimatedAmount || undefined }) }); setClaimModalOpen(false); switchTab('hasar'); }, 'Hasar bildirimi kaydedildi')}>Hasar Bildir</button>
             </div>
           </div>
         </div>
@@ -1465,7 +1460,7 @@ export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: 
             <p className="mb-2 flex items-center gap-1.5 text-sm font-bold text-slate-700"><Plug className="h-4 w-4" /> Core Entegrasyonu — özet</p>
             <p className="text-sm text-slate-600"><b>Durum:</b> {sysInfo.integration.enabled ? 'açık' : 'kapalı'} · <b>Mod:</b> {sysInfo.integration.mode} · <b>Sır:</b> {sysInfo.integration.hasSecret ? 'tanımlı' : 'yok'}</p>
             <p className="text-sm text-slate-600"><b>Core URL:</b> {sysInfo.integration.coreUrl || '—'} · <b>Replay:</b> {sysInfo.integration.replayWindowSec} sn · <b>Maks deneme:</b> {sysInfo.integration.maxAttempts}</p>
-            <button className={cn(btn, 'mt-2 border border-slate-300')} onClick={() => setTab('entegrasyon')}>Entegrasyon sekmesine git</button>
+            <button className={cn(btn, 'mt-2 border border-slate-300')} onClick={() => switchTab('entegrasyon')}>Entegrasyon sekmesine git</button>
           </div>
           <div className={card}>
             <p className="mb-2 text-sm font-bold text-slate-700">Numara Serileri (deterministik EXM-…-2026-NNNNNN)</p>

@@ -118,12 +118,6 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
   }, []);
   useEffect(() => { loadDash(); }, [loadDash]);
 
-  const TABS: [typeof tab, string, typeof Building2][] = [
-    ['ozet', 'Özet', Activity], ['bildirimler', 'Bildirimler', Mail], ['acenteler', 'Acenteler', Building2], ['rfq', 'RFQ Talepleri', FileText],
-    ['teklifler', 'Teklif Karşılaştırma', Trophy], ['operasyonlar', 'Operasyonlar', Ship], ['belgeler', 'Belgeler', Files],
-    ['finans', 'Finans (PDA/FDA)', Wallet], ['zeka', 'Maritime Intelligence', Radar], ['faaliyetler', 'Faaliyetler', ClipboardList],
-  ];
-
   return (
     <div className="space-y-6 select-none">
       <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-br from-[#0B1F3A] via-slate-900 to-blue-950 border border-slate-800 text-white shadow-xl shadow-black/30">
@@ -133,16 +127,9 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
           <h1 className="text-2xl font-extrabold tracking-tight">Acente Ağı · RFQ · Operasyonlar</h1>
           <p className="text-sm text-slate-300">Uluslararası gemi acentelerini açın, fiyat taleplerini dağıtın, teklifleri karşılaştırın, operasyonları merkezi panelinden izleyin.</p>
         </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {TABS.map(([id, label, Icon]) => (
-          <button key={id} onClick={() => switchTab(id)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-        <div className="ml-auto"><NotificationsBell onOpen={() => setNotifOpen(true)} /></div>
+        <div className="absolute top-5 right-5 z-20">
+          <NotificationsBell onOpen={() => setNotifOpen(true)} dark />
+        </div>
       </div>
       {notifOpen && <NotificationsModal onClose={() => setNotifOpen(false)} flash={flash} />}
 
@@ -1101,14 +1088,14 @@ function IntelligenceTab({ flash }: { flash: (m: string, err?: boolean) => void 
 const SEVERITY_LABELS: Record<string, string> = { info: 'Bilgi', warning: 'Uyarı', critical: 'Kritik' };
 const severityCls = (sv: string) => sv === 'critical' ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20' : sv === 'warning' ? 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-500/10 dark:text-amber-400 dark:border-amber-500/20' : 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400 dark:border-blue-500/20';
 
-function NotificationsBell({ onOpen }: { onOpen: () => void }) {
+function NotificationsBell({ onOpen, dark = false }: { onOpen: () => void; dark?: boolean }) {
   const [unread, setUnread] = useState(0);
   const load = useCallback(async () => {
     try { setUnread(Number((await apiRequest('/api/shipagency/notifications?limit=5')).unread) || 0); } catch { /* sessiz */ }
   }, []);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   return (
-    <button onClick={onOpen} className="relative flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900" title="Bildirimler">
+    <button onClick={onOpen} className={`relative flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-bold ${dark ? 'border-white/25 bg-white/10 text-white hover:bg-white/20' : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`} title="Bildirimler">
       <Bell size={15} /> Bildirimler
       {unread > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-red-500 text-white text-[10px] font-extrabold flex items-center justify-center">{unread > 99 ? '99+' : unread}</span>}
     </button>

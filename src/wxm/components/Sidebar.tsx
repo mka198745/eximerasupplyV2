@@ -44,7 +44,9 @@ import {
   Ship,
   Files,
   Wallet,
-  Radar
+  Radar,
+  AlertTriangle,
+  BadgeCheck
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -60,6 +62,8 @@ interface SidebarProps {
   setActiveBuyerTab?: (tab: string) => void;
   activeShipTab?: string;
   setActiveShipTab?: (tab: string) => void;
+  activeInsuranceTab?: string;
+  setActiveInsuranceTab?: (tab: string) => void;
 }
 
 /** WXM modül id'leri — aktif görünüm bu listedeyse grup otomatik açılır */
@@ -77,13 +81,16 @@ export function Sidebar({
   activeBuyerTab = 'ozet',
   setActiveBuyerTab,
   activeShipTab = 'ozet',
-  setActiveShipTab
+  setActiveShipTab,
+  activeInsuranceTab = 'ozet',
+  setActiveInsuranceTab
 }: SidebarProps) {
   const [isWxmExpanded, setIsWxmExpanded] = useState(true);
   const [isBlogExpanded, setIsBlogExpanded] = useState(true);
   const [isProducerExpanded, setIsProducerExpanded] = useState(false);
   const [isBuyerExpanded, setIsBuyerExpanded] = useState(false);
   const [isShipExpanded, setIsShipExpanded] = useState(false);
+  const [isInsuranceExpanded, setIsInsuranceExpanded] = useState(false);
 
   const blogSubItems = [
     { id: 'posts', label: 'Tüm Yazılar', icon: List },
@@ -239,6 +246,41 @@ export function Sidebar({
     setActiveView('shipagency_portal');
     if (setActiveShipTab) {
       setActiveShipTab(subId);
+    }
+  };
+
+  /* v61 — Sigorta Acentesi: aynı desenle açılır grup (14 alt sekme; id'ler
+   * InsuranceAgencyView iç sekme id'leriyle birebir) */
+  const insuranceSubItems = [
+    { id: 'ozet', label: 'Özet', icon: Activity },
+    { id: 'acenteler', label: 'Acenteler', icon: Building2 },
+    { id: 'talepler', label: 'Sigorta Talepleri', icon: FileText },
+    { id: 'teklifler', label: 'Teklifler', icon: ClipboardList },
+    { id: 'policeler', label: 'Poliçeler', icon: FileCheck },
+    { id: 'takip', label: 'Sigorta Takip', icon: Truck },
+    { id: 'zeyilname', label: 'Zeyilnameler', icon: Files },
+    { id: 'hasar', label: 'Hasarlar', icon: AlertTriangle },
+    { id: 'bildirimler', label: 'Bildirimler', icon: Bell },
+    { id: 'sertifikalar', label: 'Sertifikalar', icon: BadgeCheck },
+    { id: 'entegrasyon', label: 'Core Entegrasyon', icon: Database },
+    { id: 'raporlar', label: 'Raporlar', icon: BarChart3 },
+    { id: 'belgeler', label: 'Belgeler', icon: FolderTree },
+    { id: 'sistem', label: 'Sistem Ayarları', icon: Settings }
+  ];
+
+  const handleParentInsuranceClick = () => {
+    if (activeView !== 'insurance_portal') {
+      setActiveView('insurance_portal');
+      setIsInsuranceExpanded(true);
+    } else {
+      setIsInsuranceExpanded((prev) => !prev);
+    }
+  };
+
+  const handleSubInsuranceClick = (subId: string) => {
+    setActiveView('insurance_portal');
+    if (setActiveInsuranceTab) {
+      setActiveInsuranceTab(subId);
     }
   };
 
@@ -552,6 +594,90 @@ export function Sidebar({
                         <button
                           key={sub.id}
                           onClick={() => handleSubShipClick(sub.id)}
+                          className={cn(
+                            "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                            isSubActive
+                              ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                          )}
+                        >
+                          <SubIcon
+                            size={14}
+                            className={cn(
+                              isSubActive
+                                ? "text-blue-600 dark:text-blue-400"
+                                : "text-slate-400 dark:text-slate-500"
+                            )}
+                          />
+                          <span>{sub.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
+          if (item.id === 'insurance_portal') {
+            return (
+              <div key={item.id} className="space-y-1">
+                {/* Parent Menu Item */}
+                <button
+                  onClick={handleParentInsuranceClick}
+                  className={cn(
+                    "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+                    isMainActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+                  )}
+                >
+                  <div className="flex items-center gap-3">
+                    <IconComponent
+                      size={18}
+                      className={cn(
+                        "transition-transform duration-200 group-hover:scale-110",
+                        isMainActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+                      )}
+                    />
+                    <span>{item.label}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {item.badge && (
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                          isMainActive ? "bg-white/20 text-white" : "bg-slate-200 dark:bg-slate-800 text-slate-500"
+                        )}
+                      >
+                        {item.badge}
+                      </span>
+                    )}
+                    {isInsuranceExpanded ? (
+                      <ChevronDown
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    ) : (
+                      <ChevronRight
+                        size={16}
+                        className={isMainActive ? "text-white" : "text-slate-400"}
+                      />
+                    )}
+                  </div>
+                </button>
+
+                {/* Sub Menu Items (Accordion) */}
+                {isInsuranceExpanded && (
+                  <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                    {insuranceSubItems.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const isSubActive = isMainActive && activeInsuranceTab === sub.id;
+
+                      return (
+                        <button
+                          key={sub.id}
+                          onClick={() => handleSubInsuranceClick(sub.id)}
                           className={cn(
                             "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
                             isSubActive

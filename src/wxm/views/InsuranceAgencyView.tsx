@@ -132,8 +132,16 @@ const emptyShipForm = () => ({ shipmentRef: '', commodity: '', quantity: '', uni
 const emptyEndorseForm = () => ({ type: 'route', reason: '', oldValue: '', newValue: '', extraPremium: '' });
 const emptyClaimForm = () => ({ claimDate: '', shipmentRef: '', description: '', estimatedAmount: '', currency: 'USD' });
 
-export function InsuranceAgencyView() {
+export function InsuranceAgencyView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
   const [tab, setTab] = useState<'ozet' | 'acenteler' | 'talepler' | 'teklifler' | 'policeler' | 'takip' | 'zeyilname' | 'hasar' | 'bildirimler' | 'sertifikalar' | 'entegrasyon' | 'raporlar' | 'belgeler' | 'sistem'>('ozet');
+
+  const switchTab = (t: typeof tab) => { setTab(t); onTabChange?.(t); };
+
+  // Sidebar açılır listesinden gelen alt sekme seçimi
+  useEffect(() => {
+    if (initialTab && ['ozet', 'acenteler', 'talepler', 'teklifler', 'policeler', 'takip', 'zeyilname', 'hasar', 'bildirimler', 'sertifikalar', 'entegrasyon', 'raporlar', 'belgeler', 'sistem'].includes(initialTab)) setTab(initialTab as typeof tab);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialTab]);
   const [flash, setFlash] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const notify = (kind: 'ok' | 'err', text: string) => { setFlash({ kind, text }); window.setTimeout(() => setFlash(null), 4000); };
 
@@ -357,7 +365,7 @@ export function InsuranceAgencyView() {
 
       <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-2">
         {([['ozet', 'Özet'], ['acenteler', 'Acenteler'], ['talepler', 'Sigorta Talepleri'], ['teklifler', 'Teklifler'], ['policeler', 'Poliçeler'], ['takip', 'Sigorta Takip'], ['zeyilname', 'Zeyilnameler'], ['hasar', 'Hasarlar'], ['bildirimler', 'Bildirimler'], ['sertifikalar', 'Sertifikalar'], ['entegrasyon', 'Core Entegrasyon'], ['raporlar', 'Raporlar'], ['belgeler', 'Belgeler'], ['sistem', 'Sistem Ayarları']] as const).map(([k, l]) => (
-          <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => setTab(k)}>{l}</button>
+          <button key={k} className={cn('rounded-lg px-3 py-1.5 text-sm font-semibold', tab === k ? 'bg-blue-700 text-white' : 'text-slate-600 hover:bg-slate-100')} onClick={() => switchTab(k)}>{l}</button>
         ))}
       </div>
 

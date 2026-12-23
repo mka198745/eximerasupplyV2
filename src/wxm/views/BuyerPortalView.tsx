@@ -497,11 +497,6 @@ export function BuyerPortalView({ initialTab, onTabChange }: { initialTab?: stri
     } catch (e) { flash(e instanceof Error ? e.message : 'Güncellenemedi.', true); }
   };
 
-  const TABS: [typeof tab, string, typeof Building2][] = [
-    ['ozet', 'Özet', Activity], ['firmalar', 'Firmalar', Building2], ['talepler', 'Teklif Talepleri', FileText],
-    ['siparisler', 'Siparişler', Package], ['faaliyetler', 'Faaliyetler', Users],
-    ['yetkiler', 'Yetki Matrisi', ShieldCheck], ['ai', 'AI Kuralları', Bot], ['guvenlik', 'Güvenlik', Lock], ['ogrenme', 'Öğrenme', Lightbulb],
-  ];
 
   return (
     <div className="space-y-6 select-none">
@@ -515,15 +510,6 @@ export function BuyerPortalView({ initialTab, onTabChange }: { initialTab?: stri
         </div>
       </div>
 
-      {/* Sekmeler */}
-      <div className="flex flex-wrap gap-2">
-        {TABS.map(([id, label, Icon]) => (
-          <button key={id} onClick={() => switchTab(id)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${tab === id ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20' : 'border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'}`}>
-            <Icon size={15} /> {label}
-          </button>
-        ))}
-      </div>
 
       {flashMsg && <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 rounded-lg px-3 py-2"><Check size={14} /> {flashMsg}</div>}
       {error && <div className="flex items-center gap-2 text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2"><AlertTriangle size={14} /> {error}</div>}

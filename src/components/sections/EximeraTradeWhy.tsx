@@ -23,8 +23,10 @@ import { Badge } from '../ui/Badge';
 import { cn } from '../../utils/cn';
 import { useLanguage } from '../../utils/LanguageContext';
 
-const DEFAULT_HEADING = 'EXİMERA TEDARİK ZİNCİRİ NE İŞ YAPAR';
 const DEFAULT_TAGLINE = 'EXIMERA TEDARİK ZİNCİRİ';
+/* v61 revize: "EXİMERA TEDARİK ZİNCİRİ NE İŞ YAPAR" bölüm başlığı (h2) kullanıcı talebiyle
+ * kaldırıldı — rozet (EXIMERA TEDARİK ZİNCİRİ), paragraflar, kartlar ve kapanış aynen kalır.
+ * Kaldırılan başlık eski DB/CMS içeriğinden gelse bile render edilmez. */
 /* v61 revize: ana sayfadaki uzun açılış paragrafları kullanıcı talebiyle kaldırıldı
  * ("…tek muhatabız." ve "İhtiyacınız olan ürünleri güvenle satın alın…").
  * Kaldırılanlar eski DB/seed içeriğinden gelse bile render edilmez (aşağıdaki filtre);
@@ -95,7 +97,6 @@ export function EximeraTradeWhy({ mode = 'turnkey', cms }: { mode?: 'default' | 
   }, []);
 
   const isLight = theme === 'light';
-  const heading = cms?.title || DEFAULT_HEADING;
   const tagline = cms?.content?.tagline || DEFAULT_TAGLINE;
   const paragraphsRaw = Array.isArray(cms?.content?.paragraphs) && cms!.content!.paragraphs!.length > 0
     ? cms!.content!.paragraphs!
@@ -124,13 +125,6 @@ export function EximeraTradeWhy({ mode = 'turnkey', cms }: { mode?: 'default' | 
           <Badge variant="blue" className="mb-5 font-bold uppercase text-xs tracking-[0.18em]">
             {t(tagline)}
           </Badge>
-
-          <h2 className={cn(
-            'text-3xl md:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight',
-            isLight ? 'text-slate-900' : 'text-white'
-          )}>
-            {t(heading)}
-          </h2>
 
           {cms?.subtitle && (
             <p className={cn(

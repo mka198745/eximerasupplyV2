@@ -67,7 +67,7 @@ interface SidebarProps {
 }
 
 /** WXM modül id'leri — aktif görünüm bu listedeyse grup otomatik açılır */
-const WXM_IDS = ['dashboard', 'performance', 'header-footer', 'icon_library', 'blog', 'media', 'forms', 'seo', 'database', 'api_zero_trust', 'analytics', 'security', 'scripts', 'system_pdf'];
+const WXM_IDS = ['dashboard', 'performance', 'header-footer', 'icon_library', 'media', 'forms', 'seo', 'database', 'api_zero_trust', 'analytics', 'security', 'scripts', 'system_pdf'];
 
 export function Sidebar({
   activeView,
@@ -109,7 +109,6 @@ export function Sidebar({
     { id: 'performance', label: 'Performans & Core Web Vitals', icon: Gauge },
     { id: 'header-footer', label: 'Üst & Alt Bilgi', icon: LayoutGrid },
     { id: 'icon_library', label: 'İkon & Emoji Kütüphanesi', icon: Smile, badge: 'Yeni' },
-    { id: 'blog', label: 'Blog Yönetimi', icon: BookOpen, badge: blogEnabled ? 'Aktif' : 'Pasif' },
     { id: 'media', label: 'Medya Kütüphanesi', icon: Image },
     { id: 'forms', label: 'Formlar', icon: ClipboardList, badge: 'Yeni' },
     { id: 'seo', label: 'SEO Yönetimi', icon: Search, badge: 'SEO' },
@@ -130,10 +129,16 @@ export function Sidebar({
   ];
 
   const isWxmChildActive = WXM_IDS.includes(activeView);
+  const isBlogChildActive = activeView === 'blog';
 
   /* Başka bir görünümden WXM modülüne atlanırsa (ör. Dashboard hızlı eylemleri) grup açılır */
   useEffect(() => {
     if (WXM_IDS.includes(activeView)) setIsWxmExpanded(true);
+  }, [activeView]);
+
+  /* Blog grubuna atlanırsa (ör. Dashboard hızlı eylemleri) grup açılır */
+  useEffect(() => {
+    if (activeView === 'blog') setIsBlogExpanded(true);
   }, [activeView]);
 
   const handleParentWxmClick = () => setIsWxmExpanded((prev) => !prev);
@@ -343,77 +348,6 @@ export function Sidebar({
               const IconComponent = item.icon;
               const isMainActive = activeView === item.id;
 
-              if (item.id === 'blog') {
-                return (
-                  <div key={item.id} className="space-y-1">
-                    <button
-                      onClick={handleParentBlogClick}
-                      className={cn(
-                        "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer border",
-                        isMainActive
-                          ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border-blue-200 dark:border-blue-800/60 shadow-sm"
-                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border-transparent"
-                      )}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <IconComponent
-                          size={14}
-                          className={cn(isMainActive ? "text-blue-600 dark:text-blue-400" : "text-slate-400 dark:text-slate-500")}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
-                        {item.badge && badgeChip(item.badge, isMainActive, true)}
-                        {isBlogExpanded ? (
-                          <ChevronDown size={13} className={isMainActive ? "text-blue-600" : "text-slate-400"} />
-                        ) : (
-                          <ChevronRight size={13} className={isMainActive ? "text-blue-600" : "text-slate-400"} />
-                        )}
-                      </div>
-                    </button>
-
-                    {isBlogExpanded && (
-                      <div className="pl-3 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
-                        {blogSubItems.map((sub) => {
-                          const SubIcon = sub.icon;
-                          const isSubActive = activeView === 'blog' && activeBlogTab === sub.id;
-
-                          return (
-                            <button
-                              key={sub.id}
-                              onClick={() => handleSubBlogClick(sub.id)}
-                              className={cn(
-                                "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
-                                isSubActive
-                                  ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
-                                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
-                              )}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0">
-                                <SubIcon
-                                  size={13}
-                                  className={cn(
-                                    isSubActive
-                                      ? "text-blue-600 dark:text-blue-400"
-                                      : "text-slate-400 dark:text-slate-500"
-                                  )}
-                                />
-                                <span className="truncate">{sub.label}</span>
-                              </div>
-                              {sub.badge && (
-                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 flex-shrink-0">
-                                  {sub.badge}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              }
-
               return (
                 <button
                   key={item.id}
@@ -437,6 +371,84 @@ export function Sidebar({
                     <span className="truncate">{item.label}</span>
                   </div>
                   {item.badge && <div className="flex-shrink-0">{badgeChip(item.badge, isMainActive)}</div>}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* ── Blog Yönetimi (v61 — WXM grubundan ayrı bağımsız portal) ── */}
+        <button
+          onClick={handleParentBlogClick}
+          className={cn(
+            "w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-200 cursor-pointer group",
+            isBlogChildActive
+              ? "bg-blue-600 text-white shadow-md shadow-blue-600/20"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-950 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900"
+          )}
+        >
+          <div className="flex items-center gap-3">
+            <BookOpen
+              size={18}
+              className={cn(
+                "transition-transform duration-200 group-hover:scale-110",
+                isBlogChildActive ? "text-white" : "text-slate-400 dark:text-slate-500"
+              )}
+            />
+            <span>Blog Yönetimi</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span
+              className={cn(
+                "text-[10px] font-bold px-2 py-0.5 rounded-full transition-colors",
+                isBlogChildActive
+                  ? "bg-white/20 text-white"
+                  : blogEnabled
+                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
+                    : "bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30"
+              )}
+            >
+              {blogEnabled ? 'Aktif' : 'Pasif'}
+            </span>
+            {isBlogExpanded ? (
+              <ChevronDown size={16} className={isBlogChildActive ? "text-white" : "text-slate-400"} />
+            ) : (
+              <ChevronRight size={16} className={isBlogChildActive ? "text-white" : "text-slate-400"} />
+            )}
+          </div>
+        </button>
+
+        {isBlogExpanded && (
+          <div className="pl-4 ml-3 my-1 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+            {blogSubItems.map((sub) => {
+              const SubIcon = sub.icon;
+              const isSubActive = activeView === 'blog' && activeBlogTab === sub.id;
+
+              return (
+                <button
+                  key={sub.id}
+                  onClick={() => handleSubBlogClick(sub.id)}
+                  className={cn(
+                    "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 cursor-pointer",
+                    isSubActive
+                      ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-bold border border-blue-200 dark:border-blue-800/60 shadow-sm"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-900 border border-transparent"
+                  )}
+                >
+                  <SubIcon
+                    size={14}
+                    className={cn(
+                      isSubActive
+                        ? "text-blue-600 dark:text-blue-400"
+                        : "text-slate-400 dark:text-slate-500"
+                    )}
+                  />
+                  <span>{sub.label}</span>
+                  {sub.badge && (
+                    <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-purple-500/15 text-purple-600 dark:text-purple-300 flex-shrink-0 ml-auto">
+                      {sub.badge}
+                    </span>
+                  )}
                 </button>
               );
             })}

@@ -322,6 +322,12 @@ sha256sum ~/eximera-prebuilt.zip
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
 
+> `.well-known` hostta YOKSA sorun DEĞİLDİR (2026-12-23 kurulumunda yoktu) — komut
+> "varsa koru" mantığındadır; kritik korunanlar `data` (symlink) + `.htaccess`. Zip kök
+> `.well-known` içermez; AutoSSL klasörü gerektiğinde kendisi oluşturur (isteğe bağlı:
+> `mkdir -p .well-known`). AutoSSL HTTP-01 yenilemesi ileride Passenger'a takılırsa
+> `.htaccess`'e `.well-known` muafiyet RewriteRule'ı eklenir — deployment'la ilgisi yok.
+
 ```bash
 find . -mindepth 1 -maxdepth 1 ! -name 'data' ! -name '.htaccess' ! -name '.well-known' -exec rm -rf {} +
 ls -la

@@ -1067,13 +1067,6 @@ export function BlogModuleView({
             <h1 className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">
               Blog Yönetimi (CMS Modülü)
             </h1>
-            <span className="bg-blue-600 text-white text-[10px] font-bold px-2 py-0.5 rounded-full uppercase">
-              WordPress Stili
-            </span>
-            <span className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 text-[10px] font-extrabold px-2.5 py-0.5 rounded-full flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Blog CMS DB: SQLite
-            </span>
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Makaleler, kategoriler, etiketler, görünüm ve yerleşik SEO ayarları.
@@ -1124,16 +1117,6 @@ export function BlogModuleView({
             <RefreshCw size={14} />
             Siteyle Senkronize Et
           </button>
-          <a
-            href="/blog"
-            target="_blank"
-            rel="noreferrer"
-            className="flex items-center gap-2 px-3.5 py-2 bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 rounded-xl text-xs font-bold transition-all cursor-pointer"
-            title="Canlı blog sayfasını yeni sekmede aç"
-          >
-            <ExternalLink size={14} />
-            Siteyi Canlı Gör
-          </a>
           <button
             onClick={handleOpenNewEditor}
             className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 cursor-pointer"

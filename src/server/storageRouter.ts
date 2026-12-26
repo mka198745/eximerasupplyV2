@@ -7,6 +7,7 @@ import { LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_MINUTES, LOGIN_IP_PER_MINUTE } from './p
 import { WORK_ROLE_LABELS, WORK_SECTORS } from './workPortalRouter';
 import { SHIP_ROLE_LABELS } from './shipRouter';
 import { INS_ROLE_LABELS } from './insuranceRouter';
+import { INSP_ROLE_LABELS } from './inspectionRouter';
 import { isAdminMode, adminCookieName, resolveAdminSession, logoutAdminSession, handleAdminLoginAfterPassword, registerAdminAuthEndpoints, hasUserPasskeys, startLoginChallenge, takeChallenge, verifyPasskeyAssertion } from './adminAuth';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 
@@ -255,6 +256,11 @@ storageRouter.get('/portal-resolve', async (req,res) => {
   // Sigorta Acenteleri Portalı (v49 — S1): ins_agency_* rolleri /sigortaacentesi'ne yönlenir.
   if (role in INS_ROLE_LABELS) {
     res.json({ portal:'insurance', redirect:'/sigortaacentesi', label:'Sigorta Acenteleri Portalı' });
+    return;
+  }
+  // Gözetim ve Sörvey Portalı (v61.13 — Faz 1): insp_* rolleri /gozetimportali'ne yönlenir.
+  if (role in INSP_ROLE_LABELS) {
+    res.json({ portal:'inspection', redirect:'/gozetimportali', label:'Gözetim ve Sörvey Portalı' });
     return;
   }
   // Alıcı portalı: work rolleri ve admin dışındaki tüm roller alıcı portal oturumu açar

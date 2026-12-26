@@ -54,8 +54,19 @@ try {
   main.close();
 } catch (e) { chk(false, 'ana veritabanı (users)', e.message.slice(0, 80)); }
 
+// 3c) Gözetim Portalı deposu (v61.13 — Faz 1): eximera-inspection.db şema v1 + tablolar
+try {
+  const insp = new DatabaseSync(path.join(ROOT, 'data', 'eximera-inspection.db'), {});
+  const migI = insp.prepare('SELECT MAX(version) v FROM schema_migrations').get();
+  chk(Number(migI.v) === 1, 'gözetim DB şeması v1', `v${migI.v}`);
+  const needI = ['inspection_companies', 'inspection_company_capabilities', 'inspection_requests', 'inspection_request_assignments', 'inspection_quotes', 'inspection_work_orders', 'inspection_operations', 'inspection_operation_checklists', 'inspection_media', 'inspection_samples', 'inspection_findings', 'inspection_reports', 'inspection_invoices', 'inspection_messages', 'inspection_notifications', 'inspection_audit_logs', 'inspection_outbox_events', 'inspection_job_queue', 'inspection_settings'];
+  const haveI = new Set(insp.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
+  chk(needI.every((t) => haveI.has(t)), 'gözetim kritik tabloları (Faz 1 çekirdek)', needI.filter((t) => !haveI.has(t)).join(',') || `${needI.length}/${needI.length}`);
+  insp.close();
+} catch (e) { chk(false, 'gözetim veritabanı açılıyor', e.message.slice(0, 80)); }
+
 // 4) Dosya altyapısı
-for (const d of ['storage/insurance', 'data', 'backups']) {
+for (const d of ['storage/insurance', 'storage/inspection', 'data', 'backups']) {
   const p = path.join(ROOT, d);
   const ok = fs.existsSync(p);
   let w = false;

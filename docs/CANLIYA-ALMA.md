@@ -163,6 +163,12 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 # Sigorta portal uçları ayakta mı (oturumsuz 401 beklendiği — uçlar korunuyor):
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
 # → insurance/me → 401
+
+# v61.13 — Gözetim Portalı deposu canlıda otomatik OLUŞUR (şema v1):
+node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera-inspection.db');console.log('gözetim şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
+# → gözetim şema: 1
+curl -s -o /dev/null -w "inspection/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/inspection/me
+# → inspection/me → 401 (uçlar korunur)
 ```
 
 ### A-7) DOĞRULAMA — tarayıcı
@@ -809,3 +815,27 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 
 - v50 smoke (77/77) GEREKMEZ — v61.x API/şema dokunmadı; yeterli: health 200 +
   yukarıdaki tarayıcı listesi + bir portal girişi regresyonu.
+
+---
+
+# v61.13 güncellemesi — Gözetim ve Sörvey Portalı FAZ 0+1 (BU DAĞITIM)
+
+> **Kapsam:** Bağımsız Gözetim Portalı altyapısı (master prompt faz planı, Faz 0+1).
+> **Yeni bağımsız depo:** `data/eximera-inspection.db` (şema v1, pakette hazır gelir;
+> ilk boot'ta yoksa otomatik kurulur). **Yeni API:** `/api/inspection/*` (oturumsuz 401).
+> **Yeni portal rotası:** `/gozetimportali` (insp_* rolleri portal-resolve ile buraya
+> yönlenir). **Yeni admin modülü:** admin panel → İŞ PORTALLARI → **Gözetim Portalı ▾**
+> (Özet/Firmalar/Kullanıcılar/Denetim İzleri/Ayarlar). Şema göçü YOK (mevcut DB'ler
+> dokunulmadı), env değişikliği YOK. Ayrıntı: `docs/GOZETIM-PORTALI-FAZ0-ANALIZ.md`.
+>
+> production-check artık **19 check** döner (gözetim DB + tablolar + storage/inspection yazma).
+
+## v61.13 tarayıcı doğrulaması (A-7/B-8'e EK)
+
+1. Admin → İŞ PORTALLARI → **Gözetim Portalı ▾** açılır; Özet sayaçları boş/dürüst
+   (firma 0), Firmalar → "Yeni Gözetim Firması" ile taslak firma açılır; durum akışı
+   draft→submitted→under_review→approved çalışır; onaysız firmaya açılan kullanıcı
+   oturum açamaz.
+2. Birleşik giriş (/giris) ile insp_* kullanıcısı → **Gözetim ve Sörvey Portalı**
+   (/gozetimportali) açılır: firma profili + sayaçlar + bildirimler + denetim izleri.
+3. Ana site, diğer portallar ve admin modüllerinde regresyon yok (yalnız ekleme yapıldı).

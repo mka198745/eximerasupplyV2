@@ -32,7 +32,7 @@ import { ALL_SYSTEM_PAGES } from '../wxm/data/allSystemPages';
 import { DEFAULT_BLOG_POSTS, DEFAULT_BLOG_CATEGORIES, DEFAULT_BLOG_TAGS } from '../wxm/data/defaultBlog';
 import { DEFAULT_ICON_LIBRARY } from '../wxm/data/defaultIconLibrary';
 
-export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' | 'insurance';
+export type StoreRole = 'main' | 'wxm' | 'portal' | 'uretici' | 'hizmet' | 'ship' | 'insurance' | 'inspection';
 
 export const PUBLIC_KEYS = new Set(['wxm_header','wxm_footer','wxm_themes','wxm_active_theme_id','wxm_pages','wxm_media','wxm_icon_library','wxm_blog_posts','wxm_blog_categories','wxm_blog_tags','wxm_blog_comments','wxm_blog_enabled']);
 export const PREF_KEYS = new Set(['eximera_theme','eximera_lang']);
@@ -60,6 +60,7 @@ export function sqlitePathFor(role: StoreRole): string {
   if (role === 'hizmet') return process.env.SQLITE_HIZMET_PATH || path.join(dir, 'hizmet.sqlite');
   if (role === 'ship') return process.env.SQLITE_SHIP_PATH || path.join(dir, 'ship.sqlite');
   if (role === 'insurance') return process.env.SQLITE_INSURANCE_PATH || path.join(dir, 'eximera-insurance.db');
+  if (role === 'inspection') return process.env.SQLITE_INSPECTION_PATH || path.join(dir, 'eximera-inspection.db');
   return process.env.SQLITE_PORTAL_PATH || path.join(dir, 'portal.sqlite');
 }
 
@@ -71,6 +72,7 @@ export function mysqlDatabaseFor(role: StoreRole): string {
   if (role === 'hizmet') return process.env.MYSQL_DATABASE_HIZMET || `${base}_hizmet`;
   if (role === 'ship') return process.env.MYSQL_DATABASE_SHIP || `${base}_ship`;
   if (role === 'insurance') return process.env.MYSQL_DATABASE_INSURANCE || `${base}_insurance`;
+  if (role === 'inspection') return process.env.MYSQL_DATABASE_INSPECTION || `${base}_inspection`;
   return process.env.MYSQL_DATABASE_PORTAL || `${base}_portal`;
 }
 
@@ -85,7 +87,7 @@ export class SQLiteStore {
     this.db = new DatabaseSync(filename);
     // main: users.company_id portal DB'deki companies'e işaret eder (çapraz-DB FK uygulanamaz)
     // → ana DB'de FK zorlaması kapalı; portal DB kendi iç FK'larını uygular.
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet', 'ship', 'insurance'].includes(this.role) ? 'ON' : 'OFF'};`);
+    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=${['portal', 'uretici', 'hizmet', 'ship', 'insurance', 'inspection'].includes(this.role) ? 'ON' : 'OFF'};`);
     this.db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);`);
     if (this.role === 'main') {
       this.db.exec(`
@@ -762,6 +764,280 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_ins_hist_entity ON insurance_status_history(entity_type, entity_id, created_at);
       `);
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(9, datetime('now'))").run();
+    }
+    if (this.role === 'inspection') {
+      // Gözetim ve Sörvey Portalı şeması (v61.13 — FAZ 1, master §25 tam tablo seti).
+      // Bağımsız depo: data/eximera-inspection.db (master §4). Para: minor unit (kuruş)
+      // INTEGER; ağırlık/miktar REAL; tarih UTC ISO; tenant izolasyonu company_id ile.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_companies(
+          id TEXT PRIMARY KEY, code TEXT, name TEXT NOT NULL, legal_name TEXT, brand_name TEXT,
+          country TEXT, city TEXT, address TEXT, website TEXT, email TEXT, phone TEXT,
+          tax_no TEXT, trade_registry_no TEXT, founded_at TEXT,
+          contact_person TEXT, ops_manager TEXT, tech_manager TEXT, reporting_manager TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          status_note TEXT, services TEXT, notes TEXT,
+          active INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_comp_status ON inspection_companies(status, active);
+        CREATE TABLE IF NOT EXISTS inspection_company_capabilities(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES inspection_companies(id) ON DELETE CASCADE,
+          service_key TEXT NOT NULL, verified INTEGER NOT NULL DEFAULT 0, note TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_cap_comp ON inspection_company_capabilities(company_id, service_key);
+        CREATE TABLE IF NOT EXISTS inspection_company_regions(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES inspection_companies(id) ON DELETE CASCADE,
+          country TEXT, city TEXT, area_type TEXT, area_name TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_region_comp ON inspection_company_regions(company_id);
+        CREATE TABLE IF NOT EXISTS inspection_company_certificates(
+          id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES inspection_companies(id) ON DELETE CASCADE,
+          cert_no TEXT, issuer TEXT, scope TEXT, valid_until TEXT, file_ref TEXT,
+          verified INTEGER NOT NULL DEFAULT 0, verified_by TEXT, verified_at TEXT, notes TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_cert_comp ON inspection_company_certificates(company_id);
+
+        CREATE TABLE IF NOT EXISTS inspection_requests(
+          id TEXT PRIMARY KEY, request_no TEXT UNIQUE, internal_ref TEXT,
+          request_date TEXT NOT NULL, created_by TEXT, priority TEXT NOT NULL DEFAULT 'normal',
+          request_type TEXT NOT NULL DEFAULT 'quotation_required',
+          service_keys TEXT NOT NULL DEFAULT '[]',
+          location_country TEXT, location_city TEXT, location_name TEXT, location_address TEXT,
+          location_contact TEXT, location_geo TEXT,
+          planned_date TEXT, quote_deadline TEXT, report_due_date TEXT,
+          commodity_name TEXT, trade_name TEXT, product_desc TEXT, hs_code TEXT, product_standard TEXT,
+          origin_country TEXT, quantity REAL, quantity_unit TEXT, net_weight_kg REAL, gross_weight_kg REAL,
+          packaging_type TEXT, package_count INTEGER, pallet_count INTEGER, container_count INTEGER, container_type TEXT,
+          lot_no TEXT, produced_at TEXT, expires_at TEXT,
+          scope_summary TEXT, sample_required INTEGER NOT NULL DEFAULT 0, test_required INTEGER NOT NULL DEFAULT 0,
+          photo_required INTEGER NOT NULL DEFAULT 1, video_required INTEGER NOT NULL DEFAULT 0,
+          report_language TEXT NOT NULL DEFAULT 'tr', report_format TEXT NOT NULL DEFAULT 'pdf',
+          required_standard TEXT, special_instructions TEXT,
+          status TEXT NOT NULL DEFAULT 'draft', created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_req_status ON inspection_requests(status, created_at);
+        CREATE TABLE IF NOT EXISTS inspection_request_items(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          line_no INTEGER NOT NULL DEFAULT 0, commodity TEXT, hs_code TEXT,
+          quantity REAL, unit TEXT, package_count INTEGER, gross_weight_kg REAL, note TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_ri_req ON inspection_request_items(request_id, line_no);
+        CREATE TABLE IF NOT EXISTS inspection_request_scopes(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          service_key TEXT NOT NULL, instruction TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_request_checklists(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          template_id TEXT, template_version INTEGER, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_request_documents(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          category TEXT NOT NULL, title TEXT NOT NULL, file_name TEXT, file_ref TEXT, mime_type TEXT,
+          file_size INTEGER, share_with_firm INTEGER NOT NULL DEFAULT 0, uploaded_by TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_rd_req ON inspection_request_documents(request_id);
+        CREATE TABLE IF NOT EXISTS inspection_request_assignments(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          company_id TEXT NOT NULL REFERENCES inspection_companies(id),
+          status TEXT NOT NULL DEFAULT 'assigned', assigned_at TEXT NOT NULL, responded_at TEXT,
+          info_note TEXT, decided_by TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_ra_req ON inspection_request_assignments(request_id, company_id);
+        CREATE TABLE IF NOT EXISTS inspection_request_status_history(
+          id TEXT PRIMARY KEY, request_id TEXT NOT NULL REFERENCES inspection_requests(id) ON DELETE CASCADE,
+          prev_status TEXT, new_status TEXT NOT NULL, note TEXT, actor TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_rsh_req ON inspection_request_status_history(request_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS inspection_quotes(
+          id TEXT PRIMARY KEY, quote_no TEXT UNIQUE, request_id TEXT NOT NULL REFERENCES inspection_requests(id),
+          assignment_id TEXT REFERENCES inspection_request_assignments(id), company_id TEXT NOT NULL REFERENCES inspection_companies(id),
+          revision INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'draft',
+          currency TEXT NOT NULL DEFAULT 'USD', service_fee INTEGER, transport_fee INTEGER, lodging_fee INTEGER,
+          lab_fee INTEGER, sample_fee INTEGER, extras_fee INTEGER, tax_fee INTEGER, other_fee INTEGER,
+          total_fee INTEGER, valid_until TEXT, op_duration_days INTEGER, report_lead_days INTEGER,
+          note TEXT, submitted_at TEXT, decided_at TEXT, decided_by TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_q_req ON inspection_quotes(request_id, company_id);
+        CREATE TABLE IF NOT EXISTS inspection_quote_versions(
+          id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES inspection_quotes(id) ON DELETE CASCADE,
+          revision INTEGER NOT NULL, snapshot TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_quote_items(
+          id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES inspection_quotes(id) ON DELETE CASCADE,
+          line_no INTEGER NOT NULL DEFAULT 0, description TEXT NOT NULL, amount INTEGER NOT NULL DEFAULT 0, note TEXT);
+        CREATE TABLE IF NOT EXISTS inspection_quote_documents(
+          id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES inspection_quotes(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, file_name TEXT, file_ref TEXT, mime_type TEXT, file_size INTEGER, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_work_orders(
+          id TEXT PRIMARY KEY, wo_no TEXT UNIQUE, request_id TEXT REFERENCES inspection_requests(id),
+          quote_id TEXT REFERENCES inspection_quotes(id), company_id TEXT NOT NULL REFERENCES inspection_companies(id),
+          scope TEXT NOT NULL DEFAULT '[]', checklist_template_id TEXT, checklist_template_version INTEGER,
+          personnel_note TEXT, sample_required INTEGER NOT NULL DEFAULT 0, report_due_date TEXT,
+          special_instructions TEXT, status TEXT NOT NULL DEFAULT 'draft',
+          created_by TEXT, accepted_at TEXT, declined_reason TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_wo_comp ON inspection_work_orders(company_id, status);
+        CREATE TABLE IF NOT EXISTS inspection_work_order_tasks(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, due_date TEXT, assignee_note TEXT, done INTEGER NOT NULL DEFAULT 0, done_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_work_order_personnel(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          person_name TEXT NOT NULL, person_code TEXT, expertise TEXT, certificate TEXT, contact TEXT,
+          assigned_by TEXT, assigned_at TEXT NOT NULL, removed_at TEXT);
+        CREATE TABLE IF NOT EXISTS inspection_work_order_status_history(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          prev_status TEXT, new_status TEXT NOT NULL, note TEXT, actor TEXT, side TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_wsh_wo ON inspection_work_order_status_history(work_order_id, created_at);
+
+        CREATE TABLE IF NOT EXISTS inspection_operations(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          op_no TEXT UNIQUE, op_date TEXT, start_time TEXT, end_time TEXT, location_name TEXT,
+          field_lead TEXT, field_contact TEXT, status TEXT NOT NULL DEFAULT 'planned', note TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_op_wo ON inspection_operations(work_order_id);
+        CREATE TABLE IF NOT EXISTS inspection_operation_events(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, note TEXT, actor TEXT, side TEXT, event_at TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_operation_locations(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          label TEXT NOT NULL, kind TEXT, address TEXT, geo TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_operation_checklists(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          template_id TEXT, template_version INTEGER, item_code TEXT NOT NULL, item_title TEXT NOT NULL,
+          item_desc TEXT, method TEXT, acceptance TEXT, unit TEXT,
+          value TEXT, result TEXT NOT NULL DEFAULT 'pending', photo_ref TEXT, note TEXT,
+          filled_by TEXT, filled_at TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_oc_op ON inspection_operation_checklists(operation_id, item_code);
+        CREATE TABLE IF NOT EXISTS inspection_operation_measurements(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          checklist_item_code TEXT, value TEXT NOT NULL, unit TEXT, device_name TEXT, device_serial TEXT,
+          calibration_ok INTEGER, measured_at TEXT, measured_by TEXT, test_standard TEXT, tolerance TEXT,
+          acceptance TEXT, result TEXT, superseded_by TEXT, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_media(
+          id TEXT PRIMARY KEY, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          operation_id TEXT REFERENCES inspection_operations(id), kind TEXT NOT NULL DEFAULT 'photo',
+          category TEXT NOT NULL DEFAULT 'operasyon_sirasi', file_name TEXT NOT NULL, file_ref TEXT NOT NULL,
+          mime_type TEXT, file_size INTEGER, taken_at TEXT, geo TEXT, caption TEXT,
+          checklist_item_code TEXT, uploaded_by TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_media_wo ON inspection_media(work_order_id);
+        CREATE TABLE IF NOT EXISTS inspection_documents(
+          id TEXT PRIMARY KEY, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          request_id TEXT REFERENCES inspection_requests(id), category TEXT NOT NULL, title TEXT NOT NULL,
+          file_name TEXT, file_ref TEXT, mime_type TEXT, file_size INTEGER, doc_date TEXT,
+          version_no INTEGER NOT NULL DEFAULT 1, approval_status TEXT NOT NULL DEFAULT 'pending',
+          uploaded_by TEXT, side TEXT NOT NULL DEFAULT 'company', created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_doc_wo ON inspection_documents(work_order_id, category);
+        CREATE TABLE IF NOT EXISTS inspection_document_versions(
+          id TEXT PRIMARY KEY, document_id TEXT NOT NULL REFERENCES inspection_documents(id) ON DELETE CASCADE,
+          version_no INTEGER NOT NULL, snapshot TEXT NOT NULL, created_by TEXT, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_samples(
+          id TEXT PRIMARY KEY, sample_no TEXT UNIQUE, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          request_id TEXT, product TEXT, lot_no TEXT, sample_type TEXT, quantity REAL, unit TEXT,
+          taken_at TEXT, location TEXT, method TEXT, taken_by TEXT, packaging TEXT, seal_no TEXT,
+          photo_ref TEXT, status TEXT NOT NULL DEFAULT 'taken', created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS inspection_sample_transfers(
+          id TEXT PRIMARY KEY, sample_id TEXT NOT NULL REFERENCES inspection_samples(id) ON DELETE CASCADE,
+          event TEXT NOT NULL, from_party TEXT, to_party TEXT, seal_no TEXT, note TEXT,
+          actor TEXT, transfer_at TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_laboratory_tests(
+          id TEXT PRIMARY KEY, sample_id TEXT NOT NULL REFERENCES inspection_samples(id) ON DELETE CASCADE,
+          test_name TEXT NOT NULL, test_standard TEXT, method TEXT, parameters TEXT,
+          lab_name TEXT, lab_ref_no TEXT, accredited_scope TEXT, test_date TEXT, status TEXT NOT NULL DEFAULT 'requested',
+          created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE TABLE IF NOT EXISTS inspection_laboratory_results(
+          id TEXT PRIMARY KEY, test_id TEXT NOT NULL REFERENCES inspection_laboratory_tests(id) ON DELETE CASCADE,
+          parameter TEXT NOT NULL, value TEXT, unit TEXT, limit_value TEXT, verdict TEXT, report_ref TEXT,
+          created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_findings(
+          id TEXT PRIMARY KEY, finding_no TEXT UNIQUE, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          operation_id TEXT, checklist_item_code TEXT, type TEXT NOT NULL, severity TEXT NOT NULL DEFAULT 'minor',
+          description TEXT NOT NULL, found_at TEXT, photo_ref TEXT, measurement TEXT, acceptance TEXT,
+          risk_level TEXT, suggested_action TEXT, status TEXT NOT NULL DEFAULT 'open',
+          created_by TEXT, side TEXT NOT NULL DEFAULT 'company', created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_f_wo ON inspection_findings(work_order_id, status);
+        CREATE TABLE IF NOT EXISTS inspection_corrective_actions(
+          id TEXT PRIMARY KEY, finding_id TEXT NOT NULL REFERENCES inspection_findings(id) ON DELETE CASCADE,
+          request_note TEXT, responsible TEXT, target_date TEXT, action_taken TEXT, control_result TEXT,
+          closed_at TEXT, closed_by TEXT, status TEXT NOT NULL DEFAULT 'requested', created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_corrective_action_evidence(
+          id TEXT PRIMARY KEY, action_id TEXT NOT NULL REFERENCES inspection_corrective_actions(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, file_name TEXT, file_ref TEXT, mime_type TEXT, file_size INTEGER,
+          note TEXT, added_by TEXT, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_reports(
+          id TEXT PRIMARY KEY, report_no TEXT UNIQUE, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id),
+          company_id TEXT NOT NULL REFERENCES inspection_companies(id), surveyor TEXT,
+          inspection_type TEXT, inspection_date TEXT, location TEXT, commodity TEXT,
+          quantity_text TEXT, inspected_quantity TEXT, result TEXT NOT NULL DEFAULT 'pending',
+          conclusion TEXT, limitations TEXT, version INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'draft', submitted_at TEXT, approved_at TEXT, approved_by TEXT,
+          created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_rep_wo ON inspection_reports(work_order_id);
+        CREATE TABLE IF NOT EXISTS inspection_report_versions(
+          id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES inspection_reports(id) ON DELETE CASCADE,
+          version INTEGER NOT NULL, status TEXT NOT NULL, snapshot TEXT NOT NULL,
+          created_by TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_report_findings(
+          id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES inspection_reports(id) ON DELETE CASCADE,
+          finding_no TEXT, description TEXT NOT NULL, severity TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_report_approvals(
+          id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES inspection_reports(id) ON DELETE CASCADE,
+          action TEXT NOT NULL, note TEXT, actor TEXT, acted_at TEXT NOT NULL, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_invoices(
+          id TEXT PRIMARY KEY, invoice_no TEXT, work_order_id TEXT REFERENCES inspection_work_orders(id),
+          company_id TEXT NOT NULL REFERENCES inspection_companies(id), invoice_date TEXT,
+          amount INTEGER NOT NULL DEFAULT 0, currency TEXT NOT NULL DEFAULT 'USD',
+          file_ref TEXT, review_status TEXT NOT NULL DEFAULT 'invoice_submitted', payment_status TEXT NOT NULL DEFAULT 'not_invoiced',
+          note TEXT, created_at TEXT NOT NULL, updated_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_inv_comp ON inspection_invoices(company_id, payment_status);
+        CREATE TABLE IF NOT EXISTS inspection_payment_records(
+          id TEXT PRIMARY KEY, invoice_id TEXT NOT NULL REFERENCES inspection_invoices(id) ON DELETE CASCADE,
+          amount INTEGER NOT NULL, currency TEXT NOT NULL, paid_at TEXT, note TEXT,
+          recorded_by TEXT, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_messages(
+          id TEXT PRIMARY KEY, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          request_id TEXT REFERENCES inspection_requests(id), sender_side TEXT NOT NULL,
+          sender_name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'message', body TEXT NOT NULL,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_msg_wo ON inspection_messages(work_order_id, created_at);
+        CREATE TABLE IF NOT EXISTS inspection_message_attachments(
+          id TEXT PRIMARY KEY, message_id TEXT NOT NULL REFERENCES inspection_messages(id) ON DELETE CASCADE,
+          title TEXT NOT NULL, file_name TEXT, file_ref TEXT, mime_type TEXT, file_size INTEGER, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_notifications(
+          id TEXT PRIMARY KEY, audience TEXT NOT NULL, company_id TEXT, user_id TEXT,
+          event TEXT NOT NULL, entity_type TEXT, entity_id TEXT,
+          title TEXT NOT NULL, body TEXT, email_status TEXT NOT NULL DEFAULT 'queued',
+          read_at TEXT, dedupe_key TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_notif ON inspection_notifications(audience, company_id, read_at);
+        CREATE TABLE IF NOT EXISTS inspection_tasks(
+          id TEXT PRIMARY KEY, work_order_id TEXT REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          owner_side TEXT NOT NULL, company_id TEXT, title TEXT NOT NULL, due_date TEXT,
+          done INTEGER NOT NULL DEFAULT 0, done_at TEXT, created_by TEXT, created_at TEXT NOT NULL);
+
+        CREATE TABLE IF NOT EXISTS inspection_audit_logs(
+          id TEXT PRIMARY KEY, action TEXT NOT NULL, company_id TEXT, company_name TEXT,
+          actor TEXT, payload TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_audit ON inspection_audit_logs(created_at);
+        CREATE TABLE IF NOT EXISTS inspection_api_events(
+          id TEXT PRIMARY KEY, direction TEXT NOT NULL, event TEXT NOT NULL, entity_type TEXT, entity_id TEXT,
+          payload TEXT, idempotency_key TEXT UNIQUE, received_at TEXT, status TEXT NOT NULL DEFAULT 'received',
+          error TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_inbox_events(
+          id TEXT PRIMARY KEY, event TEXT NOT NULL, source TEXT, payload TEXT, processed INTEGER NOT NULL DEFAULT 0,
+          processed_at TEXT, created_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS inspection_outbox_events(
+          id TEXT PRIMARY KEY, event TEXT NOT NULL, entity_type TEXT, entity_id TEXT, payload TEXT,
+          idempotency_key TEXT UNIQUE, delivered INTEGER NOT NULL DEFAULT 0, delivered_at TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_outbox ON inspection_outbox_events(delivered, created_at);
+        CREATE TABLE IF NOT EXISTS inspection_job_queue(
+          id TEXT PRIMARY KEY, job_type TEXT NOT NULL, payload TEXT, run_at TEXT,
+          status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+          last_error TEXT, locked_at TEXT, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_job ON inspection_job_queue(status, run_at);
+        CREATE TABLE IF NOT EXISTS inspection_settings(
+          key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT, updated_by TEXT);
+      `);
+      this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('defaults.report_language','tr',datetime('now'),'seed')").run();
+      this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('defaults.priority','normal',datetime('now'),'seed')").run();
+      this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
@@ -1549,6 +1825,8 @@ export function getWorkStore(kind: 'uretici' | 'hizmet'): DBStore { return getSt
 export function getShipStore(): DBStore { return getStoreSync('ship'); }
 /** Sigorta Acenteleri Portalı deposu (v49 — S1): getInsuranceStore() → eximera-insurance.db (master §4.1) */
 export function getInsuranceStore(): DBStore { return getStoreSync('insurance'); }
+/** Gözetim ve Sörvey Portalı deposu (Faz 1): getInspectionStore() → eximera-inspection.db (master §4.1) */
+export function getInspectionStore(): DBStore { return getStoreSync('inspection'); }
 /** Geriye dönük uyumluluk: getStore() = ana depo (users/sessions/audit/ürünler). */
 export function getStore(): DBStore { return getStoreSync('main'); }
 
@@ -1559,7 +1837,7 @@ export function recordsStoreFor(collection: string): DBStore {
 
 /** MySQL için async initialization — server.ts boot aşamasında çağrılır. Üç modülü de başlatır. */
 export async function initStore(): Promise<DBStore> {
-  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet', 'ship', 'insurance'] as StoreRole[]) {
+  for (const role of ['main', 'wxm', 'portal', 'uretici', 'hizmet', 'ship', 'insurance', 'inspection'] as StoreRole[]) {
     if (initDone.has(role)) continue;
     if (isMySQL()) {
       const { MySQLStore } = await import('./mysqlStore');

@@ -65,6 +65,7 @@ function UreticiLandingRedirect() {
 import { UnifiedLogin } from './components/portal/UnifiedLogin';
 import { ShipAgencyPortal } from './components/portal/ShipAgencyPortal';
 import { InsuranceAgencyPortal } from './components/portal/InsuranceAgencyPortal';
+import { InspectionPortal } from './components/portal/InspectionPortal';
 import WXMDashboard from './wxm/index';
 import Login from './wxm/Login';
 import { DEFAULT_PAGES } from './wxm/data/defaultConfig';
@@ -430,6 +431,10 @@ export default function App() {
   const isInsuranceAgencyPage = pathname === '/sigortaacentesi' || pathname === '/sigortaacentesi/' ||
                            decodeURIComponent(pathname) === '/sigortaacentesi';
 
+  // Gözetim ve Sörvey Portalı (v61.13 — Faz 1): /gozetimportali (portal-resolve insp_* rollerini buraya yönlenir)
+  const isInspectionPage = pathname === '/gozetimportali' || pathname === '/gozetimportali/' ||
+                           decodeURIComponent(pathname) === '/gozetimportali';
+
   // İş portalları (Talep 28 — P0): /uretici/:sektor? ve /hizmet/:sektor?
   const workPortalRoute = parseWorkPortalPath(pathname);
 
@@ -493,6 +498,8 @@ export default function App() {
         <ShipAgencyPortal />
       ) : isInsuranceAgencyPage ? (
         <InsuranceAgencyPortal />
+      ) : isInspectionPage ? (
+        <InspectionPortal />
       ) : isPortalPage ? (
         <BuyerPortal />
       ) : workPortalRoute ? (

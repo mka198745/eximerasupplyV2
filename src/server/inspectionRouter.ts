@@ -13,6 +13,7 @@
  * AI/uydurma YASAK: yeterli veri yoksa boş liste + açıklama döner.
  */
 
+import { createInspectionQuotesRouter } from './inspectionQuotes';
 import { installInspectionRequests } from './inspectionRequests';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
@@ -532,4 +533,5 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
 });
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+inspectionRouter.use(createInspectionQuotesRouter(requireInspSession, requireInternal));
 installInspectionRequests(inspectionRouter, requireInspSession, requireInternal, INSP_SERVICE_CATALOG);

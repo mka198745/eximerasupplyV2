@@ -1055,6 +1055,25 @@ export class SQLiteStore {
           ON inspection_request_checklists(request_id, template_id);
         INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
       `);
+      // Faz 4 / v3: minor-unit kalemler, optimistic locking, değişmez gönderi sürümleri.
+      const hadQuoteUnitPrice = (this.db.prepare('PRAGMA table_info(inspection_quote_items)').all() as { name: string }[]).some(c => c.name === 'unit_price');
+      this.ensureColumn('inspection_quotes','edit_version','edit_version INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('inspection_quotes','revision_due_date','revision_due_date TEXT');
+      this.ensureColumn('inspection_quotes','revision_reason','revision_reason TEXT');
+      this.ensureColumn('inspection_quote_items','fee_type',"fee_type TEXT NOT NULL DEFAULT 'service'");
+      this.ensureColumn('inspection_quote_items','quantity','quantity INTEGER NOT NULL DEFAULT 1');
+      this.ensureColumn('inspection_quote_items','unit_price','unit_price INTEGER NOT NULL DEFAULT 0');
+      if (!hadQuoteUnitPrice) this.db.exec('UPDATE inspection_quote_items SET unit_price=amount');
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_quote_history(
+          id TEXT PRIMARY KEY, quote_id TEXT NOT NULL REFERENCES inspection_quotes(id) ON DELETE CASCADE,
+          action TEXT NOT NULL, note TEXT NOT NULL, visibility TEXT NOT NULL,
+          actor TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_quote_company ON inspection_quotes(request_id,company_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_quote_revision ON inspection_quote_versions(quote_id,revision);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_quote_selection ON inspection_quotes(request_id) WHERE status='selected';
+        INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
+      `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

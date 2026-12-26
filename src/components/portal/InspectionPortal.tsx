@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionQuotes } from './InspectionQuotes';
 import { InspectionRequests } from './InspectionRequests';
 import { useState, useEffect, useCallback } from 'react';
 import { ClipboardCheck, Building2, Bell, LogOut, MapPin, ShieldCheck, BadgeCheck, History, Menu, X, Gauge, FileText, Users, RefreshCw, ArrowRight } from 'lucide-react';
@@ -25,11 +26,11 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler';
+type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler';
 const TABS: [Tab, string, typeof Building2][] = [
   ['ozet', 'Özet', Gauge], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
   ['bolgeler', 'Hizmet Bölgelerim', MapPin], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
-  ['talepler', 'Gözetim Taleplerim', FileText], ['kullanicilar', 'Firma Kullanıcıları', Users],
+  ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['kullanicilar', 'Firma Kullanıcıları', Users],
   ['bildirimler', 'Bildirimler', Bell], ['izler', 'Denetim İzleri', History],
 ];
 const AREA_LABELS: Record<string, string> = { country: 'Ülke', city: 'Şehir', port: 'Liman', industrial: 'Sanayi Bölgesi', airport: 'Havalimanı', warehouse_zone: 'Depo Bölgesi' };
@@ -103,7 +104,7 @@ export function InspectionPortal() {
     </div>
   );
 
-  const tabs = TABS.filter(([key]) => key !== 'kullanicilar' || manager);
+  const tabs = TABS.filter(([key]) => (key !== 'kullanicilar' || manager) && (key !== 'teklifler' || me.user.role !== 'insp_surveyor'));
   const activeTab = tab === 'kullanicilar' && !manager ? 'ozet' : tab;
   const company = ov?.company;
   const today = new Date().toISOString().slice(0, 10);
@@ -179,6 +180,7 @@ export function InspectionPortal() {
               {onboarding.certificates.length ? <ul className="space-y-3">{onboarding.certificates.map(c => <li key={c.id} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{c.issuer || 'Düzenleyen kuruluş belirtilmemiş'}</h3><Verification verified={c.verified === 1} expired={!!c.valid_until && c.valid_until < today} /></div><dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2"><div><dt className="text-xs text-slate-500">Belge numarası</dt><dd className="break-words">{c.cert_no || '—'}</dd></div><div><dt className="text-xs text-slate-500">Geçerlilik sonu</dt><dd>{c.valid_until || 'Belirtilmemiş'}</dd></div><div className="sm:col-span-2"><dt className="text-xs text-slate-500">Kapsam</dt><dd className="break-words">{c.scope || '—'}</dd></div></dl></li>)}</ul> : <Empty>Henüz sertifika veya akreditasyon kaydı yok. Doğrulama EXIMERA tarafından yapılır.</Empty>}
             </section>}
             {activeTab === 'talepler' && <InspectionRequests />}
+            {activeTab === 'teklifler' && me.user.role !== 'insp_surveyor' && <InspectionQuotes role={me.user.role} />}
             {activeTab === 'kullanicilar' && manager && <section className={card}>
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>
               {users.length ? <ul className="divide-y divide-slate-100">{users.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold">{u.username}</p><p className="mt-1 text-xs text-slate-500">{u.roleLabel}</p></div><span className={cn('rounded-full px-2 py-1 text-xs font-semibold', u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>{u.active ? 'Erişim açık' : 'Erişim kapalı'}</span></li>)}</ul> : <Empty>Firma kullanıcı kaydı bulunamadı.</Empty>}

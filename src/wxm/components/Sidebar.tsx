@@ -302,6 +302,7 @@ export function Sidebar({
   const inspectionSubItems = [
     { id: 'ozet', label: 'Özet', icon: ClipboardCheck },
     { id: 'talepler', label: 'Gözetim Talepleri', icon: FileText },
+    { id: 'teklifler', label: 'Teklif Karşılaştırma', icon: FileText },
     { id: 'firmalar', label: 'Gözetim Firmaları', icon: Building2 },
     { id: 'kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
     { id: 'izler', label: 'Denetim İzleri', icon: History },

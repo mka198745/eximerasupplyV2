@@ -147,8 +147,8 @@ try{
  assert.equal(db.prepare("SELECT COUNT(*) n FROM inspection_notifications WHERE entity_id=? AND event='request.assigned'").get(id).n,2);
  assert.equal(db.prepare("SELECT COUNT(*) n FROM inspection_outbox_events WHERE entity_id=? AND event='request.assigned'").get(id).n,2);
  assert(db.prepare('SELECT COUNT(*) n FROM inspection_request_status_history WHERE request_id=?').get(id).n>=4);
- assert.equal(db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,2);db.close();
- console.log('PASS persistence: schema v2, single assignment/notification/outbox per send target, timeline durable');
+ assert(db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v>=2);db.close();
+ console.log('PASS persistence: schema >=v2, single assignment/notification/outbox per send target, timeline durable');
 }catch(error){
  if(browser) for(const [i,context] of browser.contexts().entries()) for(const [j,page] of context.pages().entries()) await page.screenshot({path:`/tmp/inspection-phase3-failure-${i}-${j}.png`,fullPage:true}).catch(()=>{});
  throw error;

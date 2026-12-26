@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.16: Gözetim Portalı Faz 3 — talep, belge, checklist ve firma gönderimi**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.17: Gözetim Portalı Faz 4 — teklif, revizyon, karşılaştırma ve insan onayı**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -164,14 +164,14 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
 # → insurance/me → 401
 
-# v61.16 — Gözetim deposu boot sırasında v2 olur (restart SONRASI salt okunur kontrol):
+# v61.17 — Gözetim deposu boot sırasında v3 olur (restart SONRASI salt okunur kontrol):
 node - <<'JS'
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
 console.log('gözetim şema:', db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
 db.close();
 JS
-# → gözetim şema: 2
+# → gözetim şema: 3
 curl -s -o /dev/null -w "inspection/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/inspection/me
 # → inspection/me → 401 (uçlar korunur)
 ```
@@ -916,3 +916,50 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 
 Ayrıntılı teslim (özellik/dosya/şema/API/UI/yetki/QA/sınırlar/sonraki faz):
 `docs/GOZETIM-PORTALI-FAZ3-TESLIM.md`.
+
+
+---
+
+# v61.17 — Gözetim Portalı FAZ 4: Teklif yönetimi (GÜNCEL)
+
+> **Migration var:** gözetim DB **v2 → v3** boot/restart'ta otomatik yükselir.
+> Teklif kalem türü/adet/birim fiyatı, optimistic lock, revizyon son tarihi ve
+> gerekçesi, quote history ve tekil firma/sürüm/seçim indeksleri eklenir.
+> Eski kalem tutarları adet=1/birim fiyat=amount olarak korunur. Env değişmez.
+> production-check: **19/19**, gözetim kritik tabloları **27/27**.
+
+## Tarayıcı doğrulaması
+1. Firma hesabı → `/gozetimportali` → **Tekliflerim**. Yalnız kendisine atanmış,
+   teklif gereken ve süresi açık talep seçilebilir. Taslak oluşturun.
+2. Kalem türü/açıklama/adet/birim fiyatı, para birimi, geçerlilik, operasyon ve
+   rapor süresini girin. Fiyatlar iki ondalık, adetler tam sayıdır. Önce kaydedin,
+   sonra ayrıca gönderin; kaydedilmemiş değişiklikte gönderim kapalıdır.
+3. Admin → Gözetim Portalı → **Teklif Karşılaştırma** → talep seçin.
+   Yalnız gönderiler görünür. Tutarlar para birimlerine göre ayrı gruplardadır;
+   kur dönüşümü ve otomatik seçim yoktur.
+4. Admin gerekçe + yeni son tarihle revizyon ister → firma yeni revizyon taslağı
+   açar, değiştirir, kaydeder ve gönderir. Eski sürümler korunur. Revizyon
+   hazırlanırken admin son gönderiyi görür, taslak fiyatını göremez/seçemez.
+5. Admin güncel gönderiye iç gerekçe + açık onay diyaloğuyla **Onayla / Seç** der.
+   Talepte yalnız bir teklif seçilir. Diğer firmalar yalnız kendi teklifinin
+   seçilmediğini görür; kazananın fiyatı/kimliği gösterilmez. İç gerekçe gizlidir.
+6. Seçim sonrası yeni firma gönderimi ve basit talep iptali kapalıdır. Seçimi
+   geri alma/WO iptal politikası Faz 5'tedir. **Bu paket WO oluşturmaz.**
+7. Owner/admin teklif yazar; readonly yalnız kendi tekliflerini okur; surveyor
+   ticari teklif menüsü/API'sine erişemez. Dar ekranlar 768/390/320 px testlidir.
+
+## Önemli sınırlar
+- TRY/USD/EUR/GBP desteklidir; vergi otomatik varsayılmaz, gerekiyorsa kalemdir.
+- `quote.submitted` / `quote.selected` yerel outbox kayıtları + portal bildirimleri
+  üretilir; e-posta veya dış admin API teslimi yapılmış değildir.
+- SQLite hedefi doğrulanmıştır. MySQL şema/transaction adaptasyonu henüz yoktur;
+  yeni teklif veri uçları 503 ile güvenli durur.
+- Eski 5 sahipsiz onboarding satırı bu çalışma kapsamında silinmemiştir;
+  yeni smoke, FK baseline'ının artmadığını doğrular. Manuel veri temizliği ayrı
+  onaylı iştir; canlıda test/fixture scripti çalıştırılmaz.
+- Canlıya otomatik dağıtım yoktur. Standart SHA kontrolü → `data/*` hariç çıkarma
+  → restart → şema v3/production kontrolü akışı uygulanır. Hostingde npm
+  install/build çalıştırılmaz. Mevcut DB + storage/inspection birlikte yedeklenir.
+
+Tam özellik/dosya/şema/API/UI/RBAC/QA/bilinen sınırlar/sonraki faz raporu:
+`docs/GOZETIM-PORTALI-FAZ4-TESLIM.md`.

@@ -179,3 +179,9 @@ Admin talep formu, değişmez checklist sürümleri, yetkili belge kasası/payla
 onaylı aktif tek/çok firmaya atomik gönderim, UTC yıllık benzersiz numara,
 timeline ve firma detay yüzü çalışır. Şema v2; teklif/WO sonraki fazlardadır.
 Tam teslim ve sınırlar: `docs/GOZETIM-PORTALI-FAZ3-TESLIM.md`.
+
+
+## FAZ 4 — Teklif yönetimi teslimi (v61.17)
+Firma teklif kalemleri ve koşulları, immutable gönderi snapshot'larıyla revizyon,
+admin döviz gruplu karşılaştırma ve açık insan onayıyla tek seçim. Şema v3;
+iş emri henüz üretilmez. Tam rapor: `docs/GOZETIM-PORTALI-FAZ4-TESLIM.md`.

@@ -10,6 +10,7 @@
  * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
  * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
  */
+import { InspectionQuotes } from '../../components/portal/InspectionQuotes';
 import { InspectionRequests } from '../../components/portal/InspectionRequests';
 import { useState, useEffect, useCallback } from 'react';
 import {
@@ -18,9 +19,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
-type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler';
+type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
+  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
   ['izler', 'Denetim İzleri', History], ['ayarlar', 'Ayarlar', Settings],
 ];
 
@@ -77,7 +78,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [tab, setTab] = useState<Tab>('ozet');
   const switchTab = (t: Tab) => { setTab(t); onTabChange?.(t); };
   useEffect(() => {
-    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler'].includes(initialTab)) setTab(initialTab as Tab);
+    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler'].includes(initialTab)) setTab(initialTab as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -237,7 +238,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 3</p>
+          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 4</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -294,11 +295,12 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
               </ul>
             )}
           </div>
-          <p className="text-xs text-slate-400">Teklif, iş emri, operasyon, rapor ve performans sekmeleri Faz 4+ ile açılır (master §28 faz planı).</p>
+          <p className="text-xs text-slate-400">İş emri, operasyon, rapor ve performans sekmeleri Faz 5+ ile açılır (master §28 faz planı).</p>
         </div>
       )}
 
       {tab === 'talepler' && <InspectionRequests internal onChanged={() => { void load(); }} />}
+      {tab === 'teklifler' && <InspectionQuotes internal />}
 
       {/* Firmalar */}
       {tab === 'firmalar' && (

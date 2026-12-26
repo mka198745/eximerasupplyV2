@@ -1096,6 +1096,41 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS idx_insp_op_schedule ON inspection_operations(starts_at,ends_at,status);
         INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'));
       `);
+      // Faz 6 / v5: saha gözlemi, izlenebilir düzeltme, özel medya ve istisna kayıtları.
+      this.ensureColumn('inspection_operations','checklist_initialized','checklist_initialized INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('inspection_operation_checklists','source_key','source_key TEXT');
+      this.ensureColumn('inspection_operation_checklists','template_name','template_name TEXT');
+      this.ensureColumn('inspection_operation_checklists','revision','revision INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('inspection_operation_measurements','checklist_item_id','checklist_item_id TEXT REFERENCES inspection_operation_checklists(id)');
+      this.ensureColumn('inspection_operation_measurements','note','note TEXT');
+      this.ensureColumn('inspection_operation_measurements','replaces_id','replaces_id TEXT REFERENCES inspection_operation_measurements(id)');
+      for (const table of ['inspection_operation_measurements','inspection_media']) {
+        this.ensureColumn(table,'voided_at','voided_at TEXT');
+        this.ensureColumn(table,'voided_by','voided_by TEXT');
+        this.ensureColumn(table,'void_reason','void_reason TEXT');
+      }
+      this.ensureColumn('inspection_media','checklist_item_id','checklist_item_id TEXT REFERENCES inspection_operation_checklists(id)');
+      this.ensureColumn('inspection_media','sha256','sha256 TEXT');
+      this.db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_field_source ON inspection_operation_checklists(operation_id,source_key) WHERE source_key IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_insp_field_measure ON inspection_operation_measurements(operation_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_insp_field_media ON inspection_media(operation_id,created_at);
+        CREATE TABLE IF NOT EXISTS inspection_field_revisions(
+          id TEXT PRIMARY KEY, operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, action TEXT NOT NULL, snapshot TEXT NOT NULL,
+          reason TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_field_revision ON inspection_field_revisions(operation_id,created_at);
+        CREATE TABLE IF NOT EXISTS inspection_operation_issues(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          operation_id TEXT NOT NULL REFERENCES inspection_operations(id) ON DELETE CASCADE,
+          type TEXT NOT NULL, severity TEXT NOT NULL, blocking INTEGER NOT NULL,
+          title TEXT NOT NULL, description TEXT NOT NULL, observed_at TEXT NOT NULL, expected_resume_at TEXT,
+          status TEXT NOT NULL DEFAULT 'open', opened_by TEXT NOT NULL,
+          acknowledged_by TEXT, acknowledged_at TEXT, resolution TEXT, resolved_by TEXT, resolved_at TEXT,
+          created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_field_issue ON inspection_operation_issues(operation_id,status,blocking);
+        INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'));
+      `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

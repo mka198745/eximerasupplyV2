@@ -193,3 +193,11 @@ planı/çakışma kontrolü, plan onayı ve saha durum takibi iki portalda çal�
 Talep/checklist ve seçilmiş teklif sürümü snapshot ile sabitlenir. Şema v4;
 saha tamamlanması rapor onayı değildir. Tam rapor:
 `docs/GOZETIM-PORTALI-FAZ5-TESLIM.md`.
+
+
+## FAZ 6 — Saha operasyonu teslimi (v61.19)
+İki portalda mobil saha formu, sabit checklist gözlem/sürüm geçmişi, özel
+fotoğraf/video yükleme ve yetkili önizleme/indirme, exact decimal ölçüm kaydı ve
+gerekçeli düzeltme/void, operasyon güncellemeleri, gecikme/istisna ve yalnız
+EXIMERA çözüm kararı çalışır. Şema v5; gerçek ölçüm/uygunluk/nihai rapor sonucu
+otomatik üretilmez. Rapor: `docs/GOZETIM-PORTALI-FAZ6-TESLIM.md`.

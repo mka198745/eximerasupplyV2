@@ -54,14 +54,14 @@ try {
   main.close();
 } catch (e) { chk(false, 'ana veritabanı (users)', e.message.slice(0, 80)); }
 
-// 3c) Gözetim Portalı deposu (Faz 5): eximera-inspection.db şema v4 + tablolar
+// 3c) Gözetim Portalı deposu (Faz 6): eximera-inspection.db şema v5 + tablolar
 try {
   const insp = new DatabaseSync(path.join(ROOT, 'data', 'eximera-inspection.db'), {});
   const migI = insp.prepare('SELECT MAX(version) v FROM schema_migrations').get();
-  chk(Number(migI.v) === 4, 'gözetim DB şeması v4', `v${migI.v}`);
-  const needI = ['inspection_work_order_personnel', 'inspection_work_order_status_history', 'inspection_operation_events', 'inspection_quote_versions', 'inspection_quote_items', 'inspection_quote_history', 'inspection_checklist_templates', 'inspection_number_sequences', 'inspection_request_documents', 'inspection_request_checklists', 'inspection_request_status_history', 'inspection_companies', 'inspection_company_capabilities', 'inspection_requests', 'inspection_request_assignments', 'inspection_quotes', 'inspection_work_orders', 'inspection_operations', 'inspection_operation_checklists', 'inspection_media', 'inspection_samples', 'inspection_findings', 'inspection_reports', 'inspection_invoices', 'inspection_messages', 'inspection_notifications', 'inspection_audit_logs', 'inspection_outbox_events', 'inspection_job_queue', 'inspection_settings'];
+  chk(Number(migI.v) === 5, 'gözetim DB şeması v5', `v${migI.v}`);
+  const needI = ['inspection_operation_measurements', 'inspection_field_revisions', 'inspection_operation_issues', 'inspection_work_order_personnel', 'inspection_work_order_status_history', 'inspection_operation_events', 'inspection_quote_versions', 'inspection_quote_items', 'inspection_quote_history', 'inspection_checklist_templates', 'inspection_number_sequences', 'inspection_request_documents', 'inspection_request_checklists', 'inspection_request_status_history', 'inspection_companies', 'inspection_company_capabilities', 'inspection_requests', 'inspection_request_assignments', 'inspection_quotes', 'inspection_work_orders', 'inspection_operations', 'inspection_operation_checklists', 'inspection_media', 'inspection_samples', 'inspection_findings', 'inspection_reports', 'inspection_invoices', 'inspection_messages', 'inspection_notifications', 'inspection_audit_logs', 'inspection_outbox_events', 'inspection_job_queue', 'inspection_settings'];
   const haveI = new Set(insp.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
-  chk(needI.every((t) => haveI.has(t)), 'gözetim kritik tabloları (Faz 1–5)', needI.filter((t) => !haveI.has(t)).join(',') || `${needI.length}/${needI.length}`);
+  chk(needI.every((t) => haveI.has(t)), 'gözetim kritik tabloları (Faz 1–6)', needI.filter((t) => !haveI.has(t)).join(',') || `${needI.length}/${needI.length}`);
   insp.close();
 } catch (e) { chk(false, 'gözetim veritabanı açılıyor', e.message.slice(0, 80)); }
 

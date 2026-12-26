@@ -10,6 +10,7 @@
  * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
  * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
  */
+import { InspectionFieldOperations } from '../../components/portal/InspectionFieldOperations';
 import { InspectionWorkOrders } from '../../components/portal/InspectionWorkOrders';
 import { InspectionQuotes } from '../../components/portal/InspectionQuotes';
 import { InspectionRequests } from '../../components/portal/InspectionRequests';
@@ -20,9 +21,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
-type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri';
+type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
+  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
   ['izler', 'Denetim İzleri', History], ['ayarlar', 'Ayarlar', Settings],
 ];
 
@@ -77,9 +78,10 @@ const serviceLabel = (k: string) => SERVICE_CATALOG.find(([x]) => x === k)?.[1] 
 
 export function InspectionView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
   const [tab, setTab] = useState<Tab>('ozet');
+  const [fieldOperationId,setFieldOperationId]=useState('');
   const switchTab = (t: Tab) => { setTab(t); onTabChange?.(t); };
   useEffect(() => {
-    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri'].includes(initialTab)) setTab(initialTab as Tab);
+    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha'].includes(initialTab)) setTab(initialTab as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -239,7 +241,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 5</p>
+          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 6</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -296,12 +298,13 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
               </ul>
             )}
           </div>
-          <p className="text-xs text-slate-400">Saha kanıtları, rapor ve performans ayrıntıları Faz 6+ ile açılır (master §28 faz planı).</p>
+          <p className="text-xs text-slate-400">Numune/laboratuvar, uygunsuzluk, rapor ve performans ayrıntıları Faz 7+ ile açılır (master §28 faz planı).</p>
         </div>
       )}
 
       {tab === 'talepler' && <InspectionRequests internal onChanged={() => { void load(); }} />}
-      {tab === 'isemirleri' && <InspectionWorkOrders internal />}
+      {tab === 'saha' && <InspectionFieldOperations internal initialOperationId={fieldOperationId} onWorkOrders={()=>switchTab('isemirleri')} />}
+      {tab === 'isemirleri' && <InspectionWorkOrders internal onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
       {tab === 'teklifler' && <InspectionQuotes internal onWorkOrders={()=>switchTab('isemirleri')} />}
 
       {/* Firmalar */}

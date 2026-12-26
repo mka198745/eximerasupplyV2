@@ -35,6 +35,13 @@ try {
  async function create(rid,cid=companies[0]) {return (await api('/admin/work-orders',admin,'POST',{request_id:rid,company_id:cid,reason},201)).id;}
  async function accepted(suffix){const rid=await request(suffix),wid=await create(rid);await mutate(wid,'/status',{status:'assigned'});await mutate(wid,'/status',{status:'accepted'},tokens[0],'company');return {rid,wid};}
  async function addPerson(wid,userId=users[3]){await mutate(wid,'/personnel',{user_id:userId,expertise:'TEST ONLY declaration',certificate:'TEST ONLY UNVERIFIED declaration',contact:'TEST ONLY'},tokens[0],'company');return (await get(wid)).personnel.find(p=>p.user_id===userId&&!p.removed_at).id;}
+ async function fillTestChecklist(opId) {
+  let fd=await api('/company/field-operations/'+opId,tokens[3]);
+  for(const c of fd.checklists.filter(c=>c.result==='pending')){
+   fd=await api('/company/field-operations/'+opId,tokens[3]);
+   await api('/company/field-operations/'+opId+'/checklists/'+c.id,tokens[3],'POST',{edit_version:fd.operation.edit_version,result:'na',value:'',note:'TEST ONLY fixture; not a real inspection result',reason});
+  }
+ }
  const opData=lead=>({starts_at:starts,ends_at:ends,lead_personnel_id:lead,location_name:'TEST ONLY sandbox planning site',note:'TEST ONLY no real field result'});
  await api('/company/work-orders',null,'GET',undefined,401);await api('/admin/work-orders',tokens[0],'GET',undefined,403);await api('/company/work-orders',admin,'GET',undefined,403);
  const rid=await request('DIRECT');
@@ -96,6 +103,7 @@ try {
  await mutate(wid,'/personnel',{user_id:users[4]},tokens[0],'company',409);
  await mutate(wid,'/status',{status:'field_completed'},tokens[0],'company',409);
  await mutate(wid,`/operations/${operation.id}/status`,{status:'in_progress'},tokens[3],'company');
+ await fillTestChecklist(operation.id);
  d=await get(wid);assert(d.operations[0].actual_started_at);assert.equal(d.operations[0].status,'in_progress');
  await mutate(wid,`/operations/${operation.id}/status`,{status:'completed'},tokens[2],'company',403);
  await mutate(wid,`/operations/${operation.id}/status`,{status:'completed'},tokens[3],'company');
@@ -153,7 +161,7 @@ try {
   await f.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await f.getByRole('button',{name:'Operasyon Planını Onayla',exact:true}).click();await f.getByText('İş emri durumu güncellendi.',{exact:true}).waitFor();
   await f.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await f.getByRole('button',{name:'Saha Takibini Başlat',exact:true}).click();await f.getByText('İş emri durumu güncellendi.',{exact:true}).waitFor();
   const s=await page(tokens[3],'/gozetimportali');await s.getByRole('navigation',{name:'Gözetim portalı menüsü',exact:true}).getByRole('button',{name:'İş Emirlerim',exact:true}).click();await s.getByRole('button').filter({hasText:uiNo}).click();assert.equal(await s.getByRole('button',{name:'Personeli İş Emrine Ata',exact:true}).count(),0);assert.equal(await s.getByText('Seçilmiş Teklif Sürümü',{exact:true}).count(),0);
-  await s.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await s.getByRole('button',{name:'Operasyonu Başlat',exact:true}).click();await s.getByText('Operasyon durumu güncellendi.',{exact:true}).waitFor();await s.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await s.getByRole('button',{name:'Operasyonu Tamamla',exact:true}).click();await s.getByText('Operasyon durumu güncellendi.',{exact:true}).waitFor();
+  await s.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await s.getByRole('button',{name:'Operasyonu Başlat',exact:true}).click();await s.getByText('Operasyon durumu güncellendi.',{exact:true}).waitFor();await fillTestChecklist((await get(uiWid)).operations[0].id);await s.getByRole('button',{name:'İş Emirlerini Yenile',exact:true}).click();await s.getByText('Güncel iş emri bilgileri alındı.',{exact:true}).waitFor();await s.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await s.getByRole('button',{name:'Operasyonu Tamamla',exact:true}).click();await s.getByText('Operasyon durumu güncellendi.',{exact:true}).waitFor();
   await f.getByRole('button',{name:'İş Emirlerini Yenile',exact:true}).click();await f.getByText('Güncel iş emri bilgileri alındı.',{exact:true}).waitFor();await f.getByLabel('İşlem Gerekçesi',{exact:true}).fill(reason);await f.getByRole('button',{name:'Sahayı Tamamlandı Bildir',exact:true}).click();await f.getByText('İş emri durumu güncellendi.',{exact:true}).waitFor();
   await p.getByRole('button',{name:'İş Emirlerini Yenile',exact:true}).click();await p.getByText('Güncel iş emri bilgileri alındı.',{exact:true}).waitFor();await p.getByText('Saha Tamamlandı · Rapor Bekleniyor',{exact:true}).first().waitFor();
   for(const width of [768,390,320]){await p.setViewportSize({width,height:1000});assert(await p.locator('main').evaluate(el=>el.scrollWidth<=el.clientWidth+1),`Admin WO overflow ${width}`);}
@@ -174,7 +182,7 @@ finally {
  const db=new DatabaseSync('data/eximera-inspection.db',{enableForeignKeyConstraints:false});
  for(const rid of requests){
   for(const w of db.prepare('SELECT id FROM inspection_work_orders WHERE request_id=?').all(rid)){
-   for(const o of db.prepare('SELECT id FROM inspection_operations WHERE work_order_id=?').all(w.id))db.prepare('DELETE FROM inspection_operation_events WHERE operation_id=?').run(o.id);
+   for(const o of db.prepare('SELECT id FROM inspection_operations WHERE work_order_id=?').all(w.id))for(const t of ['inspection_operation_events','inspection_operation_checklists','inspection_field_revisions','inspection_operation_issues'])db.prepare(`DELETE FROM ${t} WHERE operation_id=?`).run(o.id);
    for(const table of ['inspection_operations','inspection_work_order_personnel','inspection_work_order_status_history'])db.prepare(`DELETE FROM ${table} WHERE work_order_id=?`).run(w.id);
    db.prepare('DELETE FROM inspection_notifications WHERE entity_id=?').run(w.id);db.prepare('DELETE FROM inspection_outbox_events WHERE entity_id=?').run(w.id);db.prepare('DELETE FROM inspection_audit_logs WHERE payload LIKE ?').run('%'+w.id+'%');
   }db.prepare('DELETE FROM inspection_work_orders WHERE request_id=?').run(rid);

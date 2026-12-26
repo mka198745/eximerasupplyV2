@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.18: Gözetim Portalı Faz 5 — iş emri, firma kabulü, personel, operasyon planı ve durum takibi**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.19: Gözetim Portalı Faz 6 — mobil saha, checklist, özel medya, ölçüm ve istisna yönetimi**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -164,14 +164,14 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
 # → insurance/me → 401
 
-# v61.18 — Gözetim deposu boot sırasında v4 olur (restart SONRASI salt okunur kontrol):
+# v61.19 — Gözetim deposu boot sırasında v5 olur (restart SONRASI salt okunur kontrol):
 node - <<'JS'
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
 console.log('gözetim şema:', db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
 db.close();
 JS
-# → gözetim şema: 4
+# → gözetim şema: 5
 curl -s -o /dev/null -w "inspection/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/inspection/me
 # → inspection/me → 401 (uçlar korunur)
 ```
@@ -967,7 +967,7 @@ Tam özellik/dosya/şema/API/UI/RBAC/QA/bilinen sınırlar/sonraki faz raporu:
 
 ---
 
-# v61.18 — Gözetim Portalı FAZ 5: İş emri yönetimi (GÜNCEL)
+# v61.18 — Gözetim Portalı FAZ 5: İş emri yönetimi (önceki teslim)
 
 > **Migration var:** restart/boot'ta gözetim DB **v3 → v4** otomatik yükselir.
 > WO optimistic lock ve talep/teklif snapshot'ları, personel kimliği, olay anahtarı,
@@ -992,7 +992,7 @@ const d = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
 console.log('gözetim şema:', d.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
 d.close();
 JS
-# → gözetim şema: 4
+# → gözetim şema: 5
 ```
 
 ## İki portalda elle doğrulama
@@ -1036,3 +1036,78 @@ JS
   otomatik veri silmeyin, yedek + insan onaylı inceleme gerekir.
 - Sandbox fixture testleri canlıda çalıştırılmaz. Bu geliştirme canlıya otomatik
   dağıtım yapmamıştır. Tam rapor: `docs/GOZETIM-PORTALI-FAZ5-TESLIM.md`.
+
+
+---
+
+# v61.19 — Gözetim Portalı FAZ 6: Saha operasyonu (GÜNCEL)
+
+> **Migration var:** restart/boot'ta bağımsız gözetim DB **v4 → v5** olur.
+> Checklist kaynak/sürüm ve revizyonları, ölçüm düzeltme/void, özel medya
+> hash/checklist/void alanları, saha history ve gecikme/istisna tabloları eklenir.
+> Eski kayıtlar silinmez ve geçmiş gözlem/ölçüm/kimlik/zaman uydurulmaz.
+> **production-check 19/19**, gözetim kritik tabloları **33/33**. Env ve npm
+> bağımlılığı değişmez. MySQL saha adaptasyonu doğrulanmadı (yeni modül 503).
+
+## Dağıtım ve storage
+- Standart A/B iki kurulum akışı: SHA doğrula → canlı DB + **storage/inspection**
+  birlikte yedekle → **data/* hariç unzip** → restart → şema v5 ve production-check.
+- Canlıda npm install/build, Run NPM Install veya cPanel Extract YOK. Paket
+  veritabanını canlı data/WAL üzerine çıkarmayın. SHA farklıysa DURUN.
+- Yeni dosyalar private **storage/inspection/field/** dizininde boot/yüklemede
+  oluşturulur; Passenger kullanıcısı yazabilmelidir. Dosyalar public/Git/ZIP'e
+  taşınmaz. Tamamlanmış dosya 0600, yeni dizin 0700.
+- Fotoğraf 12 MB (JPEG/PNG/WebP), video 50 MB (MP4/WebM), WO toplam 500 MB.
+  Hosting proxy/body/time-out sınırı video + multipart overhead'ini kabul
+  etmelidir; daha dar hosting sınırında küçük dosya kullanılmalıdır. Desteklenmeyen
+  HEIC/MOV dosyası desteklenen formata dışa aktarılır. Root/worker/AV/transcoding yok.
+- Restart sonrası salt okunur kontrol (ilgili kurulum klasöründe):
+
+```sh
+node - <<'JS'
+const { DatabaseSync } = require('node:sqlite');
+const d = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
+console.log('gözetim şema:', d.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
+d.close();
+JS
+# → gözetim şema: 5
+```
+
+## Admin ve firma tarayıcı kontrolü
+1. Mevcut WO/personel/operasyon planını Faz 5 akışıyla oluşturun ve iş emrini
+   saha takibine alın. Operasyon kartında **Saha Formunu Aç** veya sol menüde
+   admin **Saha Operasyonları** / firma **Saha Operasyonlarım**.
+2. Atanmış personel veya yönetici operasyonu başlatsın. WO'nun sabit checklist
+   sürümleri sorular olarak kopyalanır; değer/uygunluk otomatik doldurulmaz.
+3. Her maddeyi gerçek gözlem + açık insan değerlendirmesiyle doldurun. Uygulanamaz
+   ise gerekçe girin, değer üretmeyin. Eski başlamış operasyon için gerekçeli
+   **Sabit Checklistleri Başlat** gerekebilir. Bekleyen madde kapanışı engeller.
+4. Ölçüm gerekiyorsa gerçekten alınan decimal metin değerini, birimini ve UTC
+   ölçüm zamanını girin; cihaz/standart/kalibrasyon alanları beyandır. Sonuç
+   otomatik hesaplanmaz. Düzeltme yeni satır, iptal soft-void; eskisi korunur.
+5. Gerçek fotoğraf/video kanıtını açıklama/kategoriyle yükleyin. Çekim zamanı ve
+   konum bilinmiyorsa boş bırakın. Yetkili Blob önizleme/indirmeyi kontrol edin.
+   Dosya uzantısı destekli türe normalize edilir. EXIF korunur; kişisel veriye
+   dikkat edin. İmza/kapsayıcı kontrolü antivirüs/codec güvenliği iddiası değildir.
+6. Güncelleme veya gecikme/istisna bildirin. Kritik kayıt engelleyicidir. Firma
+   yöneticisi incelemeye alabilir; **yalnız EXIMERA** gerekçe/çözüm ve açık onayla
+   çözüldü kapatır. Tarihler otomatik değiştirilmez. Açık engel kapanışı önler.
+7. Checklist, gerekli aktif medya ve engelleyici kayıt kontrolleri karşılanınca
+   operasyon tamamlanır. Eski Faz 5 API/düğmesi de aynı kontrolü uygular. Bu
+   **nihai rapor onayı değildir**; numune/lab/NC/rapor sonraki fazlardadır.
+8. Readonly yazamaz; surveyor yalnız personel ataması olan operasyonları görür.
+   Tenant veya alt-kayıt ID değiştirme backend'de reddedilir. API no-store/noindex.
+9. Saha çevrim içi çalışır. Offline uyarısı vardır, otomatik offline senkronizasyon
+   yoktur; kaydedilmemiş sekmeyi kapatmayın. Her kaydın başarı mesajını bekleyin.
+
+## Test ve bilinen sınırlar
+- Faz 6 API + Chromium, gerçek oynatılabilir TEST ONLY WebM önizlemesi, medya
+  yükleme boyut/tür/yetki/yarıda kesilme temizliği, eski sürüm/eşzamanlı yazma,
+  checklist/ölçüm history, insan istisna kararı ve 768/390/320 px testlidir.
+- Faz 5/4/3 ve sidebar regresyonları geçti. TEST ONLY kayıt/dosyalar kaldırıldı;
+  gerçek ölçüm/rapor eklenmedi. Önceden mevcut 5 onboarding FK orphan değiştirilmedi.
+- E-posta veya dış merkezî API teslimi yoktur; yerel outbox/history/bildirim vardır.
+  Saha verileri otomatik uygunluk/nihai karar üretmez. İptal kanıtları fiziksel
+  tutulur ve kotaya dahildir; retention/fiziksel silme ayrı politikadır.
+- Canlıda fixture scripti çalıştırılmaz. Bu çalışma canlıya otomatik dağıtım
+  yapmamıştır. Tam teslim: `docs/GOZETIM-PORTALI-FAZ6-TESLIM.md`.

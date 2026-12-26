@@ -1,3 +1,4 @@
+import { createInspectionFieldRouter } from './inspectionField';
 import { createInspectionWorkOrdersRouter } from './inspectionWorkOrders';
 /**
  * EXIMERA — Gözetim ve Sörvey Firmaları Portalı Router (v61.13 — FAZ 1)
@@ -536,6 +537,7 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
 });
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+inspectionRouter.use(createInspectionFieldRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionWorkOrdersRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionQuotesRouter(requireInspSession, requireInternal));
 installInspectionRequests(inspectionRouter, requireInspSession, requireInternal, INSP_SERVICE_CATALOG);

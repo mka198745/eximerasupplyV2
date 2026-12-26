@@ -1,3 +1,4 @@
+import { initializeFieldChecklist, fieldCompletionProblem, hasBlockingFieldIssue } from './inspectionFieldRules';
 /** Faz 5 — bağımsız SQLite deposu; atomik atama/kabul/plan/yürütme.
  * Tüm alt-kayıt yazmaları parent edit_version ile kilitlenir. Ölçüm/rapor üretilmez.
  * Ana depo yalnız mevcut ortak kimlik dizini için kullanılır; başka portal verisi okunmaz. */
@@ -8,27 +9,27 @@ import { REQUEST_TEXT_FIELDS, REQUEST_DATE_FIELDS, REQUEST_NUMBER_FIELDS, REQUES
 import { WORK_ORDER_STATUSES } from '../shared/inspectionWorkOrders';
 
 type Row = Record<string, any>;
-interface Session { id: string; username: string; companyId: string | null; internal: boolean; role: string }
-class WorkOrderError extends Error { constructor(public status: number, message: string) { super(message); } }
-function fail(status: number, message: string): never { throw new WorkOrderError(status, message); }
-function store() { const s = getInspectionStore(); if (!(s instanceof SQLiteStore)) fail(503, 'İş emri modülü SQLite gerektirir; MySQL geçişi doğrulanmadı.'); return s; }
-const now = () => new Date().toISOString();
-const session = (res: Response) => res.locals.inspUser as Session;
+export interface Session { id: string; username: string; companyId: string | null; internal: boolean; role: string }
+export class WorkOrderError extends Error { constructor(public status: number, message: string) { super(message); } }
+export function fail(status: number, message: string): never { throw new WorkOrderError(status, message); }
+export function store() { const s = getInspectionStore(); if (!(s instanceof SQLiteStore)) fail(503, 'İş emri modülü SQLite gerektirir; MySQL geçişi doğrulanmadı.'); return s; }
+export const now = () => new Date().toISOString();
+export const session = (res: Response) => res.locals.inspUser as Session;
 const id = (req: Request) => String(req.params.id);
-const manager = (s: Session) => s.internal || ['insp_owner', 'insp_admin'].includes(s.role);
+export const manager = (s: Session) => s.internal || ['insp_owner', 'insp_admin'].includes(s.role);
 function manage(s: Session) { if (!manager(s)) fail(403, 'İş emri yönetimi için firma yöneticisi yetkisi gerekli.'); }
-function text(v: unknown, max = 1000) { if (v == null) return ''; if (typeof v !== 'string' || v.length > max) fail(400, `Metin en fazla ${max} karakter olmalı.`); return v.trim(); }
-function reason(b: Row) { const r = text(b.reason); if (!r) fail(400, 'İşlem gerekçesi gerekli.'); return r; }
+export function text(v: unknown, max = 1000) { if (v == null) return ''; if (typeof v !== 'string' || v.length > max) fail(400, `Metin en fazla ${max} karakter olmalı.`); return v.trim(); }
+export function reason(b: Row) { const r = text(b.reason); if (!r) fail(400, 'İşlem gerekçesi gerekli.'); return r; }
 function day(v: unknown) {
   const r = text(v, 10); if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(r) || !Number.isFinite(Date.parse(r)) || new Date(r).toISOString().slice(0, 10) !== r) fail(400, 'Geçerli YYYY-MM-DD tarihi gerekli.'); return r;
 }
-function instant(v: unknown) {
+export function instant(v: unknown) {
   const r = text(v, 24);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(r) || !Number.isFinite(Date.parse(r)) || new Date(r).toISOString() !== r) fail(400, 'UTC ISO tarih/saat gerekli.');
   return r;
 }
-function lock(w: Row, b: Row) { if (!Number.isSafeInteger(b.edit_version) || b.edit_version !== w.edit_version) fail(409, 'İş emri değişti. Yenileyerek güncel sürümle tekrar deneyin.'); }
-function order(woId: string, s: Session): Row {
+export function lock(w: Row, b: Row) { if (!Number.isSafeInteger(b.edit_version) || b.edit_version !== w.edit_version) fail(409, 'İş emri değişti. Yenileyerek güncel sürümle tekrar deneyin.'); }
+export function order(woId: string, s: Session): Row {
   const w = store().db.prepare(`SELECT w.*,r.request_no,r.commodity_name,c.name company_name FROM inspection_work_orders w
     JOIN inspection_requests r ON r.id=w.request_id JOIN inspection_companies c ON c.id=w.company_id
     WHERE w.id=? AND w.deleted_at IS NULL${s.internal ? '' : " AND w.company_id=? AND w.status<>'draft'"}`)
@@ -39,7 +40,7 @@ function order(woId: string, s: Session): Row {
 function companyLive(companyId: string) {
   if (!store().db.prepare("SELECT id FROM inspection_companies WHERE id=? AND active=1 AND status='approved' AND deleted_at IS NULL").get(companyId)) fail(409, 'Atanan firma onaylı ve aktif olmalı.');
 }
-function requestLive(w: Row) {
+export function requestLive(w: Row) {
   companyLive(w.company_id);
   if (!store().db.prepare("SELECT id FROM inspection_requests WHERE id=? AND status='sent' AND deleted_at IS NULL").get(w.request_id)) fail(409, 'Kaynak talep işlem için açık değil.');
 }
@@ -59,7 +60,7 @@ function detail(w: Row, s: Session) {
     events: db.prepare('SELECT e.id,e.operation_id,e.event,e.note,e.actor,e.event_at FROM inspection_operation_events e JOIN inspection_operations o ON o.id=e.operation_id WHERE o.work_order_id=? ORDER BY e.created_at,e.rowid').all(w.id),
   };
 }
-function trace(w: Row, s: Session, action: string, note: string, status = w.status) {
+export function trace(w: Row, s: Session, action: string, note: string, status = w.status) {
   const db = store().db, at = now();
   db.prepare('UPDATE inspection_work_orders SET status=?,edit_version=edit_version+1,updated_at=? WHERE id=?').run(status, at, w.id);
   db.prepare('INSERT INTO inspection_work_order_status_history(id,work_order_id,prev_status,new_status,note,actor,side,created_at,action) VALUES(?,?,?,?,?,?,?,?,?)').run(randomUUID(), w.id, w.status, status, note, s.username, s.internal ? 'internal' : 'company', at, action);
@@ -97,7 +98,7 @@ function validPlan(w: Row, users: Row[]) {
     noConflict(w, o.starts_at, o.ends_at, team, o.id);
   }
 }
-function opEvent(opId: string, s: Session, event: string, note: string) {
+export function opEvent(opId: string, s: Session, event: string, note: string) {
   const at = now(); store().db.prepare('INSERT INTO inspection_operation_events(id,operation_id,event,note,actor,side,event_at,created_at) VALUES(?,?,?,?,?,?,?,?)').run(randomUUID(), opId, event, note, s.username, s.internal ? 'internal' : 'company', at, at);
 }
 const wrap = (fn: (req: Request,res: Response) => unknown): RequestHandler => (req,res,next) => { try { Promise.resolve(fn(req,res)).catch(next); } catch(e) { next(e); } };
@@ -228,6 +229,9 @@ export function createInspectionWorkOrdersRouter(auth: RequestHandler, internal:
             JOIN inspection_work_order_personnel p ON p.work_order_id=o.work_order_id
             WHERE p.user_id=? AND p.removed_at IS NULL AND o.id<>? AND o.status='in_progress'`).get(p.user_id,op.id)) fail(409,'Personelin devam eden başka operasyonu var.');
         }
+        if (next === 'cancelled' && !s.internal && hasBlockingFieldIssue(op.id)) fail(409,'Engelleyici istisna bulunan planı yalnız EXIMERA kontrollü iptal edebilir.');
+        if (next === 'completed') { const problem = fieldCompletionProblem(w,op.id); if (problem) fail(409,problem); }
+        if (next === 'in_progress') initializeFieldChecklist(w,op.id);
         const at = now(); dbs.db.prepare('UPDATE inspection_operations SET status=?,actual_started_at=CASE WHEN ?=\'in_progress\' THEN ? ELSE actual_started_at END,actual_ended_at=CASE WHEN ?=\'completed\' THEN ? ELSE actual_ended_at END,updated_at=? WHERE id=? AND work_order_id=?').run(next,next,at,next,at,at,op.id,w.id);
         opEvent(op.id,s,`operation.${next}`,note); trace(w,s,`work_order.operation_${next}`,note,next === 'cancelled' && w.status === 'planned' ? 'accepted' : w.status);
       }); res.json({id:id(req)});

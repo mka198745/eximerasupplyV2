@@ -17,7 +17,7 @@ const emptyOperation = () => ({operation_id:'',starts_at:'',ends_at:'',location_
 const labels: Record<string,string> = {...REQUEST_TEXT_FIELDS,...REQUEST_DATE_FIELDS,...REQUEST_NUMBER_FIELDS,...REQUEST_FLAGS,request_no:'Talep Numarası',report_language:'Rapor Dili',report_format:'Rapor Formatı',service_keys:'Hizmet Anahtarları',priority:'Öncelik',request_type:'Atama Modu'};
 interface UserOption { id: string; username: string; role: string }
 
-export function InspectionWorkOrders({internal = false, role = ''}: {internal?: boolean; role?: string}) {
+export function InspectionWorkOrders({internal = false, role = '',onFieldOperation}: {internal?: boolean; role?: string;onFieldOperation?:(id:string)=>void}) {
   const prefix = `/api/inspection/${internal ? 'admin' : 'company'}/work-orders`;
   const manager = internal || ['insp_owner','insp_admin'].includes(role);
   const [entries,setEntries] = useState<WorkOrder[]>([]);
@@ -137,6 +137,7 @@ export function InspectionWorkOrders({internal = false, role = ''}: {internal?: 
         <section className={card}><h3 className="flex items-center gap-2 font-bold"><CalendarDays className="h-4 w-4"/>Operasyon Planı ve Durumları</h3>
           {!detail.operations.length&&<p className="mt-3 text-sm text-slate-500">Henüz operasyon planlanmamış.</p>}
           <ul className="mt-3 space-y-3">{detail.operations.map(o=><li key={o.id} className="rounded-lg border p-3"><div className="flex flex-wrap justify-between gap-2"><strong className="break-words text-sm">{o.location_name}</strong><span className="text-xs font-semibold text-blue-800">{OPERATION_STATUSES[o.status]||o.status}</span></div><p className="mt-2 text-xs">{dt(o.starts_at)} → {dt(o.ends_at)}</p><p className="mt-1 break-words text-xs text-slate-600">Ekip lideri: {o.field_lead} · Saha irtibatı: {o.field_contact||'—'}</p>{o.note&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{o.note}</p>}<p className="mt-2 text-xs text-slate-500">Gerçek başlangıç: {dt(o.actual_started_at)} · Bitiş: {dt(o.actual_ended_at)}</p><div className="mt-2 flex flex-wrap gap-2">
+            {onFieldOperation&&<button className={button} onClick={()=>onFieldOperation(o.id)}>Saha Formunu Aç</button>}
             {editable&&o.status==='planned'&&<><button className={button} onClick={()=>setOperation({operation_id:o.id,starts_at:o.starts_at.slice(0,16),ends_at:o.ends_at.slice(0,16),location_name:o.location_name,lead_personnel_id:o.lead_personnel_id,field_contact:o.field_contact||'',note:o.note||''})}>Operasyonu Düzenle</button><button className={button} disabled={!reason.trim()||dirty} onClick={()=>void opStatus(o,'cancelled')}>Operasyonu İptal Et</button></>}
             {(manager||role==='insp_surveyor')&&w.status==='in_progress'&&['planned','in_progress'].includes(o.status)&&<button className={primary} disabled={!reason.trim()} onClick={()=>void opStatus(o,o.status==='planned'?'in_progress':'completed')}>{o.status==='planned'?'Operasyonu Başlat':'Operasyonu Tamamla'}</button>}
           </div></li>)}</ul>

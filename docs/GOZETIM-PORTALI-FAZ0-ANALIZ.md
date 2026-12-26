@@ -99,3 +99,70 @@
   kararının kullanıcıyla netleştirilmesi (master §5: "izin verebilmeli"),
 - Performans öncülü veri: yetkinlik doğrulama geçmişi, capabilities doğrulama bayrağı,
 - Admin listede yetkinlik/bölge filtreleri (master §8.1 seçim filtrelerine zemin).
+
+---
+
+## FAZ 2 — Teslimat (v61.14): Firma Onboarding tamamlama
+
+### Tamamlanan özellikler (master §5/§8.1/§28)
+- **Firma düzenleme:** `PATCH /api/inspection/admin/companies/:id` — temel bilgiler +
+  hizmet alanları (beyan); **durum buradan değişmez** (ayrı kısıtlı geçiş ucu).
+- **Hizmet bölgeleri (§5.3):** `POST …/regions`, `DELETE /admin/company-regions/:id`
+  (ülke/şehir/tip: ülke-şehir-liman-sanayi-havalimanı-depo bölgesi).
+- **Sertifikalar (§5.4):** `POST …/certificates`, `DELETE /admin/company-certificates/:id`,
+  doğrulama bayrağı ayrı adım (ISO iddiası ancak doğrulanmış kayıtla kabul edilir).
+- **Yetkinlik doğrulama bayrakları (§5.2):** `PATCH …/capabilities` — yalnız **beyan edilen**
+  hizmet için konur (beyan dışı hizmet → 400).
+- **Seçim filtreleri (§8.1 zemini):** firma listesinde `service` / `country` /
+  `verified=1` parametreleri (ileride talep-firma eşleştirme ekranı bunu kullanacak).
+- **Kullanıcı parolası sıfırlama:** `POST /admin/company-users/:id/password` — parola ≥12,
+  tüm oturumlar anında düşer (audit'li).
+- **Self-service başvuru kapısı (§5):** `onboarding.self_registration` ayarı (varsayılan
+  **off**) + `POST /api/inspection/register` — honeypot alan + IP başına saatte 5 başvuru
+  sınırı + duplicate (ad/e-posta) denetimi; kayıt **'submitted'** durumunda açılır,
+  **otomatik onay/aktifleştirme YASAK**; iç birime bildirim düşer; başvuru notu
+  `onboarding.register_note` ayarıyla özelleştirilir.
+- **Portal yüzü:** /gozetimportali firma kartında **doğrulanmış akreditasyonlar** +
+  **hizmet bölgeleri** görünür (yalnız verified=1 sertifikalar).
+- **Özet ekranı:** self-reg durumu rozet + tek tıkla aç/kapa (settings beyaz listesinden).
+
+### API farkları (Faz 1'e göre)
+| Uç | Yöntem | Amaç |
+|---|---|---|
+| `/api/inspection/admin/companies/:id` | PATCH | firma düzenleme (status hariç) |
+| `/api/inspection/admin/companies/:id/regions` | POST | bölge ekle |
+| `/api/inspection/admin/company-regions/:id` | DELETE | bölge sil |
+| `/api/inspection/admin/companies/:id/certificates` | POST | sertifika ekle |
+| `/api/inspection/admin/company-certificates/:id` | DELETE | sertifika sil |
+| `/api/inspection/admin/companies/:id/capabilities` | PATCH | yetkinlik doğrulama bayrağı |
+| `/api/inspection/admin/company-users/:id/password` | POST | parola sıfırlama (oturumlar düşer) |
+| `/api/inspection/register` | POST | self-service başvuru (kapalıyken 403) |
+| `/api/inspection/admin/companies` | GET (+service/country/verified) | §8.1 seçim filtreleri |
+
+### Güvenlik değerlendirmesi
+- Tüm yeni admin uçları `requireInternal`; parametre id'leri `String()` ile normalleştirilmiş;
+  durum/`services` beyan dışı değer reddi; LIKE filtre parametreleri katalog anahtarıyla
+  kısıtlı; self-reg: honeypot + hız sınırı (in-memory, tek Passenger süreci için yeterli —
+  multi-process'te DB tabanlı sayaca taşınır) + duplicate; başvuru asla aktifleşmez.
+- Tenant izolasyonu yeniden kanıtlandı (firma token → admin uçları 403).
+
+### Test sonuçları (E2E smoke — kayıtlar sonra temizlendi)
+- Self-reg off → 403; on → 201 submitted (INSP-C-0002); honeypot → 400; duplicate → 409;
+  limit: 5 kabul + sonrası reddi.
+- Onay süreci: submitted→under_review→approved; bölge/sertifika ekleme; sertifika
+  doğrulama; capability (beyan dışı 400 / beyanlı ok); filtreler (service/verified/country);
+  firma düzenleme; parola sıfırlama (eski oturum 401, yeni parola login OK);
+  portal overview bölgeler + doğrulanmış sertifikalar.
+- production-check 19/19 · tsc + build temiz. Kullanıcının kendi test kayıtları
+  ('test-gozetim') korundu — yalnız smoke verisi temizlendi.
+
+### Bilinen sınırlar / PO notları
+- Self-reg sayfası (public form) Faz 3'te talep ekranlarıyla birlikte ön yüze taşınır;
+  şimdilik uç API düzeyinde açık (admin anahtar açtığında).
+- Rate sayacı süreç-içi (hosting tek Passenger süreci) — ölçeklenirse DB tabanına taşınır.
+- Firma self-edit yok (master §3.2 firma sorumluluk listesinde düzenleme yok; PO kararı).
+
+### Sonraki fazın gereksinimleri (FAZ 3 — Gözetim talebi yönetimi)
+- Talep oluşturma formu (master §6 alanları) + talep detay + belge ekleme (§6.5,
+  paylaşımlı bayrak), checklist şablonu bağlama (§11.3), firmaya atama + gönderim
+  (§8), EXM-INSP-… numaralandırma, timeline kayıtları (§17.4).

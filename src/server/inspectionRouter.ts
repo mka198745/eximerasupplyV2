@@ -181,7 +181,8 @@ inspectionRouter.get('/admin/overview', requireInspSession, requireInternal, asy
   const workOrdersTotal = Number((await db.prepare('SELECT COUNT(*) c FROM inspection_work_orders WHERE deleted_at IS NULL').get() as { c: number }).c);
   const reportsTotal = Number((await db.prepare('SELECT COUNT(*) c FROM inspection_reports WHERE deleted_at IS NULL').get() as { c: number }).c);
   const auditRecent = await db.prepare('SELECT id, action, company_name, actor, created_at FROM inspection_audit_logs ORDER BY created_at DESC LIMIT 10').all();
-  res.json({ companies: { total: companiesTotal, approved: companiesActive, byStatus }, usersTotal, requests: { total: requestsTotal }, workOrders: { total: workOrdersTotal }, reports: { total: reportsTotal }, auditRecent, smtp: smtpStatus().enabled });
+  const regRow = await db.prepare("SELECT value FROM inspection_settings WHERE key='onboarding.self_registration'").get() as { value: string } | undefined;
+  res.json({ companies: { total: companiesTotal, approved: companiesActive, byStatus }, usersTotal, requests: { total: requestsTotal }, workOrders: { total: workOrdersTotal }, reports: { total: reportsTotal }, auditRecent, smtp: smtpStatus().enabled, selfRegistration: regRow?.value || 'off' });
 });
 
 /* ── EXIMERA iç birimi — firma yönetimi (Faz 2 onboarding çekirdeği) ──────── */
@@ -191,6 +192,12 @@ inspectionRouter.get('/admin/companies', requireInspSession, requireInternal, as
   const where: string[] = ['deleted_at IS NULL']; const args: (string | number)[] = [];
   if (q) { where.push('(name LIKE ? OR legal_name LIKE ? OR email LIKE ? OR code LIKE ?)'); args.push(like(q), like(q), like(q), like(q)); }
   if (status) { where.push('status=?'); args.push(status); }
+  // Faz 2 — master §8.1 firma seçim filtreleri: hizmet / ülke / doğrulanmış sertifika
+  const svc = str(req.query.service, 40);
+  if (svc && INSP_SERVICE_LABELS[svc]) { where.push('services LIKE ?'); args.push('%"' + svc + '"%'); }
+  const ctry = str(req.query.country, 80);
+  if (ctry) { where.push('country=?'); args.push(ctry); }
+  if (req.query.verified === '1') { where.push('EXISTS (SELECT 1 FROM inspection_company_certificates cc WHERE cc.company_id=inspection_companies.id AND cc.verified=1)'); }
   const w = where.join(' AND ');
   const total = Number((await db.prepare(`SELECT COUNT(*) c FROM inspection_companies WHERE ${w}`).get(...args) as { c: number }).c);
   const rows = await db.prepare(`SELECT * FROM inspection_companies WHERE ${w} ORDER BY created_at DESC LIMIT ? OFFSET ?`).all(...args, pageSize, offset) as Record<string, unknown>[];
@@ -308,6 +315,152 @@ inspectionRouter.patch('/admin/certificates/:id', requireInspSession, requireInt
   res.json({ id: row.id, verified });
 });
 
+/* ── FAZ 2 — Onboarding tamamlama (master §5/§8.1/§28) ───────────────────── */
+
+/** Firma düzenleme — durum BURADA değişmez (ayrı /status ucu, geçiş kısıtlı). */
+const ALLOWED_COMPANY_FIELDS: [string, number][] = [
+  ['legal_name', 160], ['brand_name', 120], ['country', 80], ['city', 80], ['address', 300],
+  ['website', 160], ['email', 160], ['phone', 40], ['tax_no', 40], ['trade_registry_no', 40],
+  ['contact_person', 120], ['ops_manager', 120], ['tech_manager', 120], ['reporting_manager', 120], ['notes', 1000],
+];
+inspectionRouter.patch('/admin/companies/:id', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT id, name FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; name: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Firma bulunamadı.' }); return; }
+  const b = req.body || {};
+  const sets: string[] = []; const args: (string | number)[] = [];
+  for (const [f, max] of ALLOWED_COMPANY_FIELDS) {
+    if (f in b) { sets.push(`${f}=?`); args.push(str(b[f], max) as unknown as string); }
+  }
+  if ('name' in b && str(b.name, 160)) { sets.push('name=?'); args.push(String(str(b.name, 160))); }
+  if ('services' in b) {
+    const services = strArr(b.services).filter(k => k in INSP_SERVICE_LABELS);
+    sets.push('services=?'); args.push(JSON.stringify(services));
+  }
+  if (!sets.length) { res.status(400).json({ error: 'Güncellenecek alan yok.' }); return; }
+  sets.push('updated_at=?'); args.push(dt()); args.push(row.id);
+  await db.prepare(`UPDATE inspection_companies SET ${sets.join(', ')} WHERE id=?`).run(...args);
+  const s = res.locals.inspUser as InspSession;
+  audit('company.updated', { fields: sets.filter(x => x !== 'updated_at=?') }, { companyId: row.id, companyName: row.name, actor: s.username });
+  res.json({ id: row.id });
+});
+
+/** Hizmet bölgesi ekle (master §5.3) */
+inspectionRouter.post('/admin/companies/:id/regions', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT id, name FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; name: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Firma bulunamadı.' }); return; }
+  const areaName = str(req.body?.area_name, 160);
+  if (!areaName) { res.status(400).json({ error: 'Bölge adı zorunludur.' }); return; }
+  const areaType = INSP_AREA_TYPES.some(([k]) => k === req.body?.area_type) ? String(req.body.area_type) : 'city';
+  const id = randomUUID();
+  await db.prepare('INSERT INTO inspection_company_regions(id,company_id,country,city,area_type,area_name,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(id, row.id, str(req.body?.country, 80), str(req.body?.city, 80), areaType, areaName, dt());
+  audit('company.region_added', { areaType, areaName, city: str(req.body?.city, 80), country: str(req.body?.country, 80) }, { companyId: row.id, companyName: row.name, actor: (res.locals.inspUser as InspSession).username });
+  res.status(201).json({ id });
+});
+inspectionRouter.delete('/admin/company-regions/:id', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT r.id, r.area_name, c.name AS company_name, c.id AS company_id FROM inspection_company_regions r JOIN inspection_companies c ON c.id=r.company_id WHERE r.id=?').get(String(req.params.id)) as { id: string; area_name: string; company_name: string; company_id: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Bölge bulunamadı.' }); return; }
+  await db.prepare('DELETE FROM inspection_company_regions WHERE id=?').run(row.id);
+  audit('company.region_removed', { areaName: row.area_name }, { companyId: row.company_id, companyName: row.company_name, actor: (res.locals.inspUser as InspSession).username });
+  res.json({ ok: true });
+});
+
+/** Sertifika/akreditasyon kaydı ekle (master §5.4) — doğrulama ayrı adımdır */
+inspectionRouter.post('/admin/companies/:id/certificates', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT id, name FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; name: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Firma bulunamadı.' }); return; }
+  const issuer = str(req.body?.issuer, 160);
+  if (!issuer) { res.status(400).json({ error: 'Düzenleyen kuruluş zorunludur.' }); return; }
+  const id = randomUUID();
+  await db.prepare('INSERT INTO inspection_company_certificates(id,company_id,cert_no,issuer,scope,valid_until,verified,notes,created_at) VALUES(?,?,?,?,?,?,0,?,?)')
+    .run(id, row.id, str(req.body?.cert_no, 80), issuer, str(req.body?.scope, 400), dateOnly(req.body?.valid_until), str(req.body?.notes, 400), dt());
+  audit('company.certificate_added', { issuer, cert_no: str(req.body?.cert_no, 80), valid_until: dateOnly(req.body?.valid_until) }, { companyId: row.id, companyName: row.name, actor: (res.locals.inspUser as InspSession).username });
+  res.status(201).json({ id });
+});
+inspectionRouter.delete('/admin/company-certificates/:id', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT c.id, c.issuer, c.company_id, co.name AS company_name FROM inspection_company_certificates c JOIN inspection_companies co ON co.id=c.company_id WHERE c.id=?').get(String(req.params.id)) as { id: string; issuer: string; company_id: string; company_name: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Sertifika bulunamadı.' }); return; }
+  await db.prepare('DELETE FROM inspection_company_certificates WHERE id=?').run(row.id);
+  audit('company.certificate_removed', { issuer: row.issuer }, { companyId: row.company_id, companyName: row.company_name, actor: (res.locals.inspUser as InspSession).username });
+  res.json({ ok: true });
+});
+
+/** Yetkinlik doğrulama bayrağı (master §5.2/§5.4) — yalnız beyan edilen hizmet için */
+inspectionRouter.patch('/admin/companies/:id/capabilities', requireInspSession, requireInternal, async (req, res) => {
+  const db = getInspectionStore().db;
+  const row = await db.prepare('SELECT id, name, services FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(String(req.params.id)) as { id: string; name: string; services: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Firma bulunamadı.' }); return; }
+  const svcKey = str(req.body?.service_key, 40);
+  if (!svcKey || !(svcKey in INSP_SERVICE_LABELS)) { res.status(400).json({ error: 'Geçersiz hizmet anahtarı.' }); return; }
+  const declared: string[] = typeof row.services === 'string' && row.services ? JSON.parse(row.services) : [];
+  if (!declared.includes(svcKey)) { res.status(400).json({ error: 'Bu hizmet firmanın beyanında yok — önce firma hizmet alanlarına ekleyin.' }); return; }
+  const verified = bool01(req.body?.verified);
+  const note = str(req.body?.note, 300);
+  const existing = await db.prepare('SELECT id FROM inspection_company_capabilities WHERE company_id=? AND service_key=?').get(row.id, svcKey) as { id: string } | undefined;
+  if (existing) {
+    await db.prepare('UPDATE inspection_company_capabilities SET verified=?, note=? WHERE id=?').run(verified, note, existing.id);
+  } else {
+    await db.prepare('INSERT INTO inspection_company_capabilities(id,company_id,service_key,verified,note,created_at) VALUES(?,?,?,?,?,?)')
+      .run(randomUUID(), row.id, svcKey, verified, note, dt());
+  }
+  audit('company.capability_verified_changed', { serviceKey: svcKey, verified }, { companyId: row.id, companyName: row.name, actor: (res.locals.inspUser as InspSession).username });
+  res.json({ serviceKey: svcKey, verified });
+});
+
+/** Portal kullanıcısı parola sıfırlama — oturumlar anında düşer */
+inspectionRouter.post('/admin/company-users/:id/password', requireInspSession, requireInternal, async (req, res) => {
+  const main = getMainStore();
+  const row = await main.db.prepare("SELECT id, username, company_id FROM users WHERE id=? AND role LIKE 'insp_%'").get(String(req.params.id)) as { id: string; username: string; company_id: string } | undefined;
+  if (!row) { res.status(404).json({ error: 'Kullanıcı bulunamadı.' }); return; }
+  const password = typeof req.body?.password === 'string' ? req.body.password : '';
+  if (password.length < 12) { res.status(400).json({ error: 'Parola en az 12 karakter olmalı.' }); return; }
+  await main.db.prepare('UPDATE users SET password_hash=? WHERE id=?').run(hashPassword(password), row.id);
+  await main.db.prepare('DELETE FROM sessions WHERE user_id=?').run(row.id);
+  const company = await getInspectionStore().db.prepare('SELECT name FROM inspection_companies WHERE id=?').get(row.company_id) as { name: string } | undefined;
+  audit('company.user_password_reset', { username: row.username }, { companyId: row.company_id, companyName: company?.name || null, actor: (res.locals.inspUser as InspSession).username });
+  res.json({ id: row.id });
+});
+
+/* Self-service başvuru kapısı (master §5) — özellik anahtarı: onboarding.self_registration.
+ * Varsayılan KAPALI; açıkken bile kayıt OTOMATİK AKTİF EDİLMEZ → status='submitted'.
+ * Güvenlik: honeypot alan + IP başına saatte 5 başvuru + duplicate denetimi. */
+const SELF_REG_BUCKET = new Map<string, { n: number; ts: number }>();
+function selfRegAllowed(ip: string): boolean {
+  const now = Date.now(); const b = SELF_REG_BUCKET.get(ip);
+  if (!b || now - b.ts > 3_600_000) { SELF_REG_BUCKET.set(ip, { n: 1, ts: now }); return true; }
+  if (b.n >= 5) return false;
+  b.n += 1; return true;
+}
+inspectionRouter.post('/register', async (req, res) => {
+  const dbk = getInspectionStore(); const db = dbk.db;
+  const setting = await db.prepare("SELECT value FROM inspection_settings WHERE key='onboarding.self_registration'").get() as { value: string } | undefined;
+  if (!setting || setting.value !== 'on') { res.status(403).json({ error: 'Başvuru kabulü şu anda kapalı — EXIMERA ile iletişime geçin.' }); return; }
+  const ip = String((req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '').split(',')[0].trim().slice(0, 60) || 'unknown';
+  if (!selfRegAllowed(ip)) { res.status(429).json({ error: 'Çok fazla başvuru denemesi — bir saat sonra tekrar deneyin.' }); return; }
+  if (str(req.body?.company_url, 200)) { res.status(400).json({ error: 'Başvuru geçersiz.' }); return; }
+  const name = str(req.body?.name, 160);
+  const email = str(req.body?.email, 160);
+  if (!name || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { res.status(400).json({ error: 'Firma adı ve geçerli kurumsal e-posta zorunludur.' }); return; }
+  const services = strArr(req.body?.services).filter(k => k in INSP_SERVICE_LABELS);
+  const dupe = await db.prepare('SELECT id FROM inspection_companies WHERE deleted_at IS NULL AND (LOWER(COALESCE(email,CHAR(0)))=LOWER(?) OR LOWER(name)=LOWER(?))').get(email, name) as { id: string } | undefined;
+  if (dupe) { res.status(409).json({ error: 'Bu firma/e-posta ile bir kayıt zaten var.' }); return; }
+  const id = randomUUID(); const code = nextCode(dbk);
+  const noteSetting = await db.prepare("SELECT value FROM inspection_settings WHERE key='onboarding.register_note'").get() as { value: string } | undefined;
+  await db.prepare(`INSERT INTO inspection_companies(id,code,name,country,city,email,phone,contact_person,website,status,status_note,services,active,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,'submitted',?,?,1,?)`)
+    .run(id, code, name, str(req.body?.country, 80), str(req.body?.city, 80), email, str(req.body?.phone, 40), str(req.body?.contact_person, 120), str(req.body?.website, 160),
+      'Self-service başvurusu — EXIMERA incelemesi bekliyor.' + (noteSetting?.value ? ' Not: ' + noteSetting.value : ''), JSON.stringify(services), dt());
+  audit('company.self_registered', { name, email, services }, { companyId: id, companyName: name, actor: 'self-register' });
+  await db.prepare("INSERT INTO inspection_notifications(id,audience,company_id,user_id,event,entity_type,entity_id,title,body,email_status,dedupe_key,created_at) VALUES(?, 'internal', NULL, NULL, 'company.self_registered', 'company', ?, 'Yeni gözetim firması başvurusu', ?, 'queued', ?, ?)")
+    .run(randomUUID(), id, `${name} (${email}) — inceleme bekliyor.`, `selfreg:${id}`, dt());
+  res.status(201).json({ id, code, status: 'submitted', note: 'Başvurunuz alındı — EXIMERA onayından sonra giriş bilgileri e-posta ile paylaşılır.' });
+});
+
 /* ── Audit + Ayarlar ───────────────────────────────────────────────────────── */
 inspectionRouter.get('/admin/audit', requireInspSession, requireInternal, async (req, res) => {
   const { page, pageSize, offset } = pageParams(req);
@@ -316,7 +469,7 @@ inspectionRouter.get('/admin/audit', requireInspSession, requireInternal, async 
   const entries = await db.prepare('SELECT * FROM inspection_audit_logs ORDER BY created_at DESC LIMIT ? OFFSET ?').all(pageSize, offset);
   res.json({ entries, page, pageSize, total });
 });
-const SETTABLE_KEYS = new Set(['defaults.report_language', 'defaults.priority', 'defaults.currency', 'admin.dashboard_note']);
+const SETTABLE_KEYS = new Set(['defaults.report_language', 'defaults.priority', 'defaults.currency', 'admin.dashboard_note', 'onboarding.self_registration', 'onboarding.register_note']);
 inspectionRouter.get('/admin/settings', requireInspSession, requireInternal, async (_req, res) => {
   const rows = await getInspectionStore().db.prepare('SELECT * FROM inspection_settings ORDER BY key').all();
   res.json({ entries: rows });
@@ -341,7 +494,9 @@ inspectionRouter.get('/company/overview', requireInspSession, async (req, res) =
   if (!company) { res.status(404).json({ error: 'Firma kaydı bulunamadı.' }); return; }
   const assignedCount = Number((await db.prepare('SELECT COUNT(*) c FROM inspection_request_assignments WHERE company_id=?').get(s.companyId) as { c: number }).c);
   const notifications = await db.prepare("SELECT id, event, title, body, read_at, created_at FROM inspection_notifications WHERE audience='company' AND company_id=? ORDER BY created_at DESC LIMIT 20").all(s.companyId);
-  res.json({ company: serializeCompany(company), assignedCount, notifications, fazNote: 'Talepler Faz 3, teklifler Faz 4, iş emirleri Faz 5 ile bu ekrana bağlanır.' });
+  const regions = await db.prepare('SELECT country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(s.companyId);
+  const certificates = await db.prepare('SELECT cert_no, issuer, scope, valid_until FROM inspection_company_certificates WHERE company_id=? AND verified=1 ORDER BY created_at').all(s.companyId);
+  res.json({ company: serializeCompany(company), assignedCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Talepler Faz 3, teklifler Faz 4, iş emirleri Faz 5 ile bu ekrana bağlanır.' });
 });
 
 /* Birden fazla firmanın aynı referansı görmemesi — tenant izolasyonu (master §26) */

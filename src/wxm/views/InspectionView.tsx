@@ -1,16 +1,19 @@
 /**
- * Gözetim Portalı — EXIMERA Admin görünümü (v61.13, FAZ 1)
+ * Gözetim Portalı — EXIMERA Admin görünümü (v61.14, FAZ 2 — Onboarding tamamlama)
  *
  * Master §24.2 modülü: bağımsız eximera-inspection.db'yi /api/inspection/* üzerinden
- * yönetir (DB'ye doğrudan sorgu yok). Faz 1 sekmeleri: Özet · Firmalar · Kullanıcılar ·
- * Denetim İzleri · Ayarlar. Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri
- * Faz 3+ ile eklenir (varmış gibi gösterilmez). Firma onaylı değilse portal kullanıcısı
- * oturum açamaz; akreditasyon doğrulaması sertifika bazlıdır (master §5.4).
+ * yönetir (DB'ye doğrudan sorgu yok). Sekmeler: Özet · Firmalar · Kullanıcılar ·
+ * Denetim İzleri · Ayarlar.
+ * FAZ 2 ekleri: firma düzenleme, hizmet bölgesi ekle/sil (§5.3), sertifika ekle/sil +
+ * doğrulama (§5.4), yetkinlik doğrulama bayrakları (§5.2), firma listesi seçim filtreleri
+ * (§8.1 zemini: hizmet/ülke/doğrulanmış sertifika), kullanıcı parolası sıfırlama,
+ * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
+ * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
  */
 import { useState, useEffect, useCallback } from 'react';
 import {
   ClipboardCheck, Building2, Users, History, Settings, Plus, RefreshCw,
-  Check, X, BadgeCheck,
+  Check, X, BadgeCheck, Trash2, MapPin, KeyRound, ToggleLeft,
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
@@ -23,19 +26,21 @@ const TABS: [Tab, string, typeof Building2][] = [
 interface CompanyRow {
   id: string; code: string; name: string; legal_name: string | null; country: string | null; city: string | null;
   email: string | null; phone: string | null; contact_person: string | null; status: string; statusLabel: string;
-  servicesLabel: string[]; active: number; created_at: string;
+  servicesLabel: string[]; services: string[]; active: number; created_at: string;
+  address: string | null; website: string | null; tax_no: string | null; trade_registry_no: string | null;
+  notes: string | null; status_note: string | null;
 }
 interface Overview {
   companies: { total: number; approved: number; byStatus: Record<string, number> }; usersTotal: number;
   requests: { total: number }; workOrders: { total: number }; reports: { total: number };
   auditRecent: { id: string; action: string; company_name: string | null; actor: string; created_at: string }[];
-  smtp: boolean;
+  smtp: boolean; selfRegistration: string;
 }
 interface CompanyDetail {
-  company: CompanyRow & { status_note: string | null; notes: string | null; tax_no: string | null; website: string | null };
+  company: CompanyRow & { ops_manager: string | null; tech_manager: string | null; reporting_manager: string | null; founded_at: string | null };
   regions: { id: string; country: string | null; city: string | null; area_type: string; area_name: string }[];
   certificates: { id: string; cert_no: string | null; issuer: string | null; scope: string | null; valid_until: string | null; verified: number; notes: string | null }[];
-  capabilities: { id: string; service_key: string; verified: number }[];
+  capabilities: { id: string; service_key: string; verified: number; note: string | null }[];
   users: { id: string; username: string; email: string | null; role: string; active: number; created_at: string }[];
 }
 interface AuditRow { id: string; action: string; company_name: string | null; actor: string; payload: string; created_at: string }
@@ -49,6 +54,10 @@ const STATUS_CHIPS: [string, string][] = [
   ['additional_info_required', 'bg-amber-50 text-amber-700 border-amber-200'], ['rejected', 'bg-red-50 text-red-700 border-red-200'],
   ['suspended', 'bg-rose-50 text-rose-700 border-rose-200'], ['expired', 'bg-slate-100 text-slate-500 border-slate-200'],
 ];
+const AREA_TYPES: [string, string][] = [
+  ['country', 'Ülke'], ['city', 'Şehir'], ['port', 'Liman'], ['industrial', 'Sanayi Bölgesi'],
+  ['airport', 'Havalimanı'], ['warehouse_zone', 'Depo Bölgesi'],
+];
 const chipCls = (st: string) => STATUS_CHIPS.find(([k]) => k === st)?.[1] || 'bg-slate-100 text-slate-600 border-slate-200';
 const dt = (s: string | null | undefined) => !s ? '—' : new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
 const SERVICE_CATALOG: [string, string][] = [
@@ -61,6 +70,7 @@ const SERVICE_CATALOG: [string, string][] = [
   ['steel', 'Steel Inspection'], ['chemical', 'Chemical Inspection'], ['mineral', 'Mineral Inspection'],
   ['food', 'Food Commodity Inspection'], ['other', 'Other'],
 ];
+const serviceLabel = (k: string) => SERVICE_CATALOG.find(([x]) => x === k)?.[1] || k;
 
 export function InspectionView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
   const [tab, setTab] = useState<Tab>('ozet');
@@ -75,32 +85,40 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [svcFilter, setSvcFilter] = useState('');
+  const [ctryFilter, setCtryFilter] = useState('');
+  const [verFilter, setVerFilter] = useState(false);
   const [detail, setDetail] = useState<CompanyDetail | null>(null);
   const [auditRows, setAuditRows] = useState<AuditRow[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditPage, setAuditPage] = useState(1);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [settings, setSettings] = useState<{ key: string; value: string }[]>([]);
   const [userCompany, setUserCompany] = useState<string>('');
+  const [resetPw, setResetPw] = useState<{ userId: string | null; value: string }>({ userId: null, value: '' });
 
   const emptyForm = () => ({
-    name: '', legal_name: '', country: '', city: '', email: '', phone: '', contact_person: '',
-    tax_no: '', website: '', services: [] as string[],
+    name: '', legal_name: '', brand_name: '', country: '', city: '', address: '', website: '', email: '', phone: '',
+    contact_person: '', tax_no: '', trade_registry_no: '', notes: '', services: [] as string[],
   });
   const [form, setForm] = useState(emptyForm());
   const [userForm, setUserForm] = useState({ username: '', email: '', password: '', role: 'insp_admin' });
+  const [regionForm, setRegionForm] = useState({ country: '', city: '', area_type: 'port', area_name: '' });
+  const [certForm, setCertForm] = useState({ cert_no: '', issuer: '', scope: '', valid_until: '' });
 
   const load = useCallback(async () => {
     try {
       setOv(await apiRequest('/api/inspection/admin/overview') as unknown as Overview);
     } catch (e) { setFlash({ text: e instanceof Error ? e.message : 'Özet alınamadı.', kind: 'err' }); }
   }, []);
-  const loadCompanies = useCallback(async (qq = q, st = statusFilter) => {
+  const loadCompanies = useCallback(async (f?: { svc?: string; ctry?: string; ver?: boolean }) => {
     try {
-      const r = await apiRequest(`/api/inspection/admin/companies?page=1&pageSize=50&q=${encodeURIComponent(qq)}${st ? `&status=${st}` : ''}`) as unknown as { entries: CompanyRow[] };
+      const svc = f?.svc ?? svcFilter, ctry = f?.ctry ?? ctryFilter, ver = f?.ver ?? verFilter;
+      const r = await apiRequest(`/api/inspection/admin/companies?page=1&pageSize=50&q=${encodeURIComponent(q)}${statusFilter ? `&status=${statusFilter}` : ''}${svc ? `&service=${svc}` : ''}${ctry ? `&country=${encodeURIComponent(ctry)}` : ''}${ver ? '&verified=1' : ''}`) as unknown as { entries: CompanyRow[] };
       setCompanies(r.entries);
     } catch (e) { setFlash({ text: e instanceof Error ? e.message : 'Firmalar alınamadı.', kind: 'err' }); }
-  }, [q, statusFilter]);
+  }, [q, statusFilter, svcFilter, ctryFilter, verFilter]);
   const loadAudit = useCallback(async (page = auditPage) => {
     try {
       const r = await apiRequest(`/api/inspection/admin/audit?page=${page}&pageSize=20`) as unknown as { entries: AuditRow[]; total: number };
@@ -131,15 +149,62 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
     catch (e) { setFlash({ text: e instanceof Error ? e.message : 'İşlem başarısız.', kind: 'err' }); }
   };
 
+  const startEdit = (c: CompanyRow) => {
+    setEditingId(c.id);
+    setForm({
+      name: c.name || '', legal_name: c.legal_name || '', brand_name: '', country: c.country || '', city: c.city || '',
+      address: c.address || '', website: c.website || '', email: c.email || '', phone: c.phone || '',
+      contact_person: c.contact_person || '', tax_no: c.tax_no || '', trade_registry_no: c.trade_registry_no || '',
+      notes: c.notes || '', services: Array.isArray(c.services) ? c.services : [],
+    });
+    setShowForm(true);
+    void openDetail(c.id);
+  };
   const submitCompany = () => act(async () => {
-    await apiRequest('/api/inspection/admin/companies', { method: 'POST', body: JSON.stringify(form) });
-    setShowForm(false); setForm(emptyForm());
-  }, 'Gözetim firması taslak olarak kaydedildi.');
+    if (editingId) await apiRequest(`/api/inspection/admin/companies/${editingId}`, { method: 'PATCH', body: JSON.stringify(form) });
+    else await apiRequest('/api/inspection/admin/companies', { method: 'POST', body: JSON.stringify(form) });
+    setShowForm(false); setForm(emptyForm()); setEditingId(null);
+  }, editingId ? 'Firma güncellendi.' : 'Gözetim firması taslak olarak kaydedildi.');
 
   const setStatus = (c: CompanyRow, to: string) => act(async () => {
     await apiRequest(`/api/inspection/admin/companies/${c.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: to }) });
     if (detail?.company.id === c.id) await openDetail(c.id);
   }, `${c.name}: durum güncellendi.`);
+
+  const addRegion = () => act(async () => {
+    if (!detail) return;
+    await apiRequest(`/api/inspection/admin/companies/${detail.company.id}/regions`, { method: 'POST', body: JSON.stringify(regionForm) });
+    setRegionForm({ country: '', city: '', area_type: 'port', area_name: '' });
+    await openDetail(detail.company.id);
+  }, 'Hizmet bölgesi eklendi.');
+
+  const removeRegion = (r: { id: string; area_name: string }) => act(async () => {
+    await apiRequest(`/api/inspection/admin/company-regions/${r.id}`, { method: 'DELETE' });
+    if (detail) await openDetail(detail.company.id);
+  }, `Bölge silindi: ${r.area_name}`);
+
+  const addCert = () => act(async () => {
+    if (!detail) return;
+    await apiRequest(`/api/inspection/admin/companies/${detail.company.id}/certificates`, { method: 'POST', body: JSON.stringify(certForm) });
+    setCertForm({ cert_no: '', issuer: '', scope: '', valid_until: '' });
+    await openDetail(detail.company.id);
+  }, 'Sertifika kaydı eklendi (doğrulama bekliyor).');
+
+  const removeCert = (c: { id: string; issuer: string | null }) => act(async () => {
+    await apiRequest(`/api/inspection/admin/company-certificates/${c.id}`, { method: 'DELETE' });
+    if (detail) await openDetail(detail.company.id);
+  }, 'Sertifika kaydı silindi.');
+
+  const verifyCert = (cert: { id: string; verified: number; issuer: string | null }) => act(async () => {
+    await apiRequest(`/api/inspection/admin/certificates/${cert.id}`, { method: 'PATCH', body: JSON.stringify({ verified: cert.verified ? 0 : 1 }) });
+    if (detail) await openDetail(detail.company.id);
+  }, 'Sertifika doğrulama durumu güncellendi.');
+
+  const verifyCapability = (svcKey: string, verified: boolean) => act(async () => {
+    if (!detail) return;
+    await apiRequest(`/api/inspection/admin/companies/${detail.company.id}/capabilities`, { method: 'PATCH', body: JSON.stringify({ service_key: svcKey, verified }) });
+    await openDetail(detail.company.id);
+  }, 'Yetkinlik doğrulama bayrağı güncellendi.');
 
   const createUser = () => act(async () => {
     await apiRequest(`/api/inspection/admin/companies/${userCompany}/users`, { method: 'POST', body: JSON.stringify(userForm) });
@@ -152,15 +217,18 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
     if (detail) await openDetail(detail.company.id);
   }, `${u.username}: erişim ${u.active ? 'kapatıldı' : 'açıldı'}.`);
 
-  const verifyCert = (cert: { id: string; verified: number; issuer: string | null }) => act(async () => {
-    await apiRequest(`/api/inspection/admin/certificates/${cert.id}`, { method: 'PATCH', body: JSON.stringify({ verified: cert.verified ? 0 : 1 }) });
+  const resetPassword = (u: { id: string; username: string }) => act(async () => {
+    await apiRequest(`/api/inspection/admin/company-users/${u.id}/password`, { method: 'POST', body: JSON.stringify({ password: resetPw.value }) });
+    setResetPw({ userId: null, value: '' });
     if (detail) await openDetail(detail.company.id);
-  }, 'Sertifika doğrulama durumu güncellendi.');
+  }, `${u.username}: parola sıfırlandı (tüm oturumları kapandı).`);
 
   const saveSetting = (key: string, value: string) => act(async () => {
     await apiRequest('/api/inspection/admin/settings', { method: 'PUT', body: JSON.stringify({ key, value }) });
     await loadSettings();
   }, 'Ayar kaydedildi.');
+
+  const selfRegOn = (settings.find(s => s.key === 'onboarding.self_registration')?.value || ov?.selfRegistration || 'off') === 'on';
 
   return (
     <div className="space-y-5 select-none">
@@ -168,7 +236,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 1</p>
+          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 2</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -191,6 +259,20 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                 <p className="text-xs text-slate-400">{sub}</p>
               </div>
             ))}
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-slate-700">Self-service başvuru kabulü (master §5)</p>
+                <p className="text-xs text-slate-400">{selfRegOn ? 'AÇIK — firmalar /api/inspection/register ile başvurur; kayıt OTOMATİK ONAYLANMAZ (submitted).' : 'KAPALI — firmalar yalnız EXIMERA iç birimi tarafından eklenir.'}</p>
+              </div>
+              <button
+                onClick={() => saveSetting('onboarding.self_registration', selfRegOn ? 'off' : 'on')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold ${selfRegOn ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}
+              >
+                <ToggleLeft className="h-4 w-4" /> {selfRegOn ? 'Açık — kapat' : 'Kapalı — aç'}
+              </button>
+            </div>
           </div>
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
             <p className="mb-2 text-sm font-semibold text-slate-700">Firma durum dağılımı</p>
@@ -219,20 +301,30 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {tab === 'firmalar' && (
         <div className="space-y-3">
           <div className="flex flex-wrap gap-2 items-center">
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Firma ara (ad/e-posta/kod)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm w-64" />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Firma ara (ad/e-posta/kod)" className="rounded-lg border border-slate-300 px-3 py-2 text-sm w-56" />
             <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
               <option value="">Tüm durumlar</option>
               {STATUS_CHIPS.map(([k, l]) => <option key={k} value={k}>{k}</option>)}
             </select>
-            <button onClick={() => void loadCompanies()} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">Ara</button>
+            <select value={svcFilter} onChange={e => setSvcFilter(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm max-w-56" title="master §8.1 — hizmet türü filtresi">
+              <option value="">Hizmet (tümü)</option>
+              {SERVICE_CATALOG.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <input value={ctryFilter} onChange={e => setCtryFilter(e.target.value)} placeholder="Ülke" className="rounded-lg border border-slate-300 px-3 py-2 text-sm w-28" />
+            <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+              <input type="checkbox" checked={verFilter} onChange={e => setVerFilter(e.target.checked)} /> Doğrulanmış sertifika
+            </label>
+            <button onClick={() => void loadCompanies()} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold hover:bg-slate-50">Filtrele</button>
+            <button onClick={() => { setSvcFilter(''); setCtryFilter(''); setVerFilter(false); setStatusFilter(''); setQ(''); }} className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-500 hover:bg-slate-50">Temizle</button>
             <div className="flex-1" />
-            <button onClick={() => setShowForm(s => !s)} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-600"><Plus className="h-4 w-4" /> Yeni Gözetim Firması</button>
+            <button onClick={() => { setEditingId(null); setForm(emptyForm()); setShowForm(s => !s); }} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-600"><Plus className="h-4 w-4" /> Yeni Gözetim Firması</button>
           </div>
 
           {showForm && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+              <p className="text-sm font-bold text-slate-800">{editingId ? `Firmayı düzenle — ${form.name || ''}` : 'Yeni gözetim firması (taslak)'}</p>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                {([['name', 'Ticari unvan *'], ['legal_name', 'Yasal ad'], ['country', 'Ülke'], ['city', 'Şehir'], ['email', 'Kurumsal e-posta'], ['phone', 'Telefon'], ['contact_person', 'Yetkili kişi'], ['tax_no', 'Vergi no'], ['website', 'Web sitesi']] as [keyof typeof form, string][]).map(([k, label]) => (
+                {([['name', 'Ticari unvan *'], ['legal_name', 'Yasal ad'], ['brand_name', 'Marka adı'], ['country', 'Ülke'], ['city', 'Şehir'], ['email', 'Kurumsal e-posta'], ['phone', 'Telefon'], ['contact_person', 'Yetkili kişi'], ['tax_no', 'Vergi no'], ['trade_registry_no', 'Ticaret sicil no'], ['website', 'Web sitesi'], ['address', 'Adres']] as [keyof typeof form, string][]).map(([k, label]) => (
                   <label key={k} className="text-xs font-semibold text-slate-600 space-y-1">
                     <span>{label}</span>
                     <input value={String(form[k])} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
@@ -252,8 +344,8 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                 </div>
               </div>
               <div className="flex gap-2">
-                <button onClick={submitCompany} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500"><Check className="h-4 w-4" /> Kaydet (taslak)</button>
-                <button onClick={() => setShowForm(false)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Vazgeç</button>
+                <button onClick={submitCompany} className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-500"><Check className="h-4 w-4" /> {editingId ? 'Güncelle' : 'Kaydet (taslak)'}</button>
+                <button onClick={() => { setShowForm(false); setEditingId(null); setForm(emptyForm()); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Vazgeç</button>
               </div>
             </div>
           )}
@@ -265,7 +357,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                 <th className="px-4 py-2.5">Hizmetler</th><th className="px-4 py-2.5">Durum</th><th className="px-4 py-2.5">İşlem</th>
               </tr></thead>
               <tbody>
-                {companies.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Firma yok — sağ üstten ekleyin.</td></tr>}
+                {companies.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-slate-400">Filtrelere uyan firma yok.</td></tr>}
                 {companies.map(c => (
                   <tr key={c.id} className="border-b border-slate-100 hover:bg-slate-50">
                     <td className="px-4 py-2.5 font-mono text-xs text-slate-500">{c.code}</td>
@@ -274,8 +366,9 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                     <td className="px-4 py-2.5"><span className="text-xs text-slate-500">{c.servicesLabel.slice(0, 3).join(', ')}{c.servicesLabel.length > 3 ? ` +${c.servicesLabel.length - 3}` : ''}</span></td>
                     <td className="px-4 py-2.5"><span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${chipCls(c.status)}`}>{c.statusLabel || c.status}</span></td>
                     <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <button onClick={() => void openDetail(c.id)} className="text-xs font-bold text-blue-700 hover:underline">Detay</button>
+                        <button onClick={() => startEdit(c)} className="text-xs font-bold text-slate-600 hover:underline">Düzenle</button>
                         {c.status === 'draft' && <button onClick={() => setStatus(c, 'submitted')} className="text-xs font-bold text-slate-600 hover:underline">Başvuruya al</button>}
                         {['submitted', 'additional_info_required'].includes(c.status) && <button onClick={() => setStatus(c, 'under_review')} className="text-xs font-bold text-slate-600 hover:underline">İncele</button>}
                         {c.status === 'under_review' && <button onClick={() => setStatus(c, 'approved')} className="text-xs font-bold text-emerald-700 hover:underline">Onayla</button>}
@@ -290,7 +383,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
           </div>
 
           {detail && (
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-800 flex items-center gap-2">{detail.company.name} <span className="font-mono text-xs text-slate-400">{detail.company.code}</span></h3>
                 <button onClick={() => setDetail(null)} className="text-xs font-bold text-slate-500 hover:underline">Kapat</button>
@@ -301,27 +394,72 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                 <p><strong>Web:</strong> {detail.company.website || '—'}</p>
                 <p><strong>Durum notu:</strong> {detail.company.status_note || '—'}</p>
               </div>
+
+              {/* Yetkinlik doğrulama (master §5.2/§5.4) */}
               <div>
-                <p className="text-xs font-bold text-slate-700 mb-1">Sertifikalar / akreditasyon (doğrulama sertifika bazlıdır)</p>
-                {detail.certificates.length === 0 ? <p className="text-xs text-slate-400">Sertifika kaydı yok.</p> : (
-                  <ul className="space-y-1.5">
-                    {detail.certificates.map(c => (
-                      <li key={c.id} className="flex items-center gap-2 text-xs">
-                        <span className={c.verified ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>{c.verified ? 'DOĞRULANDI' : 'DOĞRULANMADI'}</span>
-                        <span className="text-slate-700">{c.issuer || '—'} · {c.cert_no || '—'} · geçerlilik {c.valid_until || '—'}</span>
-                        <button onClick={() => verifyCert(c)} className="font-bold text-blue-700 hover:underline">{c.verified ? 'doğrulamayı geri al' : 'doğrula'}</button>
-                      </li>
-                    ))}
-                  </ul>
+                <p className="text-xs font-bold text-slate-700 mb-1">Yetkinlik doğrulaması — yalnız beyan edilen hizmetler için bayrak konur</p>
+                {detail.company.services.length === 0 ? <p className="text-xs text-slate-400">Beyan edilen hizmet yok.</p> : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {detail.company.services.map(sk => {
+                      const cap = detail.capabilities.find(c => c.service_key === sk);
+                      const on = cap ? cap.verified === 1 : false;
+                      return (
+                        <button key={sk} onClick={() => verifyCapability(sk, !on)}
+                          className={`text-[11px] font-bold px-2 py-1 rounded-lg border ${on ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>
+                          {on ? 'DOĞRULANDI · ' : 'BEYAN · '}{serviceLabel(sk)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
+
+              {/* Hizmet bölgeleri (master §5.3) */}
               <div>
-                <p className="text-xs font-bold text-slate-700 mb-1">Hizmet bölgeleri</p>
-                {detail.regions.length === 0 ? <p className="text-xs text-slate-400">Kayıt yok.</p> : (
-                  <p className="text-xs text-slate-600">{detail.regions.map(r => `${r.area_name}${r.city ? ` (${r.city})` : ''}`).join(' · ')}</p>
-                )}
+                <p className="text-xs font-bold text-slate-700 mb-1 flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" /> Hizmet bölgeleri</p>
+                <ul className="space-y-1 mb-2">
+                  {detail.regions.length === 0 && <li className="text-xs text-slate-400">Kayıt yok.</li>}
+                  {detail.regions.map(r => (
+                    <li key={r.id} className="flex items-center gap-2 text-xs text-slate-700">
+                      <span className="font-bold">{r.area_name}</span>
+                      <span className="text-slate-400">{r.area_type}{r.city ? ` · ${r.city}` : ''}{r.country ? ` · ${r.country}` : ''}</span>
+                      <button onClick={() => removeRegion(r)} className="text-rose-600 hover:underline" title="Bölgeyi sil"><Trash2 className="h-3 w-3 inline" /> sil</button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                  <input value={regionForm.country} onChange={e => setRegionForm(f => ({ ...f, country: e.target.value }))} placeholder="Ülke" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <input value={regionForm.city} onChange={e => setRegionForm(f => ({ ...f, city: e.target.value }))} placeholder="Şehir" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <select value={regionForm.area_type} onChange={e => setRegionForm(f => ({ ...f, area_type: e.target.value }))} className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                    {AREA_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                  <input value={regionForm.area_name} onChange={e => setRegionForm(f => ({ ...f, area_name: e.target.value }))} placeholder="Bölge adı *" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <button onClick={addRegion} className="rounded-lg bg-blue-700 px-2 py-1.5 text-xs font-bold text-white hover:bg-blue-600">Bölge Ekle</button>
+                </div>
               </div>
-              <p className="text-xs text-slate-400">Bölge/sertifika ekleme formları Faz 2 tamamlamasıyla genişletilecek; şimdilik firma açılışında toplu girişle kaydedilir.</p>
+
+              {/* Sertifikalar (master §5.4) */}
+              <div>
+                <p className="text-xs font-bold text-slate-700 mb-1">Sertifikalar / akreditasyon — doğrulama sertifika bazlıdır</p>
+                <ul className="space-y-1 mb-2">
+                  {detail.certificates.length === 0 && <li className="text-xs text-slate-400">Kayıt yok.</li>}
+                  {detail.certificates.map(c => (
+                    <li key={c.id} className="flex items-center gap-2 text-xs flex-wrap">
+                      <span className={c.verified ? 'text-emerald-700 font-bold' : 'text-amber-700 font-bold'}>{c.verified ? 'DOĞRULANDI' : 'DOĞRULANMADI'}</span>
+                      <span className="text-slate-700">{c.issuer || '—'} · {c.cert_no || '—'} · geçerlilik {c.valid_until || '—'}</span>
+                      <button onClick={() => verifyCert(c)} className="font-bold text-blue-700 hover:underline">{c.verified ? 'geri al' : 'doğrula'}</button>
+                      <button onClick={() => removeCert(c)} className="font-bold text-rose-600 hover:underline">sil</button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="grid grid-cols-2 gap-2 md:grid-cols-5">
+                  <input value={certForm.cert_no} onChange={e => setCertForm(f => ({ ...f, cert_no: e.target.value }))} placeholder="Belge no" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <input value={certForm.issuer} onChange={e => setCertForm(f => ({ ...f, issuer: e.target.value }))} placeholder="Düzenleyen kuruluş *" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <input value={certForm.scope} onChange={e => setCertForm(f => ({ ...f, scope: e.target.value }))} placeholder="Kapsam" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <input value={certForm.valid_until} onChange={e => setCertForm(f => ({ ...f, valid_until: e.target.value }))} placeholder="Geçerlilik (YYYY-MM-DD)" className="rounded-lg border border-slate-300 px-2 py-1.5 text-xs" />
+                  <button onClick={addCert} className="rounded-lg bg-blue-700 px-2 py-1.5 text-xs font-bold text-white hover:bg-blue-600">Sertifika Ekle</button>
+                </div>
+              </div>
             </div>
           )}
         </div>
@@ -331,7 +469,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {tab === 'kullanicilar' && (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <select value={userCompany} onChange={e => setUserCompany(e.target.value)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+            <select value={userCompany} onChange={e => { setUserCompany(e.target.value); setDetail(null); }} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
               {companies.length === 0 && <option value="">Önce firma ekleyin</option>}
               {companies.map(c => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
             </select>
@@ -354,20 +492,38 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
               <button onClick={createUser} className="inline-flex items-center gap-1.5 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-600"><Plus className="h-4 w-4" /> Kullanıcı Oluştur</button>
             </div>
           )}
-          {userCompany && detail?.company.id === userCompany && (
+          {userCompany && (
             <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-xs font-bold text-slate-700 mb-2">Bu firmadaki kullanıcılar ({detail.users.length})</p>
-              {detail.users.length === 0 ? <p className="text-xs text-slate-400">Kullanıcı yok.</p> : (
-                <ul className="divide-y divide-slate-100">
-                  {detail.users.map(u => (
-                    <li key={u.id} className="py-2 flex items-center justify-between text-sm">
-                      <span className="text-slate-700"><strong>{u.username}</strong> · {u.role} {u.active ? <BadgeCheck className="inline h-3.5 w-3.5 text-emerald-600" /> : <X className="inline h-3.5 w-3.5 text-rose-600" />}</span>
-                      <button onClick={() => toggleUser({ id: u.id, active: u.active, username: u.username })} className="text-xs font-bold text-blue-700 hover:underline">{u.active ? 'Erişimi kapat' : 'Erişimi aç'}</button>
-                    </li>
-                  ))}
-                </ul>
+              <p className="text-xs font-bold text-slate-700 mb-2">Kullanıcılar — listede görmek için firma satırında "Detay"ı açın veya aşağıdaki listeden seçin</p>
+              <div className="flex flex-wrap gap-1.5 mb-3">
+                {companies.map(c => (
+                  <button key={c.id} onClick={() => void openDetail(c.id)} className={`text-[11px] font-bold px-2 py-1 rounded-lg border ${detail?.company.id === c.id ? 'bg-blue-700 text-white border-blue-700' : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'}`}>{c.code}</button>
+                ))}
+              </div>
+              {detail?.company.id === userCompany && (
+                detail.users.length === 0 ? <p className="text-xs text-slate-400">Bu firmada kullanıcı yok.</p> : (
+                  <ul className="divide-y divide-slate-100">
+                    {detail.users.map(u => (
+                      <li key={u.id} className="py-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-slate-700"><strong>{u.username}</strong> · {u.role} {u.active ? <BadgeCheck className="inline h-3.5 w-3.5 text-emerald-600" /> : <X className="inline h-3.5 w-3.5 text-rose-600" />}</span>
+                          <div className="flex items-center gap-2">
+                            <button onClick={() => setResetPw(r => ({ userId: r.userId === u.id ? null : u.id, value: '' }))} className="text-xs font-bold text-slate-600 hover:underline inline-flex items-center gap-1"><KeyRound className="h-3.5 w-3.5" /> Parola sıfırla</button>
+                            <button onClick={() => toggleUser({ id: u.id, active: u.active, username: u.username })} className="text-xs font-bold text-blue-700 hover:underline">{u.active ? 'Erişimi kapat' : 'Erişimi aç'}</button>
+                          </div>
+                        </div>
+                        {resetPw.userId === u.id && (
+                          <div className="flex items-center gap-2">
+                            <input type="password" value={resetPw.value} onChange={e => setResetPw(r => ({ ...r, value: e.target.value }))} placeholder="Yeni parola (min 12) — oturumlar anında düşer" className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs" />
+                            <button onClick={() => resetPassword({ id: u.id, username: u.username })} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-500">Sıfırla</button>
+                            <button onClick={() => setResetPw({ userId: null, value: '' })} className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold">Vazgeç</button>
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )
               )}
-              <p className="text-[11px] text-slate-400 mt-2">Liste firma detayı açıkken günceldir — kullanıcı oluşturunca otomatik yenilenir.</p>
             </div>
           )}
         </div>
@@ -414,7 +570,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
                 <SettingInput initial={s.value} onSave={v => saveSetting(s.key, v)} />
               </div>
             ))}
-            <p className="text-[11px] text-slate-400">Ayar anahtarları koddaki beyaz listeyle sınırlıdır (SETTABLE_KEYS) — master §26 güvenlik kuralı.</p>
+            <p className="text-[11px] text-slate-400">Ayar anahtarları koddaki beyaz listeyle sınırlıdır (SETTABLE_KEYS) — master §26 güvenlik kuralı. onboarding.self_registration: 'off' → başvuru kapalı, 'on' → başvuru açılır ama otomatik onay YASAK.</p>
           </div>
         </div>
       )}

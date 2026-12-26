@@ -1037,6 +1037,7 @@ export class SQLiteStore {
       `);
       this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('defaults.report_language','tr',datetime('now'),'seed')").run();
       this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('defaults.priority','normal',datetime('now'),'seed')").run();
+      this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('onboarding.self_registration','off',datetime('now'),'seed')").run();
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'))").run();
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {

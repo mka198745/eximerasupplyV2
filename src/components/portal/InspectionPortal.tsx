@@ -13,7 +13,7 @@ import { cn } from '../../utils/cn';
 
 interface InspMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; companyId: string | null; companyName?: string; sessionExpiresAt?: number | null }
 interface CompanyInfo { id: string; code: string; name: string; country: string | null; city: string | null; email: string | null; phone: string | null; contact_person: string | null; status: string; statusLabel: string; servicesLabel: string[] }
-interface CompanyOverview { company: CompanyInfo; assignedCount: number; notifications: { id: string; event: string; title: string; body: string | null; read_at: string | null; created_at: string }[]; fazNote: string }
+interface CompanyOverview { company: CompanyInfo; assignedCount: number; notifications: { id: string; event: string; title: string; body: string | null; read_at: string | null; created_at: string }[]; regions: { country: string | null; city: string | null; area_type: string; area_name: string }[]; verifiedCertificates: { cert_no: string | null; issuer: string | null; scope: string | null; valid_until: string | null }[]; fazNote: string }
 interface AuditEntry { id: string; action: string; actor: string; payload: string; created_at: string }
 
 const dt = (s: string | null | undefined) => !s ? '—' : new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
@@ -116,6 +116,20 @@ export function InspectionPortal() {
                   {ov.company.servicesLabel.map(s => (
                     <span key={s} className="text-[10px] font-bold px-2 py-1 rounded-lg bg-blue-500/10 text-blue-300 border border-blue-500/20">{s}</span>
                   ))}
+                </div>
+              )}
+              {ov.verifiedCertificates.length > 0 && (
+                <div className="mt-4 text-xs text-slate-400">
+                  <p className="font-bold text-slate-300 mb-1">Doğrulanmış akreditasyonlar</p>
+                  {ov.verifiedCertificates.map((c, i) => (
+                    <p key={i}>• {c.issuer || '—'} · {c.cert_no || '—'} · geçerlilik {c.valid_until || '—'}</p>
+                  ))}
+                </div>
+              )}
+              {ov.regions.length > 0 && (
+                <div className="mt-3 text-xs text-slate-400">
+                  <p className="font-bold text-slate-300 mb-1">Hizmet bölgeleri</p>
+                  <p>{ov.regions.map(r => r.area_name).join(' · ')}</p>
                 </div>
               )}
             </section>

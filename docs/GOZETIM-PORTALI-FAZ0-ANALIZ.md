@@ -166,3 +166,9 @@
 - Talep oluşturma formu (master §6 alanları) + talep detay + belge ekleme (§6.5,
   paylaşımlı bayrak), checklist şablonu bağlama (§11.3), firmaya atama + gönderim
   (§8), EXM-INSP-… numaralandırma, timeline kayıtları (§17.4).
+
+
+## v61.15 — Faz 2 firma görünürlüğü düzeltmesi
+Firma yüzü sidebar ile yenilendi; onboarding kayıtları artık ayrı sekmelerde
+ve veri yokken de görünür. Admin yetkileri değişmedi; özel SSR rotası eklendi.
+Detay ve test kanıtları: `docs/GOZETIM-PORTALI-SIDEBAR-QA.md`.

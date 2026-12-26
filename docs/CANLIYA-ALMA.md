@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.14: Gözetim Portalı FAZ 0+1+2 + UI revizeleri**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.15: Gözetim Portalı sidebar + Faz 2 firma görünürlüğü**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -839,3 +839,27 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 2. Birleşik giriş (/giris) ile insp_* kullanıcısı → **Gözetim ve Sörvey Portalı**
    (/gozetimportali) açılır: firma profili + sayaçlar + bildirimler + denetim izleri.
 3. Ana site, diğer portallar ve admin modüllerinde regresyon yok (yalnız ekleme yapıldı).
+
+
+---
+
+# v61.15 — Gözetim Portalı firma yüzü: sidebar + Faz 2 görünürlüğü
+
+- `/gozetimportali`: Sigorta Portalı ile aynı görsel desen (lacivert üst çubuk,
+  açık zemin, beyaz kartlar, masaüstü sol sidebar, mobil açılır menü).
+- Menü: Özet / Firma Profilim / Yetkinliklerim / Hizmet Bölgelerim /
+  Sertifikalarım / Gözetim Taleplerim / Firma Kullanıcıları (yalnız yönetici) /
+  Bildirimler / Denetim İzleri. Boş kayıtlar açıklamalı boş durumla görünür.
+- Firma onboarding kayıtları salt okunurdur. EXIMERA düzenleme ve doğrulama
+  yetkileri admin modülünde kalır. Beyan / doğrulanmış / süresi dolmuş belge
+  ayrımı korunur. Firma Kullanıcıları yalnız kendi tenantının dizinidir.
+- Yeni GET uçları: `/api/inspection/company/onboarding`,
+  `/api/inspection/company/users` (ikinci uç owner/admin ile kısıtlı).
+- Özel Next.js rotası portalı doğrudan render eder; ana sayfa SSR'ı ile hydration
+  uyuşmazlığı giderildi. Portal metadata'sı noindex/nofollow.
+- Mevcut DB şeması aynı; migration/env değişikliği yok. Standart dağıtım ve
+  restart prosedürü uygulanır; canlı `data/` üzerine paket verisi yazılmaz.
+- Tarayıcı kontrolü: **onaylı firma hesabıyla** `/giris` → `/gozetimportali`;
+  sol menü ve mobil menüyü deneyin. Admin hesabı firma oturumunu taklit etmez.
+- QA: `docs/GOZETIM-PORTALI-SIDEBAR-QA.md` (Chromium desktop + 768/390/320 px,
+  rol/tenant testleri, 19/19 production kontrolü).

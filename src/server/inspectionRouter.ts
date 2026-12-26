@@ -490,13 +490,36 @@ inspectionRouter.get('/company/overview', requireInspSession, async (req, res) =
   const s = res.locals.inspUser as InspSession;
   if (!s.companyId) { res.status(403).json({ error: 'Bu bölüm firma oturumu içindir.' }); return; }
   const db = getInspectionStore().db;
-  const company = await db.prepare('SELECT * FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(s.companyId) as Record<string, unknown> | undefined;
+  const company = await db.prepare('SELECT id, code, name, legal_name, brand_name, country, city, address, website, email, phone, contact_person, tax_no, trade_registry_no, ops_manager, tech_manager, reporting_manager, status, services FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(s.companyId) as Record<string, unknown> | undefined;
   if (!company) { res.status(404).json({ error: 'Firma kaydı bulunamadı.' }); return; }
   const assignedCount = Number((await db.prepare('SELECT COUNT(*) c FROM inspection_request_assignments WHERE company_id=?').get(s.companyId) as { c: number }).c);
   const notifications = await db.prepare("SELECT id, event, title, body, read_at, created_at FROM inspection_notifications WHERE audience='company' AND company_id=? ORDER BY created_at DESC LIMIT 20").all(s.companyId);
   const regions = await db.prepare('SELECT country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(s.companyId);
   const certificates = await db.prepare('SELECT cert_no, issuer, scope, valid_until FROM inspection_company_certificates WHERE company_id=? AND verified=1 ORDER BY created_at').all(s.companyId);
   res.json({ company: serializeCompany(company), assignedCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Talepler Faz 3, teklifler Faz 4, iş emirleri Faz 5 ile bu ekrana bağlanır.' });
+});
+
+/** Firma onboarding görünümü: tenant oturumdan gelir; iç notlar/durum notları dönmez.
+ * Doğrulanmamış sertifika da görünür ancak iddia, doğrulama yerine geçmez.
+ */
+inspectionRouter.get('/company/onboarding', requireInspSession, async (_req, res) => {
+  const session = res.locals.inspUser as InspSession;
+  if (!session.companyId) { res.status(403).json({ error: 'Bu bölüm firma oturumu içindir.' }); return; }
+  const db = getInspectionStore().db;
+  const regions = await db.prepare('SELECT id, country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(session.companyId);
+  const certificates = await db.prepare('SELECT id, cert_no, issuer, scope, valid_until, verified FROM inspection_company_certificates WHERE company_id=? ORDER BY created_at').all(session.companyId);
+  const capabilities = await db.prepare(`SELECT c.service_key, c.verified FROM inspection_company_capabilities c
+    WHERE c.company_id=?`).all(session.companyId);
+  res.json({ regions, certificates, capabilities });
+});
+
+/** Kullanıcı dizini yalnız firma kurucusu/yöneticisi içindir; parola/oturum verisi yok. */
+inspectionRouter.get('/company/users', requireInspSession, async (req, res) => {
+  const session = res.locals.inspUser as InspSession;
+  if (!session.companyId) { res.status(403).json({ error: 'Bu bölüm firma oturumu içindir.' }); return; }
+  if (!requireCompanyPerm(req, res, INSPOwnerAdmin)) return;
+  const entries = await getMainStore().db.prepare("SELECT id, username, role, active FROM users WHERE company_id=? AND role IN ('insp_owner','insp_admin','insp_surveyor','insp_readonly') ORDER BY username").all(session.companyId);
+  res.json({ entries: (entries as { role: string }[]).map(u => ({ ...u, roleLabel: INSP_ROLE_LABELS[u.role] || u.role })) });
 });
 
 /* Birden fazla firmanın aynı referansı görmemesi — tenant izolasyonu (master §26) */

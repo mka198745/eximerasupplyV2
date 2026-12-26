@@ -20,7 +20,7 @@
 > Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi acente yüzü; admin Gemi
 > Acentesi sekmesi; ship.sqlite şema **v6, 27 tablo** — canlıda ilk restart'ta v1'den
 > sırayla otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `c95e1871910173d4228a3bfe65dcbfb2a4ce4c8dac7e633c5ca0419e8d337ebb`
+> **sha256:** `7582a2be2bf8db23af2ed7c471abeb53d7d030ddd0c2d16bc020a8887c3d5991`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -81,7 +81,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-c95e1871910173d4228a3bfe65dcbfb2a4ce4c8dac7e633c5ca0419e8d337ebb
+7582a2be2bf8db23af2ed7c471abeb53d7d030ddd0c2d16bc020a8887c3d5991
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -328,7 +328,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine c95e1871910173d4228a3bfe65dcbfb2a4ce4c8dac7e633c5ca0419e8d337ebb (v61.11) olmalı (yeni indirme GEREKMEZ)
+# → yine 7582a2be2bf8db23af2ed7c471abeb53d7d030ddd0c2d16bc020a8887c3d5991 (v61.11) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -777,7 +777,7 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 # v61.13–v61.14 güncellemeleri — Gözetim Portalı FAZ 0+1+2 (BU DAĞITIM)
 
 > **Kapsam:** v60.1 canlıdan bu yana UI-only revizeler. **Şema göçü YOK, env değişikliği YOK,
-> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `c95e1871910173d4228a3bfe65dcbfb2a4ce4c8dac7e633c5ca0419e8d337ebb`
+> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `7582a2be2bf8db23af2ed7c471abeb53d7d030ddd0c2d16bc020a8887c3d5991`
 > (kod: adacd94 · paket: 063fd3c · dal: `arena/34638b0c-eximerasupplyv2`).
 
 ## İçerik (v61.1 → v61.12)

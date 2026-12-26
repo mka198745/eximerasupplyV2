@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.17: Gözetim Portalı Faz 4 — teklif, revizyon, karşılaştırma ve insan onayı**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.18: Gözetim Portalı Faz 5 — iş emri, firma kabulü, personel, operasyon planı ve durum takibi**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -164,14 +164,14 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
 # → insurance/me → 401
 
-# v61.17 — Gözetim deposu boot sırasında v3 olur (restart SONRASI salt okunur kontrol):
+# v61.18 — Gözetim deposu boot sırasında v4 olur (restart SONRASI salt okunur kontrol):
 node - <<'JS'
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
 console.log('gözetim şema:', db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
 db.close();
 JS
-# → gözetim şema: 3
+# → gözetim şema: 4
 curl -s -o /dev/null -w "inspection/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/inspection/me
 # → inspection/me → 401 (uçlar korunur)
 ```
@@ -920,7 +920,7 @@ Ayrıntılı teslim (özellik/dosya/şema/API/UI/yetki/QA/sınırlar/sonraki faz
 
 ---
 
-# v61.17 — Gözetim Portalı FAZ 4: Teklif yönetimi (GÜNCEL)
+# v61.17 — Gözetim Portalı FAZ 4: Teklif yönetimi (önceki teslim)
 
 > **Migration var:** gözetim DB **v2 → v3** boot/restart'ta otomatik yükselir.
 > Teklif kalem türü/adet/birim fiyatı, optimistic lock, revizyon son tarihi ve
@@ -963,3 +963,76 @@ Ayrıntılı teslim (özellik/dosya/şema/API/UI/yetki/QA/sınırlar/sonraki faz
 
 Tam özellik/dosya/şema/API/UI/RBAC/QA/bilinen sınırlar/sonraki faz raporu:
 `docs/GOZETIM-PORTALI-FAZ4-TESLIM.md`.
+
+
+---
+
+# v61.18 — Gözetim Portalı FAZ 5: İş emri yönetimi (GÜNCEL)
+
+> **Migration var:** restart/boot'ta gözetim DB **v3 → v4** otomatik yükselir.
+> WO optimistic lock ve talep/teklif snapshot'ları, personel kimliği, olay anahtarı,
+> operasyon UTC plan/gerçek saatleri ve aktif kayıt indeksleri eklenir.
+> Env ve bağımlılık değişikliği yoktur. **production-check: 19/19**, gözetim
+> kritik tabloları **30/30**. Eski satırlar silinmez; kimlik/saat/rapor uydurulmaz.
+
+## Dağıtım kuralı
+Önce SHA eşleşmesini doğrulayın. Yukarıdaki standart iki kurulum güncelleme
+akışı uygulanır: canlı DB + `storage/inspection` birlikte yedek → **`data/*`
+hariç unzip** → restart → şema v4 + production-check + tarayıcı kontrolü.
+Hostingde npm install/build, Run NPM Install veya cPanel Extract kullanılmaz.
+Canlı data/WAL dosyalarına paket DB'si çıkarılmaz; SHA farklıysa DURUN.
+Yeni modül SQLite hedefinde doğrulanmıştır; MySQL operasyon adaptasyonu henüz
+hazır değildir ve yeni modül SQLite dışı depoda 503 ile durur.
+
+## Restart sonrası salt okunur şema kontrolü
+```sh
+node - <<'JS'
+const { DatabaseSync } = require('node:sqlite');
+const d = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
+console.log('gözetim şema:', d.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
+d.close();
+JS
+# → gözetim şema: 4
+```
+
+## İki portalda elle doğrulama
+1. Admin → Gözetim Portalı → **İş Emirleri**. Gönderilmiş talep/firma seçin.
+   Teklifli talepte önce teklif seçilmiş olmalıdır; doğrudan/sözleşmeli/acil
+   modda bedel varsayılmaz. Gerekçeyle **İş Emri Taslağı Oluştur**.
+2. Teslim tarihini/talimatları kontrol edin. Gerekirse gerekçe ile kaydedin.
+   Yeni gerekçe + **Firmaya Ata / Gönder** + açık onay. Taslak firmaya görünmez.
+3. Firma → `/gozetimportali` → **İş Emirlerim** → işi aç → gerekçeyle
+   **İşi Kabul Et** veya **İşi Reddet**. Admin firmanın yerine kabul yapamaz.
+4. Kabulde firma yöneticisi veya admin aktif portal personeli atasın. Uzmanlık
+   ve sertifika alanları BEYANDIR. Kullanıcı eksikse EXIMERA Kullanıcılar
+   sekmesinden açılır; readonly/başka firma/kapalı kullanıcı atanamaz.
+5. Operasyon başlangıç/bitişini **UTC**, yer ve ekip liderini girin → gerekçe
+   ile kaydet → yeni gerekçe ile **Operasyon Planını Onayla**. Tüm ekip aynı
+   operasyonlara katılır; başka işlerde aynı personel saat çakışması engellenir.
+   Personel/koşul/plan değişikliği yeniden plan onayı gerektirir.
+6. **Saha Takibini Başlat**. Atanmış surveyor yalnız kendi işini açıp gerçekleşen
+   operasyonu gerekçeyle başlatır/tamamlar. Gelecek operasyon başlatılamaz.
+   Başlangıç/bitiş sistem saatinden kaydedilir. Saha başladıktan sonra plan kilitli.
+7. En az bir operasyon bitmiş ve açık operasyon kalmamışsa firma yöneticisi
+   veya EXIMERA **Sahayı Tamamlandı Bildir** der. Bu rapor onayı DEĞİLDİR.
+   Admin aynı işte durum/zaman çizelgesi/operasyon geçmişini yenileyerek izler.
+8. Readonly yazamaz; surveyor fiyatları/kabul/personel/plan yönetimini göremez.
+   768/390/320 px testlidir. Rol ve tenant kuralları backend'de de denetlenir.
+
+## İptal ve sınırlar
+- Aynı talepte bir aktif WO vardır. Admin gerekçeyle işi iptal edebilir; açık
+  operasyonlar da atomik kapanır. Ret/iptal geçmişi silinmeden yeni WO açılır.
+- İş emri iptali **seçilmiş teklifi geri almaz**. Başka firmanın teklifi kendiliğinden
+  seçilmez; seçili teklifli kaynak talebin basit iptali kapalı kalır.
+- Saha tamamlandıktan sonra işi geriye döndürme/nihai rapor onayı bu fazda yoktur.
+  Rapor zinciri aynı WO'ya sonraki fazlarda bağlanacaktır.
+- Talep kapsamı/checklist sürümleri ve seçilmiş teklif sürümü oluşturma anında
+  sabitlenir. Belgeler kopyalanıp public yapılmaz; Talep ekranındaki mevcut
+  yetkili indirme ve güncel paylaşım izni kullanılmaya devam edilir.
+- Fotoğraf/ölçüm/checklist doldurma/numune/CoC/lab/NC/rapor yazımı bu paketle
+  tamamlandı iddiası yoktur. E-posta/merkezî API teslimi yok; yerel outbox/bildirim var.
+- Önceden mevcut 5 onboarding FK orphan'a dokunulmadı; testler baseline'ın
+  değişmediğini doğrular. Eski iki aktif legacy WO varsa unique migration durabilir;
+  otomatik veri silmeyin, yedek + insan onaylı inceleme gerekir.
+- Sandbox fixture testleri canlıda çalıştırılmaz. Bu geliştirme canlıya otomatik
+  dağıtım yapmamıştır. Tam rapor: `docs/GOZETIM-PORTALI-FAZ5-TESLIM.md`.

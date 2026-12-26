@@ -185,3 +185,11 @@ Tam teslim ve sınırlar: `docs/GOZETIM-PORTALI-FAZ3-TESLIM.md`.
 Firma teklif kalemleri ve koşulları, immutable gönderi snapshot'larıyla revizyon,
 admin döviz gruplu karşılaştırma ve açık insan onayıyla tek seçim. Şema v3;
 iş emri henüz üretilmez. Tam rapor: `docs/GOZETIM-PORTALI-FAZ4-TESLIM.md`.
+
+
+## FAZ 5 — İş emri yönetimi teslimi (v61.18)
+Admin taslak/atama, firma kabul/ret, aktif portal personeli atama, UTC operasyon
+planı/çakışma kontrolü, plan onayı ve saha durum takibi iki portalda çalışır.
+Talep/checklist ve seçilmiş teklif sürümü snapshot ile sabitlenir. Şema v4;
+saha tamamlanması rapor onayı değildir. Tam rapor:
+`docs/GOZETIM-PORTALI-FAZ5-TESLIM.md`.

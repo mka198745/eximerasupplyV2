@@ -28,7 +28,7 @@ function liveRequest(requestId:string,companyId?:string):Row {
   const db=store().db;const r=db.prepare('SELECT * FROM inspection_requests WHERE id=? AND deleted_at IS NULL').get(requestId) as Row|undefined;
   if(!r||companyId&&!db.prepare("SELECT id FROM inspection_request_assignments WHERE request_id=? AND company_id=? AND status='sent'").get(requestId,companyId))fail(404,'Talep bulunamadı.');
   if(r.status!=='sent')fail(409,'Talep artık teklif işlemine açık değil.');
-  if(r.request_type!=='quotation_required')fail(409,'Bu atama modu teklif gerektirmiyor; iş emri akışı Faz 5 kapsamındadır.');
+  if(r.request_type!=='quotation_required')fail(409,'Bu atama modu teklif gerektirmiyor; İş Emirleri menüsünden yönetilir.');
   if(db.prepare("SELECT id FROM inspection_quotes WHERE request_id=? AND status='selected'").get(requestId))fail(409,'Bu talebin teklif değerlendirmesi kapandı.');
   return r;
 }

@@ -185,6 +185,7 @@ export function installInspectionRequests(router: Router, auth: RequestHandler, 
     const selected=[...new Set(ids)] as string[],s=store();let added=0;
     s.transaction(()=>{
       const r=row(id);if(!['draft','sent'].includes(r.status))fail(409,'Bu talep gönderilemez.');
+      if(s.db.prepare("SELECT id FROM inspection_work_orders WHERE request_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','declined')").get(id))fail(409,'Aktif iş emri bulunan talebe yeni firma atanamaz.');
       if(s.db.prepare("SELECT id FROM inspection_quotes WHERE request_id=? AND status='selected'").get(id))fail(409,'Teklif seçilen talebe yeni firma atanamaz.');
       if(!r.planned_date)fail(400,'Gönderim için planlanan operasyon tarihi gerekli.');
       if(r.request_type==='quotation_required'&&!r.quote_deadline)fail(400,'Teklif gereken talepte teklif son tarihi gerekli.');
@@ -207,7 +208,8 @@ export function installInspectionRequests(router: Router, auth: RequestHandler, 
   router.post('/admin/requests/:id/cancel',auth,internal,wrap((req,res)=>{
     const id=uuid(req),s=store(),note=text(req.body?.note,500);if(!note)fail(400,'İptal gerekçesi gerekli.');
     s.transaction(()=>{const r=row(id);if(!['draft','sent'].includes(r.status))fail(409,'Talep zaten iptal edilmiş.');
-      if(s.db.prepare("SELECT id FROM inspection_quotes WHERE request_id=? AND status='selected'").get(id))fail(409,'Seçim sonrası iptal için iş emri/karar geri alma akışı gerekir (Faz 5).');
+      if(s.db.prepare("SELECT id FROM inspection_work_orders WHERE request_id=? AND deleted_at IS NULL AND status NOT IN ('cancelled','declined')").get(id))fail(409,'Önce aktif iş emrini kontrollü biçimde kapatın/iptal edin.');
+      if(s.db.prepare("SELECT id FROM inspection_quotes WHERE request_id=? AND status='selected'").get(id))fail(409,'Teklif seçimi geri alınmadan kaynak talep iptal edilemez. İş emri iptali ayrı bir işlemdir.');
       s.db.prepare("UPDATE inspection_requests SET status='cancelled',updated_at=? WHERE id=?").run(now(),id);trace(id,session(res).username,'request.cancelled',note,r.status);
       const targets=s.db.prepare('SELECT company_id FROM inspection_request_assignments WHERE request_id=?').all(id) as Row[];
       for(const t of targets)s.db.prepare("INSERT INTO inspection_notifications(id,audience,company_id,event,entity_type,entity_id,title,body,email_status,dedupe_key,created_at) VALUES(?,'company',?,'request.cancelled','inspection_request',?,?,?,'not_scheduled',?,?)")

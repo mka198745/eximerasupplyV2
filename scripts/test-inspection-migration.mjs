@@ -5,30 +5,69 @@ import os from 'node:os';
 import path from 'node:path';
 import { SQLiteStore } from '../src/server/database.ts';
 const dir=mkdtempSync(path.join(os.tmpdir(),'inspection-migration-'));
-try {
-  const file=path.join(dir,'inspection.db');let store=new SQLiteStore(file,'inspection');
-  assert.equal(store.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,3);
-  console.log('PASS fresh install v3');
-  store.db.exec(`DROP TABLE inspection_quote_history; DROP INDEX idx_insp_quote_company;
+const open=name=>new SQLiteStore(path.join(dir,name+'.db'),'inspection');
+function removeV4(s) {
+  s.db.exec(`DROP INDEX idx_insp_wo_live_request; DROP INDEX idx_insp_wo_active_person;
+    DROP INDEX idx_insp_wo_person_user; DROP INDEX idx_insp_op_schedule;
+    ALTER TABLE inspection_work_orders DROP COLUMN edit_version;
+    ALTER TABLE inspection_work_orders DROP COLUMN request_snapshot;
+    ALTER TABLE inspection_work_orders DROP COLUMN quote_snapshot;
+    ALTER TABLE inspection_work_orders DROP COLUMN quote_revision;
+    ALTER TABLE inspection_work_orders DROP COLUMN assigned_at;
+    ALTER TABLE inspection_work_order_personnel DROP COLUMN user_id;
+    ALTER TABLE inspection_work_order_status_history DROP COLUMN action;
+    ALTER TABLE inspection_operations DROP COLUMN starts_at;
+    ALTER TABLE inspection_operations DROP COLUMN ends_at;
+    ALTER TABLE inspection_operations DROP COLUMN lead_personnel_id;
+    ALTER TABLE inspection_operations DROP COLUMN actual_started_at;
+    ALTER TABLE inspection_operations DROP COLUMN actual_ended_at;
+    DELETE FROM schema_migrations WHERE version=4;`);
+}
+function removeV3(s) {
+  s.db.exec(`DROP TABLE inspection_quote_history; DROP INDEX idx_insp_quote_company;
     DROP INDEX idx_insp_quote_revision; DROP INDEX idx_insp_quote_selection;
     ALTER TABLE inspection_quotes DROP COLUMN edit_version; ALTER TABLE inspection_quotes DROP COLUMN revision_due_date;
     ALTER TABLE inspection_quotes DROP COLUMN revision_reason; ALTER TABLE inspection_quote_items DROP COLUMN fee_type;
     ALTER TABLE inspection_quote_items DROP COLUMN quantity; ALTER TABLE inspection_quote_items DROP COLUMN unit_price;
     DELETE FROM schema_migrations WHERE version=3;`);
-  store.db.prepare('INSERT INTO inspection_companies(id,name,created_at) VALUES(?,?,?)').run('migration-marker','TEST ONLY marker',new Date().toISOString());
-  store.db.exec(`INSERT INTO inspection_requests(id,request_date,created_at) VALUES('migration-request','2099-01-01','2099-01-01');
+}
+function check(s) {
+  assert.equal(s.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,4);
+  assert.equal(s.db.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
+  assert.equal(s.db.prepare('PRAGMA busy_timeout').get().timeout,5000);
+  assert.equal(s.db.prepare('PRAGMA journal_mode').get().journal_mode,'wal');
+  assert.equal(s.db.prepare('PRAGMA foreign_key_check').all().length,0);
+  assert(s.db.prepare("SELECT name FROM sqlite_master WHERE name='idx_insp_wo_live_request'").get());
+}
+try {
+  let s=open('v2');check(s);console.log('PASS fresh install v4');removeV4(s);removeV3(s);
+  s.db.prepare('INSERT INTO inspection_companies(id,name,created_at) VALUES(?,?,?)').run('migration-marker','TEST ONLY marker',new Date().toISOString());
+  s.db.exec(`INSERT INTO inspection_requests(id,request_date,created_at) VALUES('migration-request','2099-01-01','2099-01-01');
     INSERT INTO inspection_quotes(id,request_id,company_id,created_at) VALUES('migration-quote','migration-request','migration-marker','2099-01-01');
-    INSERT INTO inspection_quote_items(id,quote_id,description,amount) VALUES('migration-item','migration-quote','TEST ONLY legacy line',12345);`);
-  store.close();
+    INSERT INTO inspection_quote_items(id,quote_id,description,amount) VALUES('migration-item','migration-quote','TEST ONLY legacy line',12345);`);s.close();
   for(let i=0;i<2;i++) {
-    store=new SQLiteStore(file,'inspection');assert.equal(store.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,3);
-    assert.equal(store.db.prepare('SELECT COUNT(*) n FROM inspection_companies WHERE id=?').get('migration-marker').n,1);
-    const item=store.db.prepare("SELECT * FROM inspection_quote_items WHERE id='migration-item'").get();assert.equal(item.unit_price,12345);assert.equal(item.quantity,1);assert.equal(item.amount,12345);
-    assert.equal(store.db.prepare("SELECT edit_version FROM inspection_quotes WHERE id='migration-quote'").get().edit_version,0);
-    assert.equal(store.db.prepare('PRAGMA foreign_keys').get().foreign_keys,1);assert.equal(store.db.prepare('PRAGMA busy_timeout').get().timeout,5000);assert.equal(store.db.prepare('PRAGMA journal_mode').get().journal_mode,'wal');assert.equal(store.db.prepare('PRAGMA foreign_key_check').all().length,0);store.close();
+    s=open('v2');check(s);
+    assert.equal(s.db.prepare('SELECT COUNT(*) n FROM inspection_companies WHERE id=?').get('migration-marker').n,1);
+    const item=s.db.prepare("SELECT * FROM inspection_quote_items WHERE id='migration-item'").get();assert.equal(item.unit_price,12345);assert.equal(item.quantity,1);assert.equal(item.amount,12345);
+    assert.equal(s.db.prepare("SELECT edit_version FROM inspection_quotes WHERE id='migration-quote'").get().edit_version,0);s.close();
   }
-  console.log('PASS v2 -> v3, legacy quote amount backfill, row preservation, idempotent reboot, WAL/FK/timeout');
-  // Also reconstruct v1 tables to ensure sequential upgrades remain safe.
-  store=new SQLiteStore(path.join(dir,'v1.db'),'inspection');store.db.exec(`DROP TABLE inspection_checklist_templates; DROP TABLE inspection_number_sequences; DROP INDEX idx_insp_assignment_unique; DROP INDEX idx_insp_request_template_unique; DELETE FROM schema_migrations WHERE version>=2;`);store.close();
-  store=new SQLiteStore(path.join(dir,'v1.db'),'inspection');assert.equal(store.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,3);store.close();console.log('PASS v1 -> current sequential upgrade');
+  console.log('PASS v2 -> v4, legacy quote amount backfill, row preservation, idempotent reboot, WAL/FK/timeout');
+  s=open('v3');removeV4(s);
+  s.db.exec(`INSERT INTO inspection_companies(id,name,created_at) VALUES('v3-company','TEST ONLY legacy company','2026-01-01');
+    INSERT INTO inspection_requests(id,request_date,created_at) VALUES('v3-request','2026-01-01','2026-01-01');
+    INSERT INTO inspection_work_orders(id,request_id,company_id,created_at) VALUES('v3-wo','v3-request','v3-company','2026-01-01');
+    INSERT INTO inspection_work_order_personnel(id,work_order_id,person_name,assigned_at) VALUES('v3-person','v3-wo','TEST ONLY legacy person','2026-01-01');
+    INSERT INTO inspection_operations(id,work_order_id,created_at) VALUES('v3-op','v3-wo','2026-01-01');`);s.close();
+  for(let i=0;i<2;i++) {
+    s=open('v3');check(s);
+    const w=s.db.prepare("SELECT * FROM inspection_work_orders WHERE id='v3-wo'").get();assert.equal(w.edit_version,0);assert.equal(w.request_snapshot,'{}');assert.equal(w.status,'draft');
+    assert.equal(s.db.prepare("SELECT user_id FROM inspection_work_order_personnel WHERE id='v3-person'").get().user_id,null);
+    assert.equal(s.db.prepare("SELECT actual_started_at FROM inspection_operations WHERE id='v3-op'").get().actual_started_at,null);
+    // Partial unique index: one live WO, cancelled historical orders remain valid.
+    assert.throws(()=>s.db.exec("INSERT INTO inspection_work_orders(id,request_id,company_id,created_at) VALUES('v3-duplicate','v3-request','v3-company','2026-01-01')"),/UNIQUE/);
+    s.db.exec("INSERT OR IGNORE INTO inspection_work_orders(id,request_id,company_id,status,created_at) VALUES('v3-cancelled','v3-request','v3-company','cancelled','2026-01-01')");s.close();
+  }
+  console.log('PASS v3 -> v4: legacy WO/personnel/operation preserved, no invented identity/schedule/actuals; unique live WO; idempotent reboot');
+  s=open('v1');removeV4(s);removeV3(s);s.db.exec(`DROP TABLE inspection_checklist_templates; DROP TABLE inspection_number_sequences; DROP INDEX idx_insp_assignment_unique; DROP INDEX idx_insp_request_template_unique; DELETE FROM schema_migrations WHERE version>=2;`);s.close();
+  s=open('v1');check(s);s.close();console.log('PASS v1 -> current sequential upgrade');
 } finally {rmSync(dir,{recursive:true,force:true});}

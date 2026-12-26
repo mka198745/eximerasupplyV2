@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionWorkOrders } from './InspectionWorkOrders';
 import { InspectionQuotes } from './InspectionQuotes';
 import { InspectionRequests } from './InspectionRequests';
 import { useState, useEffect, useCallback } from 'react';
@@ -18,7 +19,7 @@ interface CompanyInfo {
   reporting_manager: string | null; status: string; statusLabel: string; services: string[]; servicesLabel: string[];
 }
 interface Notice { id: string; title: string; body: string | null; read_at: string | null; created_at: string }
-interface CompanyOverview { company: CompanyInfo; assignedCount: number; notifications: Notice[] }
+interface CompanyOverview { company: CompanyInfo; assignedCount: number; workOrderCount: number; notifications: Notice[] }
 interface Onboarding {
   regions: { id: string; country: string | null; city: string | null; area_type: string; area_name: string }[];
   certificates: { id: string; cert_no: string | null; issuer: string | null; scope: string | null; valid_until: string | null; verified: number }[];
@@ -26,11 +27,11 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler';
+type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri';
 const TABS: [Tab, string, typeof Building2][] = [
   ['ozet', 'Özet', Gauge], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
   ['bolgeler', 'Hizmet Bölgelerim', MapPin], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
-  ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['kullanicilar', 'Firma Kullanıcıları', Users],
+  ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['isemirleri', 'İş Emirlerim', ClipboardCheck], ['kullanicilar', 'Firma Kullanıcıları', Users],
   ['bildirimler', 'Bildirimler', Bell], ['izler', 'Denetim İzleri', History],
 ];
 const AREA_LABELS: Record<string, string> = { country: 'Ülke', city: 'Şehir', port: 'Liman', industrial: 'Sanayi Bölgesi', airport: 'Havalimanı', warehouse_zone: 'Depo Bölgesi' };
@@ -147,9 +148,9 @@ export function InspectionPortal() {
           {refreshing && <p role="status" className="text-sm text-slate-500">Firma bilgileri güncelleniyor…</p>}
           {ov && onboarding && company && <>
             {activeTab === 'ozet' && <>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {([
-                  ['Atanan Talep', ov.assignedCount, 'talepler'], ['Hizmet Bölgesi', onboarding.regions.length, 'bolgeler'],
+                  ['Atanan Talep', ov.assignedCount, 'talepler'], ['İş Emri', ov.workOrderCount, 'isemirleri'], ['Hizmet Bölgesi', onboarding.regions.length, 'bolgeler'],
                   ['Geçerli / Doğrulanmış Belge', verifiedCount, 'sertifikalar'], ['Beyan Edilen Hizmet', company.services.length, 'yetkinlikler'],
                 ] as [string, number, Tab][]).map(([label, value, target]) => <button key={target} onClick={() => switchTab(target)} className={cn(card, 'text-left hover:border-blue-300 focus-visible:outline-blue-500')}><p className="text-xs font-medium text-slate-500">{label}</p><p className="mt-1 text-2xl font-bold">{value}</p><span className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700">Detayları gör <ArrowRight className="h-3 w-3" /></span></button>)}
               </div>
@@ -180,7 +181,8 @@ export function InspectionPortal() {
               {onboarding.certificates.length ? <ul className="space-y-3">{onboarding.certificates.map(c => <li key={c.id} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{c.issuer || 'Düzenleyen kuruluş belirtilmemiş'}</h3><Verification verified={c.verified === 1} expired={!!c.valid_until && c.valid_until < today} /></div><dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2"><div><dt className="text-xs text-slate-500">Belge numarası</dt><dd className="break-words">{c.cert_no || '—'}</dd></div><div><dt className="text-xs text-slate-500">Geçerlilik sonu</dt><dd>{c.valid_until || 'Belirtilmemiş'}</dd></div><div className="sm:col-span-2"><dt className="text-xs text-slate-500">Kapsam</dt><dd className="break-words">{c.scope || '—'}</dd></div></dl></li>)}</ul> : <Empty>Henüz sertifika veya akreditasyon kaydı yok. Doğrulama EXIMERA tarafından yapılır.</Empty>}
             </section>}
             {activeTab === 'talepler' && <InspectionRequests />}
-            {activeTab === 'teklifler' && me.user.role !== 'insp_surveyor' && <InspectionQuotes role={me.user.role} />}
+            {activeTab === 'isemirleri' && <InspectionWorkOrders role={me.user.role} />}
+            {activeTab === 'teklifler' && me.user.role !== 'insp_surveyor' && <InspectionQuotes role={me.user.role} onWorkOrders={()=>switchTab('isemirleri')} />}
             {activeTab === 'kullanicilar' && manager && <section className={card}>
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>
               {users.length ? <ul className="divide-y divide-slate-100">{users.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold">{u.username}</p><p className="mt-1 text-xs text-slate-500">{u.roleLabel}</p></div><span className={cn('rounded-full px-2 py-1 text-xs font-semibold', u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>{u.active ? 'Erişim açık' : 'Erişim kapalı'}</span></li>)}</ul> : <Empty>Firma kullanıcı kaydı bulunamadı.</Empty>}

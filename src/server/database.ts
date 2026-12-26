@@ -1074,6 +1074,28 @@ export class SQLiteStore {
         CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_quote_selection ON inspection_quotes(request_id) WHERE status='selected';
         INSERT OR IGNORE INTO schema_migrations VALUES(3, datetime('now'));
       `);
+      // Faz 5 / v4: mevcut iskeleti silmeden iş emri ve operasyon yönetimi.
+      this.ensureColumn('inspection_work_orders','edit_version','edit_version INTEGER NOT NULL DEFAULT 0');
+      this.ensureColumn('inspection_work_orders','request_snapshot',"request_snapshot TEXT NOT NULL DEFAULT '{}'");
+      this.ensureColumn('inspection_work_orders','quote_snapshot','quote_snapshot TEXT');
+      this.ensureColumn('inspection_work_orders','quote_revision','quote_revision INTEGER');
+      this.ensureColumn('inspection_work_orders','assigned_at','assigned_at TEXT');
+      this.ensureColumn('inspection_work_order_personnel','user_id','user_id TEXT');
+      this.ensureColumn('inspection_work_order_status_history','action',"action TEXT NOT NULL DEFAULT ''");
+      this.ensureColumn('inspection_operations','starts_at','starts_at TEXT');
+      this.ensureColumn('inspection_operations','ends_at','ends_at TEXT');
+      this.ensureColumn('inspection_operations','lead_personnel_id','lead_personnel_id TEXT REFERENCES inspection_work_order_personnel(id)');
+      this.ensureColumn('inspection_operations','actual_started_at','actual_started_at TEXT');
+      this.ensureColumn('inspection_operations','actual_ended_at','actual_ended_at TEXT');
+      this.db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_wo_live_request ON inspection_work_orders(request_id)
+          WHERE deleted_at IS NULL AND status NOT IN ('cancelled','declined');
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_wo_active_person ON inspection_work_order_personnel(work_order_id,user_id)
+          WHERE removed_at IS NULL AND user_id IS NOT NULL;
+        CREATE INDEX IF NOT EXISTS idx_insp_wo_person_user ON inspection_work_order_personnel(user_id,work_order_id);
+        CREATE INDEX IF NOT EXISTS idx_insp_op_schedule ON inspection_operations(starts_at,ends_at,status);
+        INSERT OR IGNORE INTO schema_migrations VALUES(4, datetime('now'));
+      `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

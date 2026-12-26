@@ -18,7 +18,7 @@ interface Draft {currency:string;valid_until:string;op_duration_days:string;repo
 const emptyItem=():ItemForm=>({description:'',fee_type:'service',quantity:'1',unit_price:'',note:''});
 function formOf(q:Quote):Draft {return {currency:q.currency,valid_until:q.valid_until||'',op_duration_days:String(q.op_duration_days||''),report_lead_days:String(q.report_lead_days||''),note:q.note||'',items:q.items.length?q.items.map(i=>({...i,quantity:String(i.quantity),unit_price:moneyInput(i.unit_price),note:i.note||''})):[emptyItem()]};}
 
-export function InspectionQuotes({internal=false,role='insp_readonly'}:{internal?:boolean;role?:string}) {
+export function InspectionQuotes({internal=false,role='insp_readonly',onWorkOrders}:{internal?:boolean;role?:string;onWorkOrders?:()=>void}) {
   const write=!internal&&['insp_owner','insp_admin'].includes(role);
   const [quotes,setQuotes]=useState<Quote[]>([]),[requests,setRequests]=useState<RequestOption[]>([]);
   const [requestId,setRequestId]=useState(''),[requestQuery,setRequestQuery]=useState('');
@@ -69,7 +69,7 @@ export function InspectionQuotes({internal=false,role='insp_readonly'}:{internal
       <section className={card}><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="font-mono text-xs text-blue-700">{q.quote_no} · R{q.revision}</p><h4 className="mt-1 font-bold">{internal?q.company_name:q.commodity_name}</h4><p className="mt-1 text-sm text-slate-500">{state(q.status)} · {q.request_no}</p></div><button className={button} onClick={()=>{setDetail(null);setForm(null);setError('');setMessage('');}}><ArrowLeft className="h-4 w-4"/>Teklif Listesine Dön</button></div>
         {q.revision_reason&&<div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"><strong>EXIMERA revizyon talebi:</strong> {q.revision_reason}<p className="mt-1 text-xs">Yeni son tarih: {q.revision_due_date||'—'}</p></div>}
         {q.request_status!=='sent'&&<p className="mt-3 text-sm font-semibold text-amber-800">Bağlı talep açık değil; teklif işlemleri kapalıdır.</p>}
-        {q.status==='selected'&&<p className="mt-3 text-sm font-semibold text-emerald-700">Teklif onaylandı / seçildi. Bu işlem iş emri oluşturmadı; iş emri Faz 5 kapsamındadır.</p>}
+        {q.status==='selected'&&<div className="mt-3"><p className="text-sm font-semibold text-emerald-700">Teklif onaylandı / seçildi. İş emri EXIMERA tarafından ayrıca oluşturulup firmaya gönderilir.</p>{onWorkOrders&&<button className={button+' mt-2'} onClick={onWorkOrders}>{internal?'İş Emirlerine Geç':'İş Emirlerime Geç'}</button>}</div>}
       </section>
       {form&&write?<form className={card+' space-y-4'} onSubmit={e=>{e.preventDefault();void patch();}}>
         <h4 className="font-bold">{q.status==='revising'?'Revizyon Taslağı':'Teklif Taslağı'}</h4>

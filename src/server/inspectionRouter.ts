@@ -1,3 +1,4 @@
+import { createInspectionWorkOrdersRouter } from './inspectionWorkOrders';
 /**
  * EXIMERA — Gözetim ve Sörvey Firmaları Portalı Router (v61.13 — FAZ 1)
  *
@@ -162,7 +163,7 @@ function serializeCompany(row: Record<string, unknown>) {
 
 /* ── Router ────────────────────────────────────────────────────────────────── */
 export const inspectionRouter = express.Router();
-inspectionRouter.use((req, res, next) => { res.setHeader('X-Inspection-Portal', '1'); next(); });
+inspectionRouter.use((req, res, next) => { res.setHeader('X-Inspection-Portal', '1'); res.setHeader('Cache-Control', 'private, no-store'); res.vary('Cookie'); res.vary('Authorization'); next(); });
 
 /* Oturum bilgisi — oturum yoksa 401 (portal-resolve ve smoke bunu kullanır) */
 inspectionRouter.get('/me', requireInspSession, (req, res) => {
@@ -495,10 +496,12 @@ inspectionRouter.get('/company/overview', requireInspSession, async (req, res) =
   const company = await db.prepare('SELECT id, code, name, legal_name, brand_name, country, city, address, website, email, phone, contact_person, tax_no, trade_registry_no, ops_manager, tech_manager, reporting_manager, status, services FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(s.companyId) as Record<string, unknown> | undefined;
   if (!company) { res.status(404).json({ error: 'Firma kaydı bulunamadı.' }); return; }
   const assignedCount = Number((await db.prepare("SELECT COUNT(*) c FROM inspection_request_assignments a JOIN inspection_requests r ON r.id=a.request_id WHERE a.company_id=? AND a.status='sent' AND r.status='sent' AND r.deleted_at IS NULL").get(s.companyId) as { c: number }).c);
-  const notifications = await db.prepare("SELECT id, event, title, body, read_at, created_at FROM inspection_notifications WHERE audience='company' AND company_id=? ORDER BY created_at DESC LIMIT 20").all(s.companyId);
+  const surveyor = s.role === 'insp_surveyor';
+  const workOrderCount = Number((await db.prepare(`SELECT COUNT(*) c FROM inspection_work_orders w WHERE w.company_id=? AND w.deleted_at IS NULL AND w.status<>'draft'${surveyor ? ' AND EXISTS(SELECT 1 FROM inspection_work_order_personnel p WHERE p.work_order_id=w.id AND p.user_id=? AND p.removed_at IS NULL)' : ''}`).get(s.companyId,...(surveyor ? [s.id] : [])) as {c:number}).c);
+  const notifications = await db.prepare(`SELECT id, event, title, body, read_at, created_at FROM inspection_notifications n WHERE audience='company' AND company_id=?${surveyor ? " AND event NOT LIKE 'quote.%' AND (entity_type<>'inspection_work_order' OR EXISTS(SELECT 1 FROM inspection_work_order_personnel p WHERE p.work_order_id=n.entity_id AND p.user_id=? AND p.removed_at IS NULL))" : ''} ORDER BY created_at DESC LIMIT 20`).all(s.companyId,...(surveyor ? [s.id] : []));
   const regions = await db.prepare('SELECT country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(s.companyId);
   const certificates = await db.prepare('SELECT cert_no, issuer, scope, valid_until FROM inspection_company_certificates WHERE company_id=? AND verified=1 ORDER BY created_at').all(s.companyId);
-  res.json({ company: serializeCompany(company), assignedCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Gönderilmiş talepler ve paylaşılan belgeler görüntülenebilir. Teklifler Faz 4, iş emirleri Faz 5 kapsamındadır.' });
+  res.json({ company: serializeCompany(company), assignedCount, workOrderCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Gönderilmiş talepler ve paylaşılan belgeler görüntülenebilir. Teklifler ve iş emirleri ilgili menülerden yönetilebilir. Saha tamamlanması rapor onayı değildir.' });
 });
 
 /** Firma onboarding görünümü: tenant oturumdan gelir; iç notlar/durum notları dönmez.
@@ -533,5 +536,6 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
 });
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+inspectionRouter.use(createInspectionWorkOrdersRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionQuotesRouter(requireInspSession, requireInternal));
 installInspectionRequests(inspectionRouter, requireInspSession, requireInternal, INSP_SERVICE_CATALOG);

@@ -172,3 +172,10 @@
 Firma yüzü sidebar ile yenilendi; onboarding kayıtları artık ayrı sekmelerde
 ve veri yokken de görünür. Admin yetkileri değişmedi; özel SSR rotası eklendi.
 Detay ve test kanıtları: `docs/GOZETIM-PORTALI-SIDEBAR-QA.md`.
+
+
+## FAZ 3 — Talep yönetimi teslim edildi (v61.16)
+Admin talep formu, değişmez checklist sürümleri, yetkili belge kasası/paylaşımı,
+onaylı aktif tek/çok firmaya atomik gönderim, UTC yıllık benzersiz numara,
+timeline ve firma detay yüzü çalışır. Şema v2; teklif/WO sonraki fazlardadır.
+Tam teslim ve sınırlar: `docs/GOZETIM-PORTALI-FAZ3-TESLIM.md`.

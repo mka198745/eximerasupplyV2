@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.15: Gözetim Portalı sidebar + Faz 2 firma görünürlüğü**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.16: Gözetim Portalı Faz 3 — talep, belge, checklist ve firma gönderimi**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -164,9 +164,14 @@ node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('
 curl -s -o /dev/null -w "insurance/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/insurance/me
 # → insurance/me → 401
 
-# v61.13 — Gözetim Portalı deposu canlıda otomatik OLUŞUR (şema v1):
-node -e "const {DatabaseSync}=require('node:sqlite');const db=new DatabaseSync('data/eximera-inspection.db');console.log('gözetim şema:',db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v)"
-# → gözetim şema: 1
+# v61.16 — Gözetim deposu boot sırasında v2 olur (restart SONRASI salt okunur kontrol):
+node - <<'JS'
+const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
+console.log('gözetim şema:', db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
+db.close();
+JS
+# → gözetim şema: 2
 curl -s -o /dev/null -w "inspection/me → %{http_code}\n" -H "x-wxm-request: 1" https://ALANADINIZ/api/inspection/me
 # → inspection/me → 401 (uçlar korunur)
 ```
@@ -863,3 +868,51 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
   sol menü ve mobil menüyü deneyin. Admin hesabı firma oturumunu taklit etmez.
 - QA: `docs/GOZETIM-PORTALI-SIDEBAR-QA.md` (Chromium desktop + 768/390/320 px,
   rol/tenant testleri, 19/19 production kontrolü).
+
+
+---
+
+# v61.16 — Gözetim Portalı FAZ 3: Gözetim Talebi yönetimi (GÜNCEL)
+
+> **Migration var:** `data/eximera-inspection.db` şema **v1 → v2** restart/boot'ta
+> otomatik yükselir. Checklist şablon sürümleri + yıllık numara sayacı tabloları,
+> tekil firma ataması/checklist bağı indeksleri eklenir. Diğer portal iş şemaları
+> değişmez. Env değişikliği yoktur. production-check **19/19**; gözetim tablo alt
+> kontrolü **24/24** olmalıdır. Eski binary'ye dönmeden önce DB/kasa yedek ve şema
+> uyumluluğunu inceleyin; canlı data/ üzerine paket DB'si çıkarmayın.
+
+## İşlev ve tarayıcı doğrulaması
+1. Admin → Gözetim Portalı → **Gözetim Talepleri** → Yeni Gözetim Talebi.
+2. Emtia/lokasyon/operasyon kapsamı, hizmet ve tarihlerle taslak kaydedilir;
+   numara `EXM-INSP-YYYY-NNNNNN` (UTC yıl) otomatik ve benzersiz atanır.
+3. Checklist Şablonları ile gerçek kontrol kapsamını tanımlayın; sürümü talebe
+   bağlayın. Şablon yeni sürümü, önceden bağlanan sürümü değiştirmez.
+4. Talebe dosya ekleyin (PDF/PNG/JPEG/TXT/CSV, en fazla 10 MB); **paylaşım kapalı**
+   varsayılandır. Yalnız firma görmeli dediğiniz belgelerde paylaşımı açın.
+5. Uygun Firmaları Listele → onaylı aktif firma(lar) seç → Gönder.
+   Kapsam sabitlenir. Tekrar aynı firmaya gönderim çift atama üretmez.
+6. Firma hesabı → /gozetimportali → Gözetim Taleplerim → talep detayı:
+   izinli belgeler + checklist + güvenli timeline. İç referans, özel admin
+   notları, diğer firmaların listesi ve gizli belgeler görülmemelidir.
+7. Admin belge paylaşımını kapatınca sonraki firma indirmesi engellenir.
+   Gerekçeli iptal firma tarafına durum/bildirim olarak yansır; iç gerekçe gizlidir.
+8. Dar ekranda Gözetim admin menüsü açılır; firma portalının sidebar/mobil
+   tasarımı korunur. Teklif Faz 4, iş emri Faz 5'tedir; bu pakette yoktur.
+
+## Depolama / güvenlik notları
+- Belgeler `storage/inspection/requests/` altında; uygulama tarafından oluşturulur,
+  public değildir ve yalnız oturum+atama+paylaşım doğrulamalı API ile indirilir.
+- Backup kapsamına **inspection DB + storage/inspection/** birlikte alınmalıdır.
+  Otomatik kasa yedekleme/AV görevi bu fazda eklenmemiştir; mevcut sigorta yedek
+  scriptinin gözetim kasasını kapsadığı varsayılmamalıdır.
+- Gönderim **portal bildirimi** üretir; SMTP teslimi iddia edilmez.
+- Yerel `request.created` / `request.assigned` outbox kayıtları hazırdır;
+  dış admin API entegrasyonu yapılmış değildir (Faz 10).
+- Yeni Faz 3 veri uçları SQLite hedeflidir; MySQL şema/transaction adapter'ı
+  doğrulanmadığından MySQL'de 503 ile güvenli biçimde durur.
+- Hostingde npm install/build, test fixture scripti veya manuel DB değişikliği
+  çalıştırmayın. Standart SHA doğrulama → data/* hariç çıkarma → restart akışını
+  uygulayın. Bu değişiklikler otomatik canlıya alınmamıştır.
+
+Ayrıntılı teslim (özellik/dosya/şema/API/UI/yetki/QA/sınırlar/sonraki faz):
+`docs/GOZETIM-PORTALI-FAZ3-TESLIM.md`.

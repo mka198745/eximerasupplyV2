@@ -301,6 +301,7 @@ export function Sidebar({
    * id'ler InspectionView iç sekme id'leriyle birebir; Faz 3+ sekmeleri eklenir) */
   const inspectionSubItems = [
     { id: 'ozet', label: 'Özet', icon: ClipboardCheck },
+    { id: 'talepler', label: 'Gözetim Talepleri', icon: FileText },
     { id: 'firmalar', label: 'Gözetim Firmaları', icon: Building2 },
     { id: 'kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
     { id: 'izler', label: 'Denetim İzleri', icon: History },

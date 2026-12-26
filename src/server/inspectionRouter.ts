@@ -13,6 +13,7 @@
  * AI/uydurma YASAK: yeterli veri yoksa boş liste + açıklama döner.
  */
 
+import { installInspectionRequests } from './inspectionRequests';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -492,11 +493,11 @@ inspectionRouter.get('/company/overview', requireInspSession, async (req, res) =
   const db = getInspectionStore().db;
   const company = await db.prepare('SELECT id, code, name, legal_name, brand_name, country, city, address, website, email, phone, contact_person, tax_no, trade_registry_no, ops_manager, tech_manager, reporting_manager, status, services FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(s.companyId) as Record<string, unknown> | undefined;
   if (!company) { res.status(404).json({ error: 'Firma kaydı bulunamadı.' }); return; }
-  const assignedCount = Number((await db.prepare('SELECT COUNT(*) c FROM inspection_request_assignments WHERE company_id=?').get(s.companyId) as { c: number }).c);
+  const assignedCount = Number((await db.prepare("SELECT COUNT(*) c FROM inspection_request_assignments a JOIN inspection_requests r ON r.id=a.request_id WHERE a.company_id=? AND a.status='sent' AND r.status='sent' AND r.deleted_at IS NULL").get(s.companyId) as { c: number }).c);
   const notifications = await db.prepare("SELECT id, event, title, body, read_at, created_at FROM inspection_notifications WHERE audience='company' AND company_id=? ORDER BY created_at DESC LIMIT 20").all(s.companyId);
   const regions = await db.prepare('SELECT country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(s.companyId);
   const certificates = await db.prepare('SELECT cert_no, issuer, scope, valid_until FROM inspection_company_certificates WHERE company_id=? AND verified=1 ORDER BY created_at').all(s.companyId);
-  res.json({ company: serializeCompany(company), assignedCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Talepler Faz 3, teklifler Faz 4, iş emirleri Faz 5 ile bu ekrana bağlanır.' });
+  res.json({ company: serializeCompany(company), assignedCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Gönderilmiş talepler ve paylaşılan belgeler görüntülenebilir. Teklifler Faz 4, iş emirleri Faz 5 kapsamındadır.' });
 });
 
 /** Firma onboarding görünümü: tenant oturumdan gelir; iç notlar/durum notları dönmez.
@@ -522,18 +523,6 @@ inspectionRouter.get('/company/users', requireInspSession, async (req, res) => {
   res.json({ entries: (entries as { role: string }[]).map(u => ({ ...u, roleLabel: INSP_ROLE_LABELS[u.role] || u.role })) });
 });
 
-/* Birden fazla firmanın aynı referansı görmemesi — tenant izolasyonu (master §26) */
-inspectionRouter.get('/company/requests', requireInspSession, async (req, res) => {
-  const s = res.locals.inspUser as InspSession;
-  if (!s.companyId) { res.status(403).json({ error: 'Bu bölüm firma oturumu içindir.' }); return; }
-  const db = getInspectionStore().db;
-  const entries = await db.prepare(`SELECT r.request_no, r.internal_ref, r.priority, r.status, r.commodity_name, r.location_country, r.location_city, r.planned_date,
-      a.status AS my_status, a.assigned_at
-    FROM inspection_request_assignments a JOIN inspection_requests r ON r.id = a.request_id
-    WHERE a.company_id=? AND r.deleted_at IS NULL ORDER BY a.assigned_at DESC`).all(s.companyId);
-  res.json({ entries, note: entries.length ? null : 'Firmanıza atanmış gözetim talebi yok — talepler EXIMERA iç birimi tarafından oluşturulur (Faz 3).' });
-});
-
 /* Denetim izleri — firma kendi kayıtlarını görür (internal olanlar asla) */
 inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
   const s = res.locals.inspUser as InspSession;
@@ -541,3 +530,6 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
   const entries = await getInspectionStore().db.prepare('SELECT id, action, actor, payload, created_at FROM inspection_audit_logs WHERE company_id=? ORDER BY created_at DESC LIMIT 50').all(s.companyId);
   res.json({ entries });
 });
+
+// Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+installInspectionRequests(inspectionRouter, requireInspSession, requireInternal, INSP_SERVICE_CATALOG);

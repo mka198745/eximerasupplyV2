@@ -116,6 +116,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
   const [activeShipTab, setActiveShipTab] = useState<string>('ozet');
   const [activeInsuranceTab, setActiveInsuranceTab] = useState<string>('ozet');
   const [activeInspectionTab, setActiveInspectionTab] = useState<string>('ozet');
+  const [inspectionMenuOpen, setInspectionMenuOpen] = useState(false);
   const [activeBlogTab, setActiveBlogTab] = useState<'posts' | 'editor' | 'categories' | 'tags' | 'appearance' | 'plugins' | 'settings' | 'database'>('posts');
   const [themes] = useState<ThemeConfig[]>(() => {
     const saved = databaseState.getItem('wxm_themes');
@@ -342,7 +343,10 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
 
   return (
     <div className="flex bg-slate-50 dark:bg-slate-950 h-screen overflow-hidden text-slate-800 dark:text-slate-100">
-      {/* Sidebar navigation */}
+      {/* Gözetim mobil yüzünde sidebar içerik alanını daraltmaz; diğer modüller değişmez. */}
+      {activeView === 'inspection_portal' && inspectionMenuOpen && <button aria-label="Gözetim admin menüsünü kapat" className="fixed inset-0 z-40 bg-slate-950/40 md:hidden" onClick={() => setInspectionMenuOpen(false)} />}
+      <div className={activeView === 'inspection_portal' ? (inspectionMenuOpen ? 'fixed inset-y-0 left-0 z-50 md:static md:z-auto' : 'hidden md:block') : 'contents'}>
+      {activeView === 'inspection_portal' && inspectionMenuOpen && <button className="absolute right-2 top-2 z-50 rounded-lg border bg-white px-2 py-1 text-xs md:hidden" onClick={() => setInspectionMenuOpen(false)}>Kapat</button>}
       <Sidebar
         activeView={activeView}
         setActiveView={setActiveView}
@@ -359,17 +363,19 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         activeInsuranceTab={activeInsuranceTab}
         setActiveInsuranceTab={setActiveInsuranceTab}
         activeInspectionTab={activeInspectionTab}
-        setActiveInspectionTab={setActiveInspectionTab}
+        setActiveInspectionTab={(tab) => { setActiveInspectionTab(tab); setInspectionMenuOpen(false); }}
       />
+      </div>
 
       <div className="flex-1 flex flex-col min-w-0">
+        {activeView === 'inspection_portal' && <button className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 text-left text-sm font-bold md:hidden" aria-expanded={inspectionMenuOpen} onClick={() => setInspectionMenuOpen(true)}>Gözetim Yönetim Menüsü</button>}
         {/* Top bar controls */}
         <TopBar
           onOpenProfile={() => setIsAdminProfileOpen(true)}
         />
 
         {/* Core view layout viewport */}
-        <main className="flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto">
+        <main className={activeView === 'inspection_portal' ? "flex-1 min-w-0 overflow-y-auto p-3 md:p-8 max-w-7xl w-full mx-auto" : "flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto"}>
           {activeView === 'dashboard' && (
             <DashboardView logs={logs} onQuickAction={setActiveView} />
           )}

@@ -46,3 +46,7 @@ storage/insurance/*
 
 # Yedekler (v55) — repo ve zip dışı
 backups/
+
+# Gözetim belge kasası: yalnız yetkili download API, dosyalar Git dışı
+storage/inspection/*
+!storage/inspection/.gitkeep

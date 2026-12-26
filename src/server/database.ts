@@ -766,6 +766,7 @@ export class SQLiteStore {
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(9, datetime('now'))").run();
     }
     if (this.role === 'inspection') {
+      mkdirSync(path.join(process.cwd(), 'storage', 'inspection'), { recursive: true, mode: 0o700 });
       // Gözetim ve Sörvey Portalı şeması (v61.13 — FAZ 1, master §25 tam tablo seti).
       // Bağımsız depo: data/eximera-inspection.db (master §4). Para: minor unit (kuruş)
       // INTEGER; ağırlık/miktar REAL; tarih UTC ISO; tenant izolasyonu company_id ile.
@@ -1039,6 +1040,21 @@ export class SQLiteStore {
       this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('defaults.priority','normal',datetime('now'),'seed')").run();
       this.db.prepare("INSERT OR IGNORE INTO inspection_settings VALUES('onboarding.self_registration','off',datetime('now'),'seed')").run();
       this.db.prepare("INSERT OR IGNORE INTO schema_migrations VALUES(1, datetime('now'))").run();
+      // Faz 3 / v2 — immutable şablon sürümleri ve transaction içi yıllık talep sayacı.
+      // Mevcut iş tabloları/veriler değişmez; tekrar boot idempotenttir.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_checklist_templates(
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, version INTEGER NOT NULL,
+          items_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+          UNIQUE(name, version));
+        CREATE TABLE IF NOT EXISTS inspection_number_sequences(
+          sequence_key TEXT PRIMARY KEY, next_value INTEGER NOT NULL);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_assignment_unique
+          ON inspection_request_assignments(request_id, company_id);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_request_template_unique
+          ON inspection_request_checklists(request_id, template_id);
+        INSERT OR IGNORE INTO schema_migrations VALUES(2, datetime('now'));
+      `);
     }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).

@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionRequests } from './InspectionRequests';
 import { useState, useEffect, useCallback } from 'react';
 import { ClipboardCheck, Building2, Bell, LogOut, MapPin, ShieldCheck, BadgeCheck, History, Menu, X, Gauge, FileText, Users, RefreshCw, ArrowRight } from 'lucide-react';
 import { apiRequest, clearStoredAuthToken } from '../../utils/databaseState';
@@ -24,7 +25,6 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-interface AssignedRequest { request_no: string; commodity_name: string | null; location_country: string | null; location_city: string | null; planned_date: string | null; my_status: string }
 type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler';
 const TABS: [Tab, string, typeof Building2][] = [
   ['ozet', 'Özet', Gauge], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
@@ -52,7 +52,6 @@ export function InspectionPortal() {
   const [onboarding, setOnboarding] = useState<Onboarding | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [users, setUsers] = useState<PortalUser[]>([]);
-  const [requests, setRequests] = useState<AssignedRequest[]>([]);
   const [tab, setTab] = useState<Tab>('ozet');
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState('');
@@ -66,18 +65,17 @@ export function InspectionPortal() {
       const m = await apiRequest('/api/inspection/me') as InspMe;
       setMe(m);
       // Önceki tenant verisi başarısız yenilemede ekranda kalmaz.
-      setOv(null); setOnboarding(null); setUsers([]); setAudit([]); setRequests([]);
+      setOv(null); setOnboarding(null); setUsers([]); setAudit([]);
       if (!m.internal && m.companyId) {
-        const [overview, data, logs, assigned, directory] = await Promise.all([
+        const [overview, data, logs, directory] = await Promise.all([
           apiRequest('/api/inspection/company/overview') as Promise<CompanyOverview>,
           apiRequest('/api/inspection/company/onboarding') as Promise<Onboarding>,
           apiRequest('/api/inspection/company/audit') as Promise<{ entries: AuditEntry[] }>,
-          apiRequest('/api/inspection/company/requests') as Promise<{ entries: AssignedRequest[] }>,
           ['insp_owner', 'insp_admin'].includes(m.user.role)
             ? apiRequest('/api/inspection/company/users') as Promise<{ entries: PortalUser[] }>
             : Promise.resolve({ entries: [] as PortalUser[] }),
         ]);
-        setOv(overview); setOnboarding(data); setAudit(logs.entries); setRequests(assigned.entries); setUsers(directory.entries);
+        setOv(overview); setOnboarding(data); setAudit(logs.entries); setUsers(directory.entries);
       }
     } catch (e) {
       setOv(null); setOnboarding(null);
@@ -180,10 +178,7 @@ export function InspectionPortal() {
               <p className="mb-4 text-sm text-slate-500">Doğrulanmamış kayıtlar yalnız firma beyanıdır. Süresi dolmuş belgeler güncel akreditasyon olarak değerlendirilmez.</p>
               {onboarding.certificates.length ? <ul className="space-y-3">{onboarding.certificates.map(c => <li key={c.id} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{c.issuer || 'Düzenleyen kuruluş belirtilmemiş'}</h3><Verification verified={c.verified === 1} expired={!!c.valid_until && c.valid_until < today} /></div><dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2"><div><dt className="text-xs text-slate-500">Belge numarası</dt><dd className="break-words">{c.cert_no || '—'}</dd></div><div><dt className="text-xs text-slate-500">Geçerlilik sonu</dt><dd>{c.valid_until || 'Belirtilmemiş'}</dd></div><div className="sm:col-span-2"><dt className="text-xs text-slate-500">Kapsam</dt><dd className="break-words">{c.scope || '—'}</dd></div></dl></li>)}</ul> : <Empty>Henüz sertifika veya akreditasyon kaydı yok. Doğrulama EXIMERA tarafından yapılır.</Empty>}
             </section>}
-            {activeTab === 'talepler' && <section className={card}>
-              {requests.length ? <ul className="space-y-3">{requests.map(r => <li key={r.request_no} className="rounded-lg border border-slate-200 p-4"><p className="font-mono text-xs text-blue-700">{r.request_no}</p><h3 className="mt-1 font-semibold">{r.commodity_name || 'Gözetim talebi'}</h3><p className="mt-2 text-sm text-slate-500">{r.location_country || '—'} / {r.location_city || '—'} · {r.planned_date || 'Tarih belirtilmemiş'} · {r.my_status}</p></li>)}</ul> : <Empty>Firmanıza atanmış gözetim talebi yok.</Empty>}
-              <p className="mt-3 text-xs text-slate-500">Talep işlemleri Faz 3, teklifler Faz 4, iş emirleri Faz 5 kapsamında geliştirilecek.</p>
-            </section>}
+            {activeTab === 'talepler' && <InspectionRequests />}
             {activeTab === 'kullanicilar' && manager && <section className={card}>
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>
               {users.length ? <ul className="divide-y divide-slate-100">{users.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold">{u.username}</p><p className="mt-1 text-xs text-slate-500">{u.roleLabel}</p></div><span className={cn('rounded-full px-2 py-1 text-xs font-semibold', u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>{u.active ? 'Erişim açık' : 'Erişim kapalı'}</span></li>)}</ul> : <Empty>Firma kullanıcı kaydı bulunamadı.</Empty>}

@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.13: UI revizeleri + Gözetim Portalı FAZ 0+1**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.14: Gözetim Portalı FAZ 0+1+2 + UI revizeleri**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -20,7 +20,7 @@
 > Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi acente yüzü; admin Gemi
 > Acentesi sekmesi; ship.sqlite şema **v6, 27 tablo** — canlıda ilk restart'ta v1'den
 > sırayla otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd`
+> **sha256:** `98758b985db7f141558913c2281967354dc0ce29213a23512b3a68cfe29420ff`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -81,7 +81,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd
+98758b985db7f141558913c2281967354dc0ce29213a23512b3a68cfe29420ff
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -323,7 +323,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd (v61.11) olmalı (yeni indirme GEREKMEZ)
+# → yine 98758b985db7f141558913c2281967354dc0ce29213a23512b3a68cfe29420ff (v61.11) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -769,10 +769,10 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 
 ---
 
-# v61.13 güncellemeleri — UI revizeleri + Gözetim Portalı FAZ 0+1 (BU DAĞITIM)
+# v61.13–v61.14 güncellemeleri — Gözetim Portalı FAZ 0+1+2 (BU DAĞITIM)
 
 > **Kapsam:** v60.1 canlıdan bu yana UI-only revizeler. **Şema göçü YOK, env değişikliği YOK,
-> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd`
+> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `98758b985db7f141558913c2281967354dc0ce29213a23512b3a68cfe29420ff`
 > (kod: adacd94 · paket: 063fd3c · dal: `arena/34638b0c-eximerasupplyv2`).
 
 ## İçerik (v61.1 → v61.12)
@@ -826,7 +826,7 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 > **Yeni portal rotası:** `/gozetimportali` (insp_* rolleri portal-resolve ile buraya
 > yönlenir). **Yeni admin modülü:** admin panel → İŞ PORTALLARI → **Gözetim Portalı ▾**
 > (Özet/Firmalar/Kullanıcılar/Denetim İzleri/Ayarlar). Şema göçü YOK (mevcut DB'ler
-> dokunulmadı), env değişikliği YOK. Ayrıntı: `docs/GOZETIM-PORTALI-FAZ0-ANALIZ.md`.
+> dokunulmadı), env değişikliği YOK. Faz 2 (v61.14): firma düzenleme, bölge/sertifika yönetimi, yetkinlik doğrulama, seçim filtreleri, parola sıfırlama, self-service başvuru anahtarı (varsayılan kapalı). Ayrıntı: `docs/GOZETIM-PORTALI-FAZ0-ANALIZ.md`.
 >
 > production-check artık **19 check** döner (gözetim DB + tablolar + storage/inspection yazma).
 

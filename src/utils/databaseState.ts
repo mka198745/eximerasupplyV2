@@ -48,12 +48,12 @@ export async function apiRequest(url:string,options:RequestInit={}){
     ...options.headers}});
   const body=await res.json().catch(()=>({error:'Sunucu geçersiz yanıt verdi.'}));
   if(!res.ok){
-    // A stale session can still carry a HttpOnly cookie for an account that was
-    // removed or expired. Treat any auth-related rejection the same as a logout
-    // so the application returns to the real login screen instead of repeatedly
-    // saving with a session the server no longer accepts.
+    // 401 means the session is no longer valid. A 403 is a per-operation
+    // permission/CSRF denial, NOT a logout: keep the authenticated shell and let
+    // the caller show the error. Clearing currentUser on 403 briefly rendered
+    // Login, then bootstrap restored the valid cookie session and reset the panel.
+    // Server-side authorization remains enforced; the rejected request still throws.
     if(res.status===401){currentUser=null;clearStoredAuthToken();emit('database-auth');}
-    else if(res.status===403){currentUser=null;emit('database-auth');}
     throw new Error(body.error||body.message||`HTTP ${res.status}`);
   }
   return body;

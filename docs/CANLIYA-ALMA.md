@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.19: Gözetim Portalı Faz 6 — mobil saha, checklist, özel medya, ölçüm ve istisna yönetimi**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.20: Admin Gözetim Portalı — 403 kaynaklı giriş/panel geçiş döngüsü düzeltmesi**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -1040,7 +1040,7 @@ JS
 
 ---
 
-# v61.19 — Gözetim Portalı FAZ 6: Saha operasyonu (GÜNCEL)
+# v61.19 — Gözetim Portalı FAZ 6: Saha operasyonu (önceki teslim)
 
 > **Migration var:** restart/boot'ta bağımsız gözetim DB **v4 → v5** olur.
 > Checklist kaynak/sürüm ve revizyonları, ölçüm düzeltme/void, özel medya
@@ -1111,3 +1111,24 @@ JS
   tutulur ve kotaya dahildir; retention/fiziksel silme ayrı politikadır.
 - Canlıda fixture scripti çalıştırılmaz. Bu çalışma canlıya otomatik dağıtım
   yapmamıştır. Tam teslim: `docs/GOZETIM-PORTALI-FAZ6-TESLIM.md`.
+
+
+---
+
+# v61.20 — Admin Gözetim Portalı giriş/panel geçiş döngüsü (GÜNCEL)
+
+- Ortak API istemcisinde **403** yanıtının kullanıcıyı oturumdan çıkarması kaldırıldı.
+  Yetki/istek reddi modül içinde hata olarak kalır; geçerli admin oturumu, seçili
+  menü ve ekran korunur. **401** yanıtı eski davranışla kullanıcı/token temizler.
+- Backend yetkilendirme, tenant sınırları, CSRF ve admin/parola/passkey kuralları
+  değiştirilmedi. Reddedilen istek hâlâ hata verir; işleme izin verilmez.
+- Şema **v5**, Faz 6 ve env/bağımlılıklar değişmedi. Migration yok.
+- Production build + birim testi + ayrı ADMIN_MODE ve normal kurulumda
+  cookie-only/header-only Chromium kontrolleri geçti. 403 hata enjeksiyonu ile
+  giriş ekranına düşmeme ve ardından gerçek API ile devam doğrulandı; 401'de
+  oturumun temizlenmeye devam ettiği de kontrol edildi.
+- Güncelleme standart SHA → DB/private storage yedeği → **data/* hariç unzip**
+  → restart akışıdır. Canlıda npm install/build/Run NPM Install/cPanel Extract yok.
+  Yeni JS paketinin yüklenmesi için dağıtım sonrası tarayıcı sayfasını yenileyin.
+- Tam inceleme/test notu: `docs/GOZETIM-ADMIN-YONLENDIRME-DUZELTMESI.md`.
+  Canlıya otomatik dağıtım yapılmadı.

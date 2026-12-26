@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.12: Ana sayfa + admin panel UI revizeleri**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.13: UI revizeleri + Gözetim Portalı FAZ 0+1**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -20,7 +20,7 @@
 > Teklif → Karşılaştırma → Award → Operasyon; /gemiacentesi acente yüzü; admin Gemi
 > Acentesi sekmesi; ship.sqlite şema **v6, 27 tablo** — canlıda ilk restart'ta v1'den
 > sırayla otomatik göç eder) + v42 + v41 + üretici portalı P1.1–P1.9 dahil.
-> **sha256:** `e7d87ce79f95bdb61c1ae3491720ec77dd0ff10084d449ba580ffbea02729236`
+> **sha256:** `a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd`
 > **Dağıtım:** `hosting/parts/eximera.part-00…02` (3 × ≤80 MB, GitHub'ta bu dalda)
 > **İki kurulum güncellenir:** ANA app (`public_html/eximerasupply`) + ADMİN paneli
 > (`public_html/mustafakadiradmin`) — aynı zip, farklı startup dosyası.
@@ -81,7 +81,7 @@ sha256sum ~/eximera-prebuilt.zip
 **⛔ DUR KONTROLÜ — çıkan sha birebir şuna eşit olmalı:**
 
 ```
-e7d87ce79f95bdb61c1ae3491720ec77dd0ff10084d449ba580ffbea02729236
+a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd
 ```
 
 Eşleşmiyor → devam etme; `wget` satırlarını tekrar çalıştır, düzelmezse çözümü bana sor.
@@ -323,7 +323,7 @@ cd /home/eximeras/public_html/mustafakadiradmin
 
 ```bash
 sha256sum ~/eximera-prebuilt.zip
-# → yine e7d87ce79f95bdb61c1ae3491720ec77dd0ff10084d449ba580ffbea02729236 (v61.11) olmalı (yeni indirme GEREKMEZ)
+# → yine a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd (v61.11) olmalı (yeni indirme GEREKMEZ)
 ```
 
 ### B-3) Admin klasörünü boşalt — `data` (symlink) + `.htaccess` + `.well-known` korunur
@@ -769,10 +769,10 @@ güncellemeden SONRA bir kez koşulur ve çıktısı kanıt olarak saklanır:
 
 ---
 
-# v61.12 güncellemesi — Ana sayfa + admin panel UI revizeleri (BU DAĞITIM)
+# v61.13 güncellemeleri — UI revizeleri + Gözetim Portalı FAZ 0+1 (BU DAĞITIM)
 
 > **Kapsam:** v60.1 canlıdan bu yana UI-only revizeler. **Şema göçü YOK, env değişikliği YOK,
-> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `e7d87ce79f95bdb61c1ae3491720ec77dd0ff10084d449ba580ffbea02729236`
+> yeni klasör YOK** — standart A) + B) akışı aynen işler. Zip sha: `a267e09c72f53364b787427d2db0e70939a7ce2d044a1da67f28296639f893fd`
 > (kod: adacd94 · paket: 063fd3c · dal: `arena/34638b0c-eximerasupplyv2`).
 
 ## İçerik (v61.1 → v61.12)

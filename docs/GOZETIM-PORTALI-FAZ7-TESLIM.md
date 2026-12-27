@@ -144,3 +144,9 @@ Değişen: database migration; inspection router mount; ortak saha/WO kapanış 
 - Canlıda DB ve `storage/inspection` birlikte yedeklenmeli/korunmalı; medya Git/ZIP'te yoktur. Standart SHA kontrolü (farklıysa DUR) → **data/* hariç terminal unzip** → restart/boot v6 → production-check. Canlı npm install/build/Run NPM Install/cPanel Extract yok. Paket DB'si canlı data/WAL üzerine çıkarılmaz.
 - Passenger kullanıcısı `storage/inspection/quality` oluşturup yazabilmeli. Proxy/body/time-out 10 MB + multipart overhead'ini kabul etmeli. Tam dosya taraması, dış kimlik/e-imza, barkod cihazı, CoC PDF export, lab API'si ve offline senkronizasyon bu fazda yoktur; varmış gibi sunulmaz.
 - Canonical env: ANA `docs/DEPLOY-GUZELHOSTIN.md` §5.4; ADMIN `guncelleme.md` §8a. Nihai rapor versiyonlama/onayı ve bundan önce açık kalite engellerinin kontrolü sonraki faz kapsamıdır.
+
+## 13. Takip: görünürlük kontrolü ve kalıcı geçici demo
+
+Kullanıcının özellikleri tam göremediği bildirimi üzerine takip incelemesi yapıldı. Önceki QA fixture'ları temizlendiğinden ortamın boş kaldığı doğrulandı. İki portalın özetine Faz 7 giriş kartı, kalite ekranına alt ekranların nasıl açılacağı açıklaması ve TEST ONLY firma/dosya uyarıları eklendi. Ayrı demo tenantları, beş rol hesabı ve altı iş emri senaryosu bu çalışma ortamında kullanıcı denemesi için bırakıldı; EXIMERA kabul/kapanışları otomatik yapılmadı.
+
+Kurulum, senaryolar, güvenli temizlik, test sonuçları ve ortam sınırları: [Gözetim Faz 7 Demo Kılavuzu](GOZETIM-FAZ7-DEMO-KILAVUZU.md). Hesap/parolalar yalnız private `storage/inspection/demo/ACCOUNTS.md` dosyasındadır. Bu takip kodu önceki v61.21 paketine dahil değildir; mevcut paket yeniden üretilmedi ve canlıya dağıtım yapılmadı. Aktif demo içeren DB'den yeni dağıtım paketi üretilmesi ayrıca engellenir.

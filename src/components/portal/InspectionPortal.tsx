@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionPhase7Guide } from './InspectionPhase7Guide';
 import { InspectionQuality } from './InspectionQuality';
 import { InspectionFieldOperations } from './InspectionFieldOperations';
 import { InspectionWorkOrders } from './InspectionWorkOrders';
@@ -151,7 +152,9 @@ export function InspectionPortal() {
           {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{error} Yenile düğmesiyle tekrar deneyebilirsiniz.</div>}
           {refreshing && <p role="status" className="text-sm text-slate-500">Firma bilgileri güncelleniyor…</p>}
           {ov && onboarding && company && <>
+            {company.name.startsWith('[TEST ONLY / DEMO]') && <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>TEST ONLY / DEMO</strong> — Geçici eğitim firması. Bu firmadaki senaryolar gerçek gözetim, ölçüm, laboratuvar, akreditasyon veya onaylı rapor değildir. Gerçek işlerde kullanmayın.</p>}
             {activeTab === 'ozet' && <>
+              <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
                 {([
                   ['Atanan Talep', ov.assignedCount, 'talepler'], ['İş Emri', ov.workOrderCount, 'isemirleri'], ['Hizmet Bölgesi', onboarding.regions.length, 'bolgeler'],

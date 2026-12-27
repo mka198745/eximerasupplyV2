@@ -10,6 +10,7 @@
  * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
  * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
  */
+import { InspectionPhase7Guide } from '../../components/portal/InspectionPhase7Guide';
 import { InspectionQuality } from '../../components/portal/InspectionQuality';
 import { InspectionFieldOperations } from '../../components/portal/InspectionFieldOperations';
 import { InspectionWorkOrders } from '../../components/portal/InspectionWorkOrders';
@@ -243,7 +244,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Bağımsız gözetim firmaları, onboarding ve yetkinlik yönetimi · depo: eximera-inspection.db · Faz 7</p>
+          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet · Faz 7</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -253,6 +254,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {/* Özet */}
       {tab === 'ozet' && ov && (
         <div className="space-y-4">
+          <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {([
               ['Gözetim Firması', ov.companies.total, `onaylı ${ov.companies.approved}`],

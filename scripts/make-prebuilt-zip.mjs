@@ -23,6 +23,22 @@ import { execSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, rmSync, readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+// Demo accounts/media are local training data, never release content. The ZIP
+// includes main/inspection DBs but deliberately excludes private storage; refuse
+// an active demo rather than shipping orphaned attachments or test identities.
+const { DatabaseSync } = await import('node:sqlite');
+for (const [file, query] of [
+  ['eximera-inspection.db', "SELECT 1 FROM inspection_settings WHERE key='demo.phase7.v1' LIMIT 1"],
+  ['eximera.sqlite', "SELECT 1 FROM users WHERE username GLOB 'demo_p7_*' LIMIT 1"],
+]) {
+  const dbPath = path.resolve('data', file);
+  if (!existsSync(dbPath)) continue;
+  const db = new DatabaseSync(dbPath, {readOnly:true});
+  try {
+    if (db.prepare(query).get()) throw new Error('TEST ONLY demo verisi aktif. Demo kurulumundan dağıtım paketi üretilemez; temiz bir paketleme kopyası kullanın.');
+  } finally { db.close(); }
+}
+
 const root = process.cwd();
 const staging = path.join(root, ".build-staging");
 const zipName = "eximerasupply-prebuilt.zip";

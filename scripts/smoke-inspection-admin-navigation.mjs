@@ -50,7 +50,7 @@ try {
    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/inspection/admin/overview')&&r.status()===200),page.getByRole('button',{name:'Yenile',exact:true}).click()]);
    // Follow a second request through another module tab, then return to overview.
    const sidebar=page.getByRole('button',{name:'Gözetim Portalı',exact:false}).locator('..');
-   for(const label of ['Gözetim Talepleri','Teklif Karşılaştırma','İş Emirleri','Saha Operasyonları','Gözetim Firmaları','Kullanıcılar','Denetim İzleri','Ayarlar','Özet']) {
+   for(const label of ['Gözetim Talepleri','Teklif Karşılaştırma','İş Emirleri','Saha Operasyonları','Numune ve Uygunsuzluklar','Gözetim Firmaları','Kullanıcılar','Denetim İzleri','Ayarlar','Özet']) {
     await sidebar.getByRole('button',{name:label,exact:true}).click();
     await page.getByRole('heading',{name:'Gözetim ve Sörvey Yönetimi',exact:true}).waitFor();
    }

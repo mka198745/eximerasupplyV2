@@ -6,7 +6,14 @@ import path from 'node:path';
 import { SQLiteStore } from '../src/server/database.ts';
 const dir=mkdtempSync(path.join(os.tmpdir(),'inspection-migration-'));
 const open=name=>new SQLiteStore(path.join(dir,name+'.db'),'inspection');
+function removeV6(s) {
+ s.db.exec(`DROP TABLE inspection_quality_files; DROP TABLE inspection_quality_history;
+ DROP INDEX idx_insp_samples_wo; DROP INDEX idx_insp_findings_quality; DROP INDEX idx_insp_transfers_sample; DROP INDEX idx_insp_tests_sample; DELETE FROM schema_migrations WHERE version=6;`);
+ const columns={inspection_samples:['managed_v6','operation_id','quantity_text','custodian','custodian_user_id','last_event_at','pending_transfer_id','integrity_hold','void_reason'],inspection_sample_transfers:['replacement_seal_no','dispatch_id','receiver_user_id','receipt_ref','seal_condition','external_attestation'],inspection_laboratory_tests:['managed_v6','accreditation_reference','review_note','reviewed_by','reviewed_at'],inspection_laboratory_results:['reported_at','recorded_by','replaces_id','superseded_by','voided_at','void_reason'],inspection_findings:['managed_v6','sample_id','test_id','measurement_id','issue_id','blocking','quality_cycle','closed_at','closed_by','closure_note'],inspection_corrective_actions:['quality_cycle','root_cause','submitted_at','review_note','updated_at']};
+ for(const [t,cols]of Object.entries(columns))for(const c of cols)s.db.exec(`ALTER TABLE ${t} DROP COLUMN ${c}`);
+}
 function removeV5(s) {
+  removeV6(s);
   s.db.exec(`DROP TABLE inspection_field_revisions; DROP TABLE inspection_operation_issues;
     DROP INDEX idx_insp_field_source; DROP INDEX idx_insp_field_measure; DROP INDEX idx_insp_field_media;
     ALTER TABLE inspection_operations DROP COLUMN checklist_initialized;
@@ -47,7 +54,7 @@ function removeV3(s) {
     DELETE FROM schema_migrations WHERE version=3;`);
 }
 function check(s) {
-  assert.equal(s.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,5);
+  assert.equal(s.db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v,6);
   assert.equal(s.db.prepare('PRAGMA foreign_keys').get().foreign_keys,1);
   assert.equal(s.db.prepare('PRAGMA busy_timeout').get().timeout,5000);
   assert.equal(s.db.prepare('PRAGMA journal_mode').get().journal_mode,'wal');
@@ -55,7 +62,7 @@ function check(s) {
   assert(s.db.prepare("SELECT name FROM sqlite_master WHERE name='idx_insp_wo_live_request'").get());
 }
 try {
-  let s=open('v2');check(s);console.log('PASS fresh install v5');removeV5(s);removeV4(s);removeV3(s);
+  let s=open('v2');check(s);console.log('PASS fresh install v6');removeV5(s);removeV4(s);removeV3(s);
   s.db.prepare('INSERT INTO inspection_companies(id,name,created_at) VALUES(?,?,?)').run('migration-marker','TEST ONLY marker',new Date().toISOString());
   s.db.exec(`INSERT INTO inspection_requests(id,request_date,created_at) VALUES('migration-request','2099-01-01','2099-01-01');
     INSERT INTO inspection_quotes(id,request_id,company_id,created_at) VALUES('migration-quote','migration-request','migration-marker','2099-01-01');
@@ -66,7 +73,7 @@ try {
     const item=s.db.prepare("SELECT * FROM inspection_quote_items WHERE id='migration-item'").get();assert.equal(item.unit_price,12345);assert.equal(item.quantity,1);assert.equal(item.amount,12345);
     assert.equal(s.db.prepare("SELECT edit_version FROM inspection_quotes WHERE id='migration-quote'").get().edit_version,0);s.close();
   }
-  console.log('PASS v2 -> v5, legacy quote amount backfill, row preservation, idempotent reboot, WAL/FK/timeout');
+  console.log('PASS v2 -> v6, legacy quote amount backfill, row preservation, idempotent reboot, WAL/FK/timeout');
   s=open('v3');removeV5(s);removeV4(s);
   s.db.exec(`INSERT INTO inspection_companies(id,name,created_at) VALUES('v3-company','TEST ONLY legacy company','2026-01-01');
     INSERT INTO inspection_requests(id,request_date,created_at) VALUES('v3-request','2026-01-01','2026-01-01');
@@ -82,7 +89,7 @@ try {
     assert.throws(()=>s.db.exec("INSERT INTO inspection_work_orders(id,request_id,company_id,created_at) VALUES('v3-duplicate','v3-request','v3-company','2026-01-01')"),/UNIQUE/);
     s.db.exec("INSERT OR IGNORE INTO inspection_work_orders(id,request_id,company_id,status,created_at) VALUES('v3-cancelled','v3-request','v3-company','cancelled','2026-01-01')");s.close();
   }
-  console.log('PASS v3 -> v5: legacy WO/personnel/operation preserved, no invented identity/schedule/actuals; unique live WO; idempotent reboot');
+  console.log('PASS v3 -> v6: legacy WO/personnel/operation preserved, no invented identity/schedule/actuals; unique live WO; idempotent reboot');
   s=open('v4');removeV5(s);
   s.db.exec(`INSERT INTO inspection_companies(id,name,created_at) VALUES('v4-c','TEST ONLY v4','2026-01-01');
     INSERT INTO inspection_requests(id,request_date,created_at) VALUES('v4-r','2026-01-01','2026-01-01');
@@ -96,7 +103,15 @@ try {
     assert.equal(s.db.prepare("SELECT source_key FROM inspection_operation_checklists WHERE id='v4-check'").get().source_key,null);
     assert.equal(s.db.prepare("SELECT checklist_initialized FROM inspection_operations WHERE id='v4-op'").get().checklist_initialized,0);
     assert.equal(s.db.prepare('SELECT COUNT(*) n FROM inspection_field_revisions').get().n,0);s.close();
-  }console.log('PASS v4 -> v5: legacy checklist/measurement preserved, no invented source keys/observations/media; idempotent boot');
+  }console.log('PASS v4 -> v6: legacy checklist/measurement preserved, no invented source keys/observations/media; idempotent boot');
+  s=open('v5');removeV6(s);
+  s.db.exec(`INSERT INTO inspection_companies(id,name,created_at) VALUES('v5-c','TEST ONLY legacy quality','2026-01-01');
+   INSERT INTO inspection_requests(id,request_date,created_at) VALUES('v5-r','2026-01-01','2026-01-01');
+   INSERT INTO inspection_work_orders(id,request_id,company_id,created_at) VALUES('v5-w','v5-r','v5-c','2026-01-01');
+   INSERT INTO inspection_samples(id,sample_no,work_order_id,quantity,status,created_at) VALUES('v5-s','TEST ONLY old number','v5-w',1.25,'taken','2026-01-01');
+   INSERT INTO inspection_laboratory_tests(id,sample_id,test_name,created_at) VALUES('v5-t','v5-s','TEST ONLY legacy test','2026-01-01');
+   INSERT INTO inspection_laboratory_results(id,test_id,parameter,value,created_at) VALUES('v5-result','v5-t','TEST ONLY','TEST ONLY qualitative text','2026-01-01');`);s.close();
+  for(let i=0;i<2;i++){s=open('v5');check(s);const legacy=s.db.prepare("SELECT * FROM inspection_samples WHERE id='v5-s'").get();assert.equal(legacy.quantity,1.25);assert.equal(legacy.quantity_text,null);assert.equal(legacy.managed_v6,0);assert.equal(legacy.custodian,null);assert.equal(s.db.prepare('SELECT COUNT(*) n FROM inspection_sample_transfers').get().n,0);assert.equal(s.db.prepare("SELECT value FROM inspection_laboratory_results WHERE id='v5-result'").get().value,'TEST ONLY qualitative text');s.close();}console.log('PASS v5 -> v6: legacy samples/test/results preserved, no invented custody, quantities, timestamps or accreditation');
   s=open('v1');removeV5(s);removeV4(s);removeV3(s);s.db.exec(`DROP TABLE inspection_checklist_templates; DROP TABLE inspection_number_sequences; DROP INDEX idx_insp_assignment_unique; DROP INDEX idx_insp_request_template_unique; DELETE FROM schema_migrations WHERE version>=2;`);s.close();
   s=open('v1');check(s);s.close();console.log('PASS v1 -> current sequential upgrade');
 } finally {rmSync(dir,{recursive:true,force:true});}

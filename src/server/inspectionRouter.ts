@@ -1,3 +1,4 @@
+import {createInspectionQualityRouter} from './inspectionQuality';
 import { createInspectionFieldRouter } from './inspectionField';
 import { createInspectionWorkOrdersRouter } from './inspectionWorkOrders';
 /**
@@ -537,6 +538,7 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
 });
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+inspectionRouter.use(createInspectionQualityRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionFieldRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionWorkOrdersRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionQuotesRouter(requireInspSession, requireInternal));

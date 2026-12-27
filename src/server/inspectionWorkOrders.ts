@@ -1,3 +1,4 @@
+import {qualityCompletionProblem,blockingQualityFinding} from './inspectionQualityRules';
 import { initializeFieldChecklist, fieldCompletionProblem, hasBlockingFieldIssue } from './inspectionFieldRules';
 /** Faz 5 — bağımsız SQLite deposu; atomik atama/kabul/plan/yürütme.
  * Tüm alt-kayıt yazmaları parent edit_version ile kilitlenir. Ölçüm/rapor üretilmez.
@@ -229,7 +230,7 @@ export function createInspectionWorkOrdersRouter(auth: RequestHandler, internal:
             JOIN inspection_work_order_personnel p ON p.work_order_id=o.work_order_id
             WHERE p.user_id=? AND p.removed_at IS NULL AND o.id<>? AND o.status='in_progress'`).get(p.user_id,op.id)) fail(409,'Personelin devam eden başka operasyonu var.');
         }
-        if (next === 'cancelled' && !s.internal && hasBlockingFieldIssue(op.id)) fail(409,'Engelleyici istisna bulunan planı yalnız EXIMERA kontrollü iptal edebilir.');
+        if (next === 'cancelled' && !s.internal && (hasBlockingFieldIssue(op.id)||blockingQualityFinding(op.id))) fail(409,'Engelleyici istisna bulunan planı yalnız EXIMERA kontrollü iptal edebilir.');
         if (next === 'completed') { const problem = fieldCompletionProblem(w,op.id); if (problem) fail(409,problem); }
         if (next === 'in_progress') initializeFieldChecklist(w,op.id);
         const at = now(); dbs.db.prepare('UPDATE inspection_operations SET status=?,actual_started_at=CASE WHEN ?=\'in_progress\' THEN ? ELSE actual_started_at END,actual_ended_at=CASE WHEN ?=\'completed\' THEN ? ELSE actual_ended_at END,updated_at=? WHERE id=? AND work_order_id=?').run(next,next,at,next,at,at,op.id,w.id);
@@ -255,6 +256,7 @@ export function createInspectionWorkOrdersRouter(auth: RequestHandler, internal:
         } else if ((next === 'planned' && w.status === 'accepted') || (next === 'in_progress' && w.status === 'planned')) {
           requestLive(w); validPlan(w,users);
         } else if (next === 'field_completed' && w.status === 'in_progress') {
+          const problem=qualityCompletionProblem(w);if(problem)fail(409,problem);
           requestLive(w); const ops = operations(w.id);
           if (!ops.some(o => o.status === 'completed') || ops.some(o => !['completed','cancelled'].includes(o.status))) fail(409,'En az bir operasyon tamamlanmalı; açık operasyon kalmamalı.');
         } else fail(409,'Bu rol veya mevcut durum için geçersiz iş emri geçişi.');

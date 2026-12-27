@@ -1,3 +1,4 @@
+import {blockingQualityFinding} from './inspectionQualityRules';
 /** Transaction içinden çağrılır. Şablonlar gözlem veya ölçüm verisi değildir. */
 import { randomUUID } from 'node:crypto';
 import { getInspectionStore, SQLiteStore } from './database';
@@ -19,6 +20,7 @@ export function fieldCompletionProblem(w:Row,operationId:string):string|null {
   const d=db(),op=d.prepare('SELECT checklist_initialized FROM inspection_operations WHERE id=?').get(operationId) as Row;
   if(!op.checklist_initialized)return 'Saha checklist sürümleri henüz başlatılmadı. Saha ekranından başlatın.';
   if(d.prepare("SELECT id FROM inspection_operation_checklists WHERE operation_id=? AND result='pending'").get(operationId))return 'Bekleyen checklist maddelerini gözlemle doldurun veya gerekçeli Uygulanamaz seçin.';
+  if(blockingQualityFinding(operationId))return 'Engelleyici uygunsuzluk EXIMERA tarafından kapatılmadan operasyon tamamlanamaz.';
   if(hasBlockingFieldIssue(operationId))return 'Engelleyici gecikme/istisna EXIMERA tarafından çözülmeden operasyon tamamlanamaz.';
   const r=JSON.parse(w.request_snapshot).request||{};
   for(const [flag,kind,label] of [['photo_required','photo','Fotoğraf'],['video_required','video','Video']]) {

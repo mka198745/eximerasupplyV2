@@ -1,6 +1,6 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
-> **Paket:** `eximerasupply-prebuilt.zip` — **v61.20: Admin Gözetim Portalı — 403 kaynaklı giriş/panel geçiş döngüsü düzeltmesi**
+> **Paket:** `eximerasupply-prebuilt.zip` — **v61.21: Gözetim Portalı Faz 7 — numune, CoC, laboratuvar, uygunsuzluk ve düzeltici faaliyet**
 > (v49 çekirdeği + v50–v60 eklentileri DAHİL; ayrıntı: sayfa sonundaki v61.11 bölümü) — temel
 > çekirdek: tamamen
 > bağımsız yeni portal (`/sigortaacentesi`, kendi deposu `data/eximera-insurance.db` şema
@@ -1115,7 +1115,7 @@ JS
 
 ---
 
-# v61.20 — Admin Gözetim Portalı giriş/panel geçiş döngüsü (GÜNCEL)
+# v61.20 — Admin Gözetim Portalı giriş/panel geçiş döngüsü (önceki teslim)
 
 - Ortak API istemcisinde **403** yanıtının kullanıcıyı oturumdan çıkarması kaldırıldı.
   Yetki/istek reddi modül içinde hata olarak kalır; geçerli admin oturumu, seçili
@@ -1132,3 +1132,91 @@ JS
   Yeni JS paketinin yüklenmesi için dağıtım sonrası tarayıcı sayfasını yenileyin.
 - Tam inceleme/test notu: `docs/GOZETIM-ADMIN-YONLENDIRME-DUZELTMESI.md`.
   Canlıya otomatik dağıtım yapılmadı.
+
+
+---
+
+# v61.21 — Gözetim Portalı FAZ 7: Numune ve uygunsuzluk yönetimi (GÜNCEL)
+
+> **Migration var:** restart/boot'ta bağımsız gözetim DB **v5 → v6**.
+> Numune/CoC/lab/NC/CA alanları ve kalite history/private dosya tabloları eklenir.
+> Eski satırlar silinmez; legacy miktar, muhafız, teslim, zaman, test sonucu veya
+> akreditasyon uydurulmaz. Legacy kalite satırları salt okunur kalır.
+> **production-check 19/19**, gözetim kritik tabloları **40/40**. Env ve npm
+> bağımlılığı değişmez. MySQL kalite adaptasyonu doğrulanmadı (503).
+
+## Dağıtım / özel storage
+- Standart A/B kurulum akışı: SHA doğrula (farklıysa DUR) → canlı DB ve
+  **storage/inspection** birlikte yedekle → **data/* hariç terminal unzip** →
+  restart → şema v6 ve production-check. İki uygulamayı aynı taze DB'de aynı anda
+  ilk migration'a sokmayın; ilk boot bitince diğerini restart edin.
+- Canlıda npm install/build/Run NPM Install/cPanel Extract YOK. Paket DB'leri canlı
+  data/WAL üzerine çıkarılmaz. Özel medya Git/prebuilt ZIP'e alınmaz; storage'ı
+  canlıda koruyun. Güncel client JS için sayfayı yenileyin.
+- Yeni özel kanıt dizini **storage/inspection/quality/**; Passenger kullanıcısı
+  oluşturup yazabilmeli. PDF/JPEG/PNG/WebP tek dosya 10 MB; kalite havuzu WO başına
+  500 MB / 200 dosya (void dahil). Faz 6 saha havuzundan ayrıdır. Proxy body/time-out
+  10 MB + multipart overhead'ini kabul etmeli. AV/transcoding/worker kurulumu yok.
+- İndirmeler yetkili API + attachment/octet-stream/no-store/nosniff; PDF inline
+  açılmaz. Fotoğraf yetkili Blob önizlemesi kullanır. EXIF korunur.
+
+Restart sonrası ilgili kurulum klasöründe salt okunur kontrol:
+
+```sh
+node - <<'JS'
+const { DatabaseSync } = require('node:sqlite');
+const d = new DatabaseSync('data/eximera-inspection.db', { readOnly: true });
+console.log('gözetim şema:', d.prepare('SELECT MAX(version) v FROM schema_migrations').get().v);
+d.close();
+JS
+# → gözetim şema: 6
+```
+
+## Admin / firma tarayıcı kontrolü
+1. Sol menü **Numune ve Uygunsuzluklar**, veya İş Emirleri ayrıntısında
+   **Numune / Kalite Dosyasını Aç**. Başlamış operasyonda gerçek numuneyi alın:
+   ürün/lot/tür, pozitif decimal metin miktarı/birim, gerçek UTC alım zamanı,
+   yer/yöntem/ambalaj/mühür. Takip numarası EXM-SMP-yıl-NNNNNN.
+2. Transferi başlatın. İç teslimi seçilen **farklı kullanıcı** kabul/ret eder.
+   Dış teslim yönetici + tutanak + mühür durumu + açık dış alıcı beyanıdır;
+   dijital/legal imza varmış gibi sunulmaz. Kırık/yok/kontrol edilmedi mühür
+   bütünlük bekletmesi doğurur. Yeniden mühürleme ayrı eski/yeni mühürlü olaydır;
+   bekletmeyi yalnız EXIMERA gerekçeli değerlendirmeyle kaldırır.
+3. Numuneye laboratuvar testi isteyin. Test başlangıcı için kayıtlı gerçek
+   receive olayı ve bekletmesiz, transfersiz numune gerekir; muhafaza kaydıyla
+   atlanamaz. Gerçek test tarihini girin; özel PDF raporu ekleyin, gerçek sonucu
+   metin olarak kaydedin ve sonuç girişini açıkça tamamlayın.
+4. Akreditasyon her zaman **doğrulanmamış beyan** etiketlidir. EXIMERA test
+   incelemesi akreditasyon/nihai gözetim raporu onayı değildir. Sonuç düzeltmesi
+   yeni satırdır; tamamlanan testi yalnız EXIMERA gerekçeyle yeniden açar.
+5. Gerçek uygunsuzluğu önem/risk/kriter/engel ve kaynaklarla kaydedin. Kritik
+   mutlaka engelleyicidir; kaynaklar aynı WO'da olmalıdır. NC numarası EXM-NC-yıl-NNNNNN.
+   Ölçüm fail/istisna/lab sonucu otomatik NC/uygunluk yaratmaz.
+6. Yönetici düzeltici faaliyet talep/sorumlu/hedef girsin. Uygulayıcı kök neden,
+   yapılan faaliyet, etkinlik kontrol beyanı + özel kanıtla incelemeye sunsun.
+   EXIMERA geri gönderir/kabul eder; ardından NC'yi ayrıca gerekçeli kapatır.
+   Yeniden açma yeni çevrimdir, eski kabul yeni kapanışa yetmez.
+7. Açık engelleyici NC eski Faz 5 API'sinde de operasyon/WO saha kapanışını engeller.
+   Numune zorunlu WO, izlenebilir geçerli numune olmadan saha kapanışı yapamaz.
+   Saha tamamlandıktan sonraki lab/NC kayıtları WO durumunu sessizce değiştirmez.
+8. İptal WO'da yeni numune/test/NC alınmaz; mevcut teslim/numune/kalite yükümlülüğü
+   yetkili insan kaydıyla devam eder. İptal otomatik çözüm/uygunluk/rapor onayı değildir.
+9. Readonly yazamaz; surveyor yalnız atandığı WO'yu görür. Admin 403 yanıtı paneli
+   giriş ekranına düşürmez; gerçek 401 oturumu temizlemeye devam eder.
+
+## Test / sınırlar
+- TypeScript/build, fresh + v1/v2/v3/v4/v5→v6/idempotent migration; Faz 7 API ve
+  Chromium gerçek özel PDF yükleme/indirme/sonuç ile mobil NC/CA kapanışı testlidir.
+- Tür/boyut/kota/tenant/RBAC/CSRF/eski sürüm, yarıda kesilen dosya temizliği,
+  muhafazayla teslim şartını atlama reddi, CoC ayrı alıcı, mühür hold/EXIMERA
+  değerlendirmesi, append düzeltme, NC yeniden açma/çevrim, 768/390/320 px ve JS0.
+- Faz 6/5/4/3/sidebar regresyonları; 403/401 birim testi ve admin navigation
+  (ayrı ADMIN_MODE ve normal kurulum, cookie-only/header-only) geçti.
+- TEST ONLY kayıt/dosyalar ID bazlı temizlenir; gerçek ölçüm/rapor üretilmedi.
+  Önceden mevcut 5 onboarding FK orphan bu kapsamda değiştirilmedi.
+- Online-only; offline kuyruk/senkronizasyon, dış e-imza/kimlik doğrulama,
+  barkod cihazı/CoC PDF export, lab API/LIMS, AV ve MySQL kalite doğrulaması yoktur.
+  Dış sistem/e-posta teslimi değil yerel outbox/history/bildirim vardır.
+- Nihai rapor versiyonlama/yalnız EXIMERA onayı sonraki fazdır; o akış kalite
+  engellerini ayrıca kontrol etmelidir. Canlıya otomatik dağıtım yapılmadı.
+- Tam teslim: `docs/GOZETIM-PORTALI-FAZ7-TESLIM.md`. Canonical env kaynakları değişmez.

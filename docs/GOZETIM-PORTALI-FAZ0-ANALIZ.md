@@ -201,3 +201,11 @@ fotoğraf/video yükleme ve yetkili önizleme/indirme, exact decimal ölçüm ka
 gerekçeli düzeltme/void, operasyon güncellemeleri, gecikme/istisna ve yalnız
 EXIMERA çözüm kararı çalışır. Şema v5; gerçek ölçüm/uygunluk/nihai rapor sonucu
 otomatik üretilmez. Rapor: `docs/GOZETIM-PORTALI-FAZ6-TESLIM.md`.
+
+
+## FAZ 7 — Numune ve uygunsuzluk yönetimi teslimi (v61.21)
+İki portalda numune + farklı kullanıcı/alıcı beyanı CoC + mühür/bütünlük,
+laboratuvar PDF/insan sonuç kayıtları ve düzeltme zinciri, kaynak bağlı NC ve
+kanıtlı CA, EXIMERA kabul/ret/kapanış/yeniden açma çalışır. Şema v6; legacy
+kimlik/CoC/miktar/sonuç/akreditasyon uydurulmaz. Nihai gözetim raporu onayı yoktur.
+Teslim: `docs/GOZETIM-PORTALI-FAZ7-TESLIM.md`.

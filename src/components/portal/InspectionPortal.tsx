@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionQuality } from './InspectionQuality';
 import { InspectionFieldOperations } from './InspectionFieldOperations';
 import { InspectionWorkOrders } from './InspectionWorkOrders';
 import { InspectionQuotes } from './InspectionQuotes';
@@ -28,11 +29,11 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha';
+type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite';
 const TABS: [Tab, string, typeof Building2][] = [
   ['ozet', 'Özet', Gauge], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
   ['bolgeler', 'Hizmet Bölgelerim', MapPin], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
-  ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['isemirleri', 'İş Emirlerim', ClipboardCheck], ['saha', 'Saha Operasyonlarım', ClipboardCheck], ['kullanicilar', 'Firma Kullanıcıları', Users],
+  ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['isemirleri', 'İş Emirlerim', ClipboardCheck], ['saha', 'Saha Operasyonlarım', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['kullanicilar', 'Firma Kullanıcıları', Users],
   ['bildirimler', 'Bildirimler', Bell], ['izler', 'Denetim İzleri', History],
 ];
 const AREA_LABELS: Record<string, string> = { country: 'Ülke', city: 'Şehir', port: 'Liman', industrial: 'Sanayi Bölgesi', airport: 'Havalimanı', warehouse_zone: 'Depo Bölgesi' };
@@ -57,6 +58,7 @@ export function InspectionPortal() {
   const [users, setUsers] = useState<PortalUser[]>([]);
   const [tab, setTab] = useState<Tab>('ozet');
   const [fieldOperationId,setFieldOperationId]=useState('');
+  const [qualityWorkOrderId,setQualityWorkOrderId]=useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -183,8 +185,9 @@ export function InspectionPortal() {
               {onboarding.certificates.length ? <ul className="space-y-3">{onboarding.certificates.map(c => <li key={c.id} className="rounded-lg border border-slate-200 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{c.issuer || 'Düzenleyen kuruluş belirtilmemiş'}</h3><Verification verified={c.verified === 1} expired={!!c.valid_until && c.valid_until < today} /></div><dl className="mt-3 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2"><div><dt className="text-xs text-slate-500">Belge numarası</dt><dd className="break-words">{c.cert_no || '—'}</dd></div><div><dt className="text-xs text-slate-500">Geçerlilik sonu</dt><dd>{c.valid_until || 'Belirtilmemiş'}</dd></div><div className="sm:col-span-2"><dt className="text-xs text-slate-500">Kapsam</dt><dd className="break-words">{c.scope || '—'}</dd></div></dl></li>)}</ul> : <Empty>Henüz sertifika veya akreditasyon kaydı yok. Doğrulama EXIMERA tarafından yapılır.</Empty>}
             </section>}
             {activeTab === 'talepler' && <InspectionRequests />}
+            {activeTab === 'kalite' && <InspectionQuality onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} role={me.user.role} userId={me.user.id} initialWorkOrderId={qualityWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} />}
             {activeTab === 'saha' && <InspectionFieldOperations role={me.user.role} initialOperationId={fieldOperationId} onWorkOrders={()=>switchTab('isemirleri')} />}
-            {activeTab === 'isemirleri' && <InspectionWorkOrders role={me.user.role} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
+            {activeTab === 'isemirleri' && <InspectionWorkOrders role={me.user.role} onQualityWorkOrder={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
             {activeTab === 'teklifler' && me.user.role !== 'insp_surveyor' && <InspectionQuotes role={me.user.role} onWorkOrders={()=>switchTab('isemirleri')} />}
             {activeTab === 'kullanicilar' && manager && <section className={card}>
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>

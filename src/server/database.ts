@@ -1132,6 +1132,36 @@ export class SQLiteStore {
         INSERT OR IGNORE INTO schema_migrations VALUES(5, datetime('now'));
       `);
     }
+    if (this.role === 'inspection') {
+      // FAZ 7: additive; legacy rows stay explicitly unmanaged, no invented custody/results.
+      const columns: Record<string, Record<string,string>> = {
+        inspection_samples: {managed_v6:'INTEGER NOT NULL DEFAULT 0',operation_id:'TEXT REFERENCES inspection_operations(id)',quantity_text:'TEXT',custodian:'TEXT',custodian_user_id:'TEXT',last_event_at:'TEXT',pending_transfer_id:'TEXT',integrity_hold:'INTEGER NOT NULL DEFAULT 0',void_reason:'TEXT'},
+        inspection_sample_transfers: {replacement_seal_no:'TEXT',dispatch_id:'TEXT REFERENCES inspection_sample_transfers(id)',receiver_user_id:'TEXT',receipt_ref:'TEXT',seal_condition:'TEXT',external_attestation:'INTEGER NOT NULL DEFAULT 0'},
+        inspection_laboratory_tests: {managed_v6:'INTEGER NOT NULL DEFAULT 0',accreditation_reference:'TEXT',review_note:'TEXT',reviewed_by:'TEXT',reviewed_at:'TEXT'},
+        inspection_laboratory_results: {reported_at:'TEXT',recorded_by:'TEXT',replaces_id:'TEXT REFERENCES inspection_laboratory_results(id)',superseded_by:'TEXT',voided_at:'TEXT',void_reason:'TEXT'},
+        inspection_findings: {managed_v6:'INTEGER NOT NULL DEFAULT 0',sample_id:'TEXT REFERENCES inspection_samples(id)',test_id:'TEXT REFERENCES inspection_laboratory_tests(id)',measurement_id:'TEXT REFERENCES inspection_operation_measurements(id)',issue_id:'TEXT REFERENCES inspection_operation_issues(id)',blocking:'INTEGER NOT NULL DEFAULT 0',quality_cycle:'INTEGER NOT NULL DEFAULT 1',closed_at:'TEXT',closed_by:'TEXT',closure_note:'TEXT'},
+        inspection_corrective_actions: {quality_cycle:'INTEGER NOT NULL DEFAULT 1',root_cause:'TEXT',submitted_at:'TEXT',review_note:'TEXT',updated_at:'TEXT'},
+      };
+      for (const [table, defs] of Object.entries(columns)) for (const [name, def] of Object.entries(defs)) this.ensureColumn(table,name,`${name} ${def}`);
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_quality_history(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, action TEXT NOT NULL, snapshot TEXT NOT NULL,
+          reason TEXT NOT NULL, actor_id TEXT NOT NULL, actor TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_quality_history ON inspection_quality_history(work_order_id,created_at);
+        CREATE TABLE IF NOT EXISTS inspection_quality_files(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          entity_type TEXT NOT NULL, entity_id TEXT NOT NULL, title TEXT NOT NULL, file_name TEXT NOT NULL,
+          file_ref TEXT NOT NULL, mime_type TEXT NOT NULL, file_size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+          uploaded_by TEXT NOT NULL, created_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_quality_files ON inspection_quality_files(work_order_id,entity_type,entity_id);
+        CREATE INDEX IF NOT EXISTS idx_insp_samples_wo ON inspection_samples(work_order_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_insp_findings_quality ON inspection_findings(work_order_id,blocking,status);
+        CREATE INDEX IF NOT EXISTS idx_insp_transfers_sample ON inspection_sample_transfers(sample_id,created_at);
+        CREATE INDEX IF NOT EXISTS idx_insp_tests_sample ON inspection_laboratory_tests(sample_id,created_at);
+        INSERT OR IGNORE INTO schema_migrations VALUES(6, datetime('now'));
+      `);
+    }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
       // Sektör-bazlı iş tabloları P1/P2 göçleriyle eklenir (her DB kendi schema_migrations'ını tutar).

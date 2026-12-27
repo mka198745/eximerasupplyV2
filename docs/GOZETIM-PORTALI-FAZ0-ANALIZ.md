@@ -209,3 +209,9 @@ laboratuvar PDF/insan sonuç kayıtları ve düzeltme zinciri, kaynak bağlı NC
 kanıtlı CA, EXIMERA kabul/ret/kapanış/yeniden açma çalışır. Şema v6; legacy
 kimlik/CoC/miktar/sonuç/akreditasyon uydurulmaz. Nihai gözetim raporu onayı yoktur.
 Teslim: `docs/GOZETIM-PORTALI-FAZ7-TESLIM.md`.
+
+## FAZ 8 — Raporlama ve dokümantasyon teslimi
+
+İki portalda Raporlar ve Dokümanlar menüsü, iş emrinden taslak, private Türkçe/İngilizce PDF, immutable sunum snapshot/PDF sürümleri, EXIMERA inceleme/revizyon tarihleri, çift kontrollü açık EXIMERA onayı ve onay geri alma akışı eklendi. Şema v7 additive; legacy raporlara PDF/onay/kimlik uydurulmaz. Nihai onay saha/kalite/CoC/laboratuvar engellerini yeniden denetler; onaylı kaynaklar revizyon kararı verilmeden değiştirilemez. Rapor onayı otomatik iş/ticari kapanış değildir.
+
+Ayrı TEST ONLY setinde dört rapor (taslak, inceleme bekleyen, iki sürümlü revizyon ve ikinci tenant) ve üç onaysız PDF bırakılır; demo onayı otomatik verilmez. Faz 8 tam API/Chromium ve Faz 3–7/sidebar regresyonları, legacy migration'lar, mobil/roller ve admin navigasyonu doğrulandı. Sözleşme, sınırlar, test ve kurulum rehberi: `docs/GOZETIM-PORTALI-FAZ8-TESLIM.md`. Mevcut v61.21 paketi Faz 8 içermez; bu takipte yeni ZIP/canlı dağıtımı yapılmadı.

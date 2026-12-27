@@ -17,7 +17,7 @@ const emptyOperation = () => ({operation_id:'',starts_at:'',ends_at:'',location_
 const labels: Record<string,string> = {...REQUEST_TEXT_FIELDS,...REQUEST_DATE_FIELDS,...REQUEST_NUMBER_FIELDS,...REQUEST_FLAGS,request_no:'Talep Numarası',report_language:'Rapor Dili',report_format:'Rapor Formatı',service_keys:'Hizmet Anahtarları',priority:'Öncelik',request_type:'Atama Modu'};
 interface UserOption { id: string; username: string; role: string }
 
-export function InspectionWorkOrders({internal = false, role = '',onFieldOperation,onQualityWorkOrder}: {internal?: boolean; role?: string;onFieldOperation?:(id:string)=>void;onQualityWorkOrder?:(id:string)=>void}) {
+export function InspectionWorkOrders({internal = false, role = '',onFieldOperation,onQualityWorkOrder,onReports}: {internal?: boolean; role?: string;onFieldOperation?:(id:string)=>void;onQualityWorkOrder?:(id:string)=>void;onReports?:(id:string)=>void}) {
   const prefix = `/api/inspection/${internal ? 'admin' : 'company'}/work-orders`;
   const manager = internal || ['insp_owner','insp_admin'].includes(role);
   const [entries,setEntries] = useState<WorkOrder[]>([]);
@@ -116,6 +116,7 @@ export function InspectionWorkOrders({internal = false, role = '',onFieldOperati
       {w&&detail&&<>
         <section className={card}><div className="flex flex-wrap justify-between gap-2"><h3 className="break-all font-bold">{w.wo_no}</h3><span className="rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-800">{WORK_ORDER_STATUSES[w.status]||w.status}</span></div>
           <p className="mt-2 break-words text-sm">{w.request_no} · {w.commodity_name} · {w.company_name}</p><dl className="mt-3 grid gap-2 text-xs text-slate-600 sm:grid-cols-2"><div>Oluşturuldu: {dt(w.created_at)}</div><div>Firmaya atandı: {dt(w.assigned_at)}</div><div>Kabul: {dt(w.accepted_at)}</div><div>Rapor teslimi: {w.report_due_date||'—'}</div></dl>
+          {onReports&&<button className={button+' mt-3 mr-2'} onClick={()=>onReports(w.id)}>Rapor / PDF Dosyasını Aç</button>}
           {onQualityWorkOrder&&<button className={button+' mt-3'} onClick={()=>onQualityWorkOrder(w.id)}>Numune / Kalite Dosyasını Aç</button>}
           {w.declined_reason&&<p className="mt-3 break-words text-sm text-red-800">Ret gerekçesi: {w.declined_reason}</p>}
           {w.special_instructions&&<p className="mt-3 whitespace-pre-wrap break-words text-sm">Özel talimatlar: {w.special_instructions}</p>}

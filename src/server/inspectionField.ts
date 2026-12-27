@@ -1,3 +1,4 @@
+import {approvedReportLocksSources} from './inspectionReportLock';
 /** Faz 6 — gerçek kullanıcı girdileri; immutable revizyon/void, özel saha kanıtları. */
 import express,{type RequestHandler,type Request,type Response,type NextFunction} from 'express';
 import multer from 'multer';
@@ -17,7 +18,7 @@ function operation(opId:string,s:Session) {
 }
 function writer(s:Session) {if(!manager(s)&&s.role!=='insp_surveyor')fail(403,'Saha kayıtları için yazma yetkiniz yok.');}
 function writable(w:Row,o:Row,s:Session,live=true) {
- writer(s);requestLive(w);
+ writer(s);if(approvedReportLocksSources(w.id))fail(409,'Onaylı rapor kaynakları kilitli; EXIMERA revizyona açmalı.');requestLive(w);
  if(live?(w.status!=='in_progress'||o.status!=='in_progress'):(!['accepted','planned','in_progress'].includes(w.status)||!['planned','in_progress'].includes(o.status)))fail(409,'Bu operasyon mevcut durumunda saha kaydına açık değil. Tamamlanan kayıtlar değiştirilemez.');
 }
 function observed(v:unknown,required=true) {if(!required&&(v==null||v===''))return null;const at=instant(v);if(at>now())fail(400,'Gözlem/ölçüm/çekim zamanı gelecekte olamaz.');return at;}
@@ -130,7 +131,7 @@ export function createInspectionFieldRouter(auth:RequestHandler,internal:Request
    const s=session(res),b=req.body||{},note=reason(b),status=text(b.status,30),resolution=text(b.resolution,3000),dbs=store();
    if(!manager(s))fail(403,'İstisna değerlendirmesi yönetici yetkisi gerektirir.');if(status==='resolved'&&!s.internal)fail(403,'İstisnayı yalnız EXIMERA açık insan kararıyla kapatabilir.');
    if(!['acknowledged','resolved'].includes(status)||status==='resolved'&&!resolution)fail(400,'Geçerli durum ve kapatmada çözüm açıklaması gerekli.');
-   dbs.transaction(()=>{const {o,w}=operation(String(req.params.id),s);lock(w,b);if(status==='acknowledged')writable(w,o,s,false);
+   dbs.transaction(()=>{const {o,w}=operation(String(req.params.id),s);lock(w,b);if(approvedReportLocksSources(w.id))fail(409,'Onaylı rapor kaynakları kilitli; EXIMERA revizyona açmalı.');if(status==='acknowledged')writable(w,o,s,false);
     const issue=dbs.db.prepare("SELECT * FROM inspection_operation_issues WHERE id=? AND operation_id=? AND status<>'resolved'").get(String(req.params.issueId),o.id) as Row|undefined;if(!issue)fail(404,'Açık istisna bulunamadı.');
     if(status==='acknowledged'&&issue.status!=='open')fail(409,'İstisna zaten incelemede.');
     if(status==='resolved')dbs.db.prepare("UPDATE inspection_operation_issues SET status='resolved',resolution=?,resolved_by=?,resolved_at=? WHERE id=?").run(resolution,s.username,now(),issue.id);

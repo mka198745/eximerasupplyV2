@@ -1,3 +1,4 @@
+import {approvedReportLocksSources} from './inspectionReportLock';
 /** FAZ 7. Human custody, lab declarations and EXIMERA-only quality closure.
  * All domain changes + version/history/audit/outbox are one SQLite transaction. */
 import express,{type RequestHandler,type Request,type Response,type NextFunction} from 'express';
@@ -18,6 +19,7 @@ function observed(v:unknown){const r=instant(v);if(r>now())fail(400,'Gelecekte g
 function writer(s:Session){if(!manager(s)&&s.role!=='insp_surveyor')fail(403,'Numune/kalite yazma yetkisi gerekli.');}
 function writable(w:Row,s:Session,command='file'){
  writer(s);
+ if(approvedReportLocksSources(w.id))fail(409,'Onaylı raporun kaynakları kilitli. Önce EXIMERA rapor onayını geri alıp revizyona açmalı.');
  if(w.status==='cancelled'){
   // Cancellation must not erase real custody/quality obligations. Existing
   // records remain auditable; no new sample, lab-test or finding intake.

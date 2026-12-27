@@ -1162,6 +1162,31 @@ export class SQLiteStore {
         INSERT OR IGNORE INTO schema_migrations VALUES(6, datetime('now'));
       `);
     }
+    if (this.role === 'inspection') {
+      // FAZ 8 / v7: legacy reports are not backfilled with invented versions/approvals.
+      const columns: Record<string, Record<string,string>> = {
+        inspection_reports: {managed_v7:'INTEGER NOT NULL DEFAULT 0',edit_version:'INTEGER NOT NULL DEFAULT 0',title:'TEXT',scope_summary:'TEXT',methodology:'TEXT',observations:'TEXT',standards:'TEXT',equipment:'TEXT',report_language:"TEXT NOT NULL DEFAULT 'tr'",prepared_by:'TEXT',prepared_by_id:'TEXT',submitted_by_id:'TEXT',revision_reason:'TEXT',revision_due_date:'TEXT',test_only:'INTEGER NOT NULL DEFAULT 0'},
+        inspection_report_versions: {managed_v7:'INTEGER NOT NULL DEFAULT 0',content_sha256:'TEXT',source_sha256:'TEXT',submitted_by_id:'TEXT',test_only:'INTEGER NOT NULL DEFAULT 0'},
+        inspection_report_approvals: {report_version:'INTEGER',actor_id:'TEXT',metadata:"TEXT NOT NULL DEFAULT '{}'"},
+      };
+      for (const [table,defs] of Object.entries(columns)) for (const [name,def] of Object.entries(defs)) this.ensureColumn(table,name,`${name} ${def}`);
+      this.db.exec(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_report_live ON inspection_reports(work_order_id) WHERE managed_v7=1 AND deleted_at IS NULL;
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_insp_report_version ON inspection_report_versions(report_id,version) WHERE managed_v7=1;
+        CREATE TABLE IF NOT EXISTS inspection_report_documents(
+          id TEXT PRIMARY KEY, report_id TEXT NOT NULL REFERENCES inspection_reports(id) ON DELETE CASCADE,
+          version_id TEXT NOT NULL REFERENCES inspection_report_versions(id) ON DELETE CASCADE,
+          kind TEXT NOT NULL CHECK(kind IN ('submitted','approved')), content BLOB NOT NULL,
+          sha256 TEXT NOT NULL, file_size INTEGER NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL,
+          invalidated_at TEXT, invalidation_reason TEXT, UNIQUE(version_id,kind));
+        CREATE INDEX IF NOT EXISTS idx_insp_report_document ON inspection_report_documents(report_id,version_id);
+        CREATE TRIGGER IF NOT EXISTS insp_report_version_immutable BEFORE UPDATE ON inspection_report_versions
+          WHEN OLD.managed_v7=1 BEGIN SELECT RAISE(ABORT,'Submitted report versions are immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS insp_report_pdf_immutable BEFORE UPDATE OF content,sha256,file_size,report_id,version_id,kind,created_at,created_by ON inspection_report_documents
+          BEGIN SELECT RAISE(ABORT,'Report PDF content is immutable'); END;
+        INSERT OR IGNORE INTO schema_migrations VALUES(7,datetime('now'));
+      `);
+    }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
       // Sektör-bazlı iş tabloları P1/P2 göçleriyle eklenir (her DB kendi schema_migrations'ını tutar).

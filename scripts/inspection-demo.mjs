@@ -48,8 +48,8 @@ export function openDemoDatabase({
   db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;");
   try {
     requireValue(
-      db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v === 6,
-      "Schema v6 required. Refusing an unknown schema.",
+      [6,7].includes(db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v),
+      "Schema v6/v7 required. Refusing an unknown schema.",
     );
   } catch (e) {
     db.close();

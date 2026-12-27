@@ -10,6 +10,8 @@
  * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
  * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
  */
+import { InspectionReports } from '../../components/portal/InspectionReports';
+import { InspectionPhase8Guide } from '../../components/portal/InspectionPhase8Guide';
 import { InspectionPhase7Guide } from '../../components/portal/InspectionPhase7Guide';
 import { InspectionQuality } from '../../components/portal/InspectionQuality';
 import { InspectionFieldOperations } from '../../components/portal/InspectionFieldOperations';
@@ -23,9 +25,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
-type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite';
+type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
+  ['ozet', 'Özet', ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
   ['izler', 'Denetim İzleri', History], ['ayarlar', 'Ayarlar', Settings],
 ];
 
@@ -82,9 +84,10 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [tab, setTab] = useState<Tab>('ozet');
   const [fieldOperationId,setFieldOperationId]=useState('');
   const [qualityWorkOrderId,setQualityWorkOrderId]=useState('');
+  const [reportWorkOrderId,setReportWorkOrderId]=useState('');
   const switchTab = (t: Tab) => { setTab(t); onTabChange?.(t); };
   useEffect(() => {
-    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha', 'kalite'].includes(initialTab)) setTab(initialTab as Tab);
+    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha', 'kalite', 'raporlar'].includes(initialTab)) setTab(initialTab as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -244,7 +247,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet · Faz 7</p>
+          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet → rapor / PDF / onay · Faz 8</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -254,6 +257,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {/* Özet */}
       {tab === 'ozet' && ov && (
         <div className="space-y-4">
+          <InspectionPhase8Guide onOpen={()=>switchTab('raporlar')} />
           <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {([
@@ -302,14 +306,15 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
               </ul>
             )}
           </div>
-          <p className="text-xs text-slate-400">Numune/laboratuvar ve uygunsuzluklar ilgili sekmededir. Nihai rapor ve performans sonraki fazlardadır (master §28 faz planı).</p>
+          <p className="text-xs text-slate-400">Numune/laboratuvar ve uygunsuzluklar ilgili sekmededir. Rapor/PDF/revizyon ve EXIMERA onayı Raporlar ve Dokümanlar sekmesindedir; performans sonraki fazdadır (master §28 faz planı).</p>
         </div>
       )}
 
       {tab === 'talepler' && <InspectionRequests internal onChanged={() => { void load(); }} />}
+      {tab === 'raporlar' && <InspectionReports internal initialWorkOrderId={reportWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} onQuality={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} />}
       {tab === 'kalite' && <InspectionQuality onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} internal initialWorkOrderId={qualityWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} />}
       {tab === 'saha' && <InspectionFieldOperations internal initialOperationId={fieldOperationId} onWorkOrders={()=>switchTab('isemirleri')} />}
-      {tab === 'isemirleri' && <InspectionWorkOrders internal onQualityWorkOrder={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
+      {tab === 'isemirleri' && <InspectionWorkOrders onReports={id=>{setReportWorkOrderId(id);switchTab('raporlar');}} internal onQualityWorkOrder={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
       {tab === 'teklifler' && <InspectionQuotes internal onWorkOrders={()=>switchTab('isemirleri')} />}
 
       {/* Firmalar */}

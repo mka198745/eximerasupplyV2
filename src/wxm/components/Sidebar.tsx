@@ -306,6 +306,7 @@ export function Sidebar({
     { id: 'isemirleri', label: 'İş Emirleri', icon: ClipboardCheck },
     { id: 'saha', label: 'Saha Operasyonları', icon: ClipboardCheck },
     { id: 'kalite', label: 'Numune ve Uygunsuzluklar', icon: ClipboardCheck },
+    { id: 'raporlar', label: 'Raporlar ve Dokümanlar', icon: FileText },
     { id: 'firmalar', label: 'Gözetim Firmaları', icon: Building2 },
     { id: 'kullanicilar', label: 'Kullanıcılar', icon: UsersIcon },
     { id: 'izler', label: 'Denetim İzleri', icon: History },

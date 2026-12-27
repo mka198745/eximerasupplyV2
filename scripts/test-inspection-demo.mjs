@@ -20,6 +20,7 @@ import {
   removeDemo,
   demoManifest,
 } from "./inspection-demo.mjs";
+import { phase8Manifest, removePhase8 } from "./inspection-demo-phase8.mjs";
 const root = mkdtempSync(path.join(os.tmpdir(), "inspection-demo-unit-")),
   dataDir = path.join(root, "data"),
   storageRoot = path.join(root, "storage");
@@ -50,6 +51,7 @@ try {
   ctx = openDemoDatabase({ dataDir, storageRoot });
   const { db, identityDb } = ctx;
   // Any existing demo is removed only from these disposable DB copies.
+  if (phase8Manifest(db)) removePhase8(ctx);
   if (demoManifest(db)) removeDemo(ctx);
   assert.equal(demoManifest(db), null);
   const original = snapshot(db),

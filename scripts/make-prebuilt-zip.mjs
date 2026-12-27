@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
  * İçerik:
  *   - node_modules/        → yalnızca production bağımlılıkları (npm ci --omit=dev)
  *   - .next/               → production build çıktısı (cache hariç)
- *   - app/, src/, public/, scripts/, docs/
+ *   - app/, src/, public/, scripts/, docs/, assets/fonts/
  *   - server.ts, next.config.ts, tsconfig.json
  *   - package.json, package-lock.json, .env.example, README.md, KURULUM.txt
  *   - data/*.sqlite + eximera-insurance.db + eximera-inspection.db → hazır DB seti (WAL/SHM hariç)
@@ -28,7 +28,7 @@ import path from "node:path";
 // an active demo rather than shipping orphaned attachments or test identities.
 const { DatabaseSync } = await import('node:sqlite');
 for (const [file, query] of [
-  ['eximera-inspection.db', "SELECT 1 FROM inspection_settings WHERE key='demo.phase7.v1' LIMIT 1"],
+  ['eximera-inspection.db', "SELECT 1 FROM inspection_settings WHERE key IN ('demo.phase7.v1','demo.phase8.v1') LIMIT 1"],
   ['eximera.sqlite', "SELECT 1 FROM users WHERE username GLOB 'demo_p7_*' LIMIT 1"],
 ]) {
   const dbPath = path.resolve('data', file);
@@ -53,11 +53,16 @@ if (!existsSync(path.join(root, ".next", "BUILD_ID"))) {
   process.exit(1);
 }
 
+// Phase 8 PDFs require embedded Turkish fonts; fail before replacing staging.
+for (const file of ['DejaVuSans.ttf','DejaVuSans-Bold.ttf','DEJAVU-LICENSE']) {
+  if (!existsSync(path.join(root,'assets','fonts',file))) throw new Error('Rapor PDF font/lisans dosyası eksik: '+file);
+}
+
 // 1) staging temizle + kopyala
 rmSync(staging, { recursive: true, force: true });
 mkdirSync(staging, { recursive: true });
 
-for (const dir of ["app", "public", "scripts", "src", "docs"]) {
+for (const dir of ["app", "public", "scripts", "src", "docs", "assets"]) {
   cpSync(path.join(root, dir), path.join(staging, dir), { recursive: true });
 }
 for (const file of [

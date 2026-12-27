@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { DatabaseSync } from "node:sqlite";
+import { phase8Manifest } from "./inspection-demo-phase8.mjs";
 import { demoManifest } from "./inspection-demo.mjs";
 const base = process.env.SMOKE_BASE_URL || "http://localhost:3000";
 assert(
@@ -13,7 +14,8 @@ assert(
   "Local installation only.",
 );
 const db = new DatabaseSync("data/eximera-inspection.db", { readOnly: true }),
-  m = demoManifest(db);
+  m = demoManifest(db),
+  phase8 = phase8Manifest(db);
 db.close();
 assert(m, "Create demo first.");
 const credentials = readFileSync("storage/inspection/demo/ACCOUNTS.md", "utf8");
@@ -72,7 +74,7 @@ try {
     qp = (w, side = "company") => `/${side}/quality-work-orders/${w.id}`;
   for (const label of ["yonetici", "saha", "alici", "izleyici", "rakip"]) {
     const list = await api("/company/quality-work-orders", tokens[label]),
-      own = m.workOrders.filter(
+      own = [...m.workOrders, ...(phase8?.jobs || [])].filter(
         (w) =>
           w.companyId === m.users.find((u) => u.label === label).companyId &&
           !w.wo_no.endsWith("-04"),

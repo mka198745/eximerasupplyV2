@@ -17,7 +17,7 @@ const emptyOperation = () => ({operation_id:'',starts_at:'',ends_at:'',location_
 const labels: Record<string,string> = {...REQUEST_TEXT_FIELDS,...REQUEST_DATE_FIELDS,...REQUEST_NUMBER_FIELDS,...REQUEST_FLAGS,request_no:'Talep Numarası',report_language:'Rapor Dili',report_format:'Rapor Formatı',service_keys:'Hizmet Anahtarları',priority:'Öncelik',request_type:'Atama Modu'};
 interface UserOption { id: string; username: string; role: string }
 
-export function InspectionWorkOrders({internal = false, role = '',onFieldOperation,onQualityWorkOrder,onReports}: {internal?: boolean; role?: string;onFieldOperation?:(id:string)=>void;onQualityWorkOrder?:(id:string)=>void;onReports?:(id:string)=>void}) {
+export function InspectionWorkOrders({internal = false, role = '',initialWorkOrderId='',onFieldOperation,onQualityWorkOrder,onReports}: {internal?: boolean; role?: string;initialWorkOrderId?:string;onFieldOperation?:(id:string)=>void;onQualityWorkOrder?:(id:string)=>void;onReports?:(id:string)=>void}) {
   const prefix = `/api/inspection/${internal ? 'admin' : 'company'}/work-orders`;
   const manager = internal || ['insp_owner','insp_admin'].includes(role);
   const [entries,setEntries] = useState<WorkOrder[]>([]);
@@ -56,6 +56,7 @@ export function InspectionWorkOrders({internal = false, role = '',onFieldOperati
       finally {if(!cancelled)setLoading(false);}
     })(); return () => {cancelled=true;};
   },[prefix,page,status,search,internal]);
+  useEffect(()=>{if(!initialWorkOrderId)return;let alive=true;(async()=>{try{const d=await apiRequest(`${prefix}/${encodeURIComponent(initialWorkOrderId)}`) as WorkOrderDetail;const u=manager?await apiRequest(`${prefix}/${encodeURIComponent(initialWorkOrderId)}/personnel-options`):{entries:[]};if(alive){setDetail(d);setOptions(u.entries);setDue(d.workOrder.report_due_date||'');setInstructions(d.workOrder.special_instructions||'');}}catch(e){if(alive)setError(e instanceof Error?e.message:'İş emri açılamadı.');}})();return()=>{alive=false;};},[initialWorkOrderId,prefix,manager]);
   async function open(woId: string) {
     const d = await apiRequest(`${prefix}/${woId}`) as WorkOrderDetail;
     const users = manager ? await apiRequest(`${prefix}/${woId}/personnel-options`) as {entries:UserOption[]} : {entries:[]};

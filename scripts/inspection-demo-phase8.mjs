@@ -145,8 +145,8 @@ export async function createPhase8(ctx) {
       "Create TEST ONLY phase-7 accounts first with scripts/inspection-demo.mjs.",
     );
   validateDemoOwnership(db, m7, ctx.identityDb);
-  if (db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v !== 7)
-    throw new Error("Boot schema v7 first.");
+  if (![7,8].includes(db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v))
+    throw new Error("Boot schema v7/v8 first.");
   const { reportSources, digest } = await import(
       "../src/server/inspectionReportSources.ts"
     ),

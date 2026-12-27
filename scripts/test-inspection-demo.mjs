@@ -1,3 +1,4 @@
+import { phase9Manifest, removePhase9 } from './inspection-demo-phase9.mjs';
 /** Isolated SQLite backup tests. Never mutates the source DB or other portals. */
 import assert from "node:assert/strict";
 import { DatabaseSync, backup } from "node:sqlite";
@@ -51,6 +52,7 @@ try {
   ctx = openDemoDatabase({ dataDir, storageRoot });
   const { db, identityDb } = ctx;
   // Any existing demo is removed only from these disposable DB copies.
+  if (phase9Manifest(db)) removePhase9(ctx);
   if (phase8Manifest(db)) removePhase8(ctx);
   if (demoManifest(db)) removeDemo(ctx);
   assert.equal(demoManifest(db), null);

@@ -1187,6 +1187,33 @@ export class SQLiteStore {
         INSERT OR IGNORE INTO schema_migrations VALUES(7,datetime('now'));
       `);
     }
+    if (this.role === 'inspection') {
+      // Phase 9: additive operational follow-up. Never fabricates a domain decision.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_tracking_tasks(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          owner_side TEXT NOT NULL CHECK(owner_side IN ('internal','company')),
+          title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', priority TEXT NOT NULL DEFAULT 'normal' CHECK(priority IN ('normal','high','urgent')),
+          status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','in_progress','done','cancelled')),
+          due_at TEXT NOT NULL, assignee_id TEXT, assignee_name TEXT,
+          edit_version INTEGER NOT NULL DEFAULT 0, test_only INTEGER NOT NULL DEFAULT 0,
+          created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);
+        CREATE INDEX IF NOT EXISTS idx_insp_tracking_task ON inspection_tracking_tasks(work_order_id,owner_side,status,due_at);
+        CREATE TABLE IF NOT EXISTS inspection_tracking_events(
+          id TEXT PRIMARY KEY, work_order_id TEXT NOT NULL REFERENCES inspection_work_orders(id) ON DELETE CASCADE,
+          task_id TEXT NOT NULL REFERENCES inspection_tracking_tasks(id) ON DELETE CASCADE,
+          owner_side TEXT NOT NULL, action TEXT NOT NULL, note TEXT NOT NULL,
+          actor TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_tracking_event ON inspection_tracking_events(work_order_id,created_at);
+        CREATE TRIGGER IF NOT EXISTS insp_tracking_event_immutable BEFORE UPDATE ON inspection_tracking_events
+          BEGIN SELECT RAISE(ABORT,'Task history is immutable'); END;
+        CREATE INDEX IF NOT EXISTS idx_insp_notification_entity ON inspection_notifications(entity_type,entity_id,audience,created_at);
+        CREATE TABLE IF NOT EXISTS inspection_notification_reads(
+          notification_id TEXT NOT NULL REFERENCES inspection_notifications(id) ON DELETE CASCADE,
+          user_id TEXT NOT NULL, read_at TEXT NOT NULL, PRIMARY KEY(notification_id,user_id));
+        INSERT OR IGNORE INTO schema_migrations VALUES(8,datetime('now'));
+      `);
+    }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
       // Sektör-bazlı iş tabloları P1/P2 göçleriyle eklenir (her DB kendi schema_migrations'ını tutar).

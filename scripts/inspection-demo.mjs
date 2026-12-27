@@ -48,8 +48,8 @@ export function openDemoDatabase({
   db.exec("PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;");
   try {
     requireValue(
-      [6,7].includes(db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v),
-      "Schema v6/v7 required. Refusing an unknown schema.",
+      [6,7,8].includes(db.prepare("SELECT MAX(version) v FROM schema_migrations").get().v),
+      "Schema v6/v7/v8 required. Refusing an unknown schema.",
     );
   } catch (e) {
     db.close();
@@ -304,6 +304,7 @@ export function removeDemo(ctx) {
   try {
     identityDb.exec("BEGIN IMMEDIATE");
     db.exec("BEGIN IMMEDIATE");
+    requireValue(!db.prepare("SELECT key FROM inspection_settings WHERE key='demo.phase9.v1'").get(), 'Remove phase9 demo first.');
     validateDemoOwnership(db, m, identityDb);
     paths = fileRefs(db, m).map((ref) => containedFile(storageRoot, ref));
     // Inspection FKs stay ON; main identity FKs are OFF, matching application

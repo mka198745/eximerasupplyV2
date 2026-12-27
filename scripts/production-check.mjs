@@ -57,14 +57,14 @@ try {
   main.close();
 } catch (e) { chk(false, 'ana veritabanı (users)', e.message.slice(0, 80)); }
 
-// 3c) Gözetim Portalı deposu (Faz 8): eximera-inspection.db şema v7 + tablolar
+// 3c) Gözetim Portalı deposu (Faz 9): eximera-inspection.db şema v8 + tablolar
 try {
   const insp = new DatabaseSync(path.join(ROOT, 'data', 'eximera-inspection.db'), {});
   const migI = insp.prepare('SELECT MAX(version) v FROM schema_migrations').get();
-  chk(Number(migI.v) === 7, 'gözetim DB şeması v7', `v${migI.v}`);
-  const needI = ['inspection_report_versions', 'inspection_report_approvals', 'inspection_report_documents', 'inspection_sample_transfers', 'inspection_laboratory_tests', 'inspection_laboratory_results', 'inspection_corrective_actions', 'inspection_corrective_action_evidence', 'inspection_quality_history', 'inspection_quality_files', 'inspection_operation_measurements', 'inspection_field_revisions', 'inspection_operation_issues', 'inspection_work_order_personnel', 'inspection_work_order_status_history', 'inspection_operation_events', 'inspection_quote_versions', 'inspection_quote_items', 'inspection_quote_history', 'inspection_checklist_templates', 'inspection_number_sequences', 'inspection_request_documents', 'inspection_request_checklists', 'inspection_request_status_history', 'inspection_companies', 'inspection_company_capabilities', 'inspection_requests', 'inspection_request_assignments', 'inspection_quotes', 'inspection_work_orders', 'inspection_operations', 'inspection_operation_checklists', 'inspection_media', 'inspection_samples', 'inspection_findings', 'inspection_reports', 'inspection_invoices', 'inspection_messages', 'inspection_notifications', 'inspection_audit_logs', 'inspection_outbox_events', 'inspection_job_queue', 'inspection_settings'];
+  chk(Number(migI.v) === 8, 'gözetim DB şeması v8', `v${migI.v}`);
+  const needI = ['inspection_tracking_tasks', 'inspection_tracking_events', 'inspection_notification_reads', 'inspection_report_versions', 'inspection_report_approvals', 'inspection_report_documents', 'inspection_sample_transfers', 'inspection_laboratory_tests', 'inspection_laboratory_results', 'inspection_corrective_actions', 'inspection_corrective_action_evidence', 'inspection_quality_history', 'inspection_quality_files', 'inspection_operation_measurements', 'inspection_field_revisions', 'inspection_operation_issues', 'inspection_work_order_personnel', 'inspection_work_order_status_history', 'inspection_operation_events', 'inspection_quote_versions', 'inspection_quote_items', 'inspection_quote_history', 'inspection_checklist_templates', 'inspection_number_sequences', 'inspection_request_documents', 'inspection_request_checklists', 'inspection_request_status_history', 'inspection_companies', 'inspection_company_capabilities', 'inspection_requests', 'inspection_request_assignments', 'inspection_quotes', 'inspection_work_orders', 'inspection_operations', 'inspection_operation_checklists', 'inspection_media', 'inspection_samples', 'inspection_findings', 'inspection_reports', 'inspection_invoices', 'inspection_messages', 'inspection_notifications', 'inspection_audit_logs', 'inspection_outbox_events', 'inspection_job_queue', 'inspection_settings'];
   const haveI = new Set(insp.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((r) => r.name));
-  chk(needI.every((t) => haveI.has(t)), 'gözetim kritik tabloları (Faz 1–8)', needI.filter((t) => !haveI.has(t)).join(',') || `${needI.length}/${needI.length}`);
+  chk(needI.every((t) => haveI.has(t)), 'gözetim kritik tabloları (Faz 1–9)', needI.filter((t) => !haveI.has(t)).join(',') || `${needI.length}/${needI.length}`);
   insp.close();
 } catch (e) { chk(false, 'gözetim veritabanı açılıyor', e.message.slice(0, 80)); }
 

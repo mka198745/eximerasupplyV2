@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionTracking } from './InspectionTracking';
 import { InspectionReports } from './InspectionReports';
 import { InspectionPhase8Guide } from './InspectionPhase8Guide';
 import { InspectionPhase7Guide } from './InspectionPhase7Guide';
@@ -24,7 +25,7 @@ interface CompanyInfo {
   reporting_manager: string | null; status: string; statusLabel: string; services: string[]; servicesLabel: string[];
 }
 interface Notice { id: string; title: string; body: string | null; read_at: string | null; created_at: string }
-interface CompanyOverview { company: CompanyInfo; assignedCount: number; workOrderCount: number; notifications: Notice[] }
+interface CompanyOverview { company: CompanyInfo; assignedCount: number; workOrderCount: number; notifications: Notice[]; notificationUnread:number }
 interface Onboarding {
   regions: { id: string; country: string | null; city: string | null; area_type: string; area_name: string }[];
   certificates: { id: string; cert_no: string | null; issuer: string | null; scope: string | null; valid_until: string | null; verified: number }[];
@@ -32,9 +33,9 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar';
+type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', Gauge], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
+  ['ozet', 'Özet', Gauge], ['takip','Operasyon Takibi',Gauge], ['gorevler','Görevler',ClipboardCheck], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
   ['bolgeler', 'Hizmet Bölgelerim', MapPin], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
   ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['isemirleri', 'İş Emirlerim', ClipboardCheck], ['saha', 'Saha Operasyonlarım', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',FileText], ['kullanicilar', 'Firma Kullanıcıları', Users],
   ['bildirimler', 'Bildirimler', Bell], ['izler', 'Denetim İzleri', History],
@@ -63,6 +64,7 @@ export function InspectionPortal() {
   const [fieldOperationId,setFieldOperationId]=useState('');
   const [qualityWorkOrderId,setQualityWorkOrderId]=useState('');
   const [reportWorkOrderId,setReportWorkOrderId]=useState('');
+  const [trackingWorkOrderId,setTrackingWorkOrderId]=useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -93,6 +95,7 @@ export function InspectionPortal() {
     } finally { setLoading(false); setRefreshing(false); }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(()=>{let alive=true;const refresh=()=>{void apiRequest('/api/inspection/company/overview').then(r=>{if(alive)setOv(r as CompanyOverview);}).catch(()=>{});};window.addEventListener('inspection-notifications-changed',refresh);return()=>{alive=false;window.removeEventListener('inspection-notifications-changed',refresh);};},[]);
   const logout = async () => {
     try { await apiRequest('/api/storage/logout', { method: 'POST' }); } catch { /* Yerel token yine temizlenir. */ }
     clearStoredAuthToken(); window.location.href = '/giris';
@@ -122,7 +125,7 @@ export function InspectionPortal() {
     <button key={key} aria-current={activeTab === key ? 'page' : undefined} onClick={() => switchTab(key)}
       className={cn('flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-blue-500', activeTab === key ? 'bg-blue-700 text-white shadow' : mobile ? 'text-blue-100 hover:bg-white/10' : 'text-slate-600 hover:bg-white hover:shadow-sm')}>
       <Icon className="h-4 w-4 shrink-0" />{label}
-      {key === 'bildirimler' && !!ov?.notifications.filter(n => !n.read_at).length && <span className="ml-auto rounded-full bg-blue-100 px-1.5 text-xs text-blue-800">{ov.notifications.filter(n => !n.read_at).length}</span>}
+      {key==='bildirimler' && !!ov?.notificationUnread && <span aria-hidden="true" className="ml-auto rounded-full bg-blue-100 px-1.5 text-xs text-blue-800">{ov.notificationUnread}</span>}
     </button>
   ));
 
@@ -157,6 +160,7 @@ export function InspectionPortal() {
           {ov && onboarding && company && <>
             {company.name.startsWith('[TEST ONLY / DEMO]') && <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>TEST ONLY / DEMO</strong> — Geçici eğitim firması. Bu firmadaki senaryolar gerçek gözetim, ölçüm, laboratuvar, akreditasyon veya onaylı rapor değildir. Gerçek işlerde kullanmayın.</p>}
             {activeTab === 'ozet' && <>
+              <button className={card+' text-left'} onClick={()=>switchTab('takip')}><strong>Faz 9 · Operasyon Takibini Aç</strong><p className="mt-1 text-sm text-slate-600">Dashboard, zaman çizelgesi, gecikme ve eksik belge uyarıları, bildirimler ve görevler.</p></button>
               <InspectionPhase8Guide onOpen={()=>switchTab('raporlar')} />
               <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -195,15 +199,13 @@ export function InspectionPortal() {
             {activeTab === 'raporlar' && <InspectionReports role={me.user.role} initialWorkOrderId={reportWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} onQuality={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} />}
             {activeTab === 'kalite' && <InspectionQuality onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} role={me.user.role} userId={me.user.id} initialWorkOrderId={qualityWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} />}
             {activeTab === 'saha' && <InspectionFieldOperations role={me.user.role} initialOperationId={fieldOperationId} onWorkOrders={()=>switchTab('isemirleri')} />}
-            {activeTab === 'isemirleri' && <InspectionWorkOrders onReports={id=>{setReportWorkOrderId(id);switchTab('raporlar');}} role={me.user.role} onQualityWorkOrder={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
+            {activeTab === 'isemirleri' && <InspectionWorkOrders initialWorkOrderId={trackingWorkOrderId} onReports={id=>{setReportWorkOrderId(id);switchTab('raporlar');}} role={me.user.role} onQualityWorkOrder={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} />}
             {activeTab === 'teklifler' && me.user.role !== 'insp_surveyor' && <InspectionQuotes role={me.user.role} onWorkOrders={()=>switchTab('isemirleri')} />}
             {activeTab === 'kullanicilar' && manager && <section className={card}>
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>
               {users.length ? <ul className="divide-y divide-slate-100">{users.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold">{u.username}</p><p className="mt-1 text-xs text-slate-500">{u.roleLabel}</p></div><span className={cn('rounded-full px-2 py-1 text-xs font-semibold', u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>{u.active ? 'Erişim açık' : 'Erişim kapalı'}</span></li>)}</ul> : <Empty>Firma kullanıcı kaydı bulunamadı.</Empty>}
             </section>}
-            {activeTab === 'bildirimler' && <section className={card}>
-              {ov.notifications.length ? <ul className="space-y-3">{ov.notifications.map(n => <li key={n.id} className={cn('rounded-lg border p-4', n.read_at ? 'border-slate-200' : 'border-blue-200 bg-blue-50/50')}><h3 className="text-sm font-bold">{n.title}</h3>{n.body && <p className="mt-1 break-words text-sm text-slate-600">{n.body}</p>}<p className="mt-2 text-xs text-slate-500">{dt(n.created_at)} · {n.read_at ? 'Okundu' : 'Okunmadı'}</p></li>)}</ul> : <Empty>Henüz bildirim yok.</Empty>}
-            </section>}
+            {['takip','gorevler','bildirimler'].includes(activeTab) && <InspectionTracking role={me.user.role} userId={me.user.id} initialView={activeTab==='gorevler'?'tasks':activeTab==='bildirimler'?'notifications':'dashboard'} onNavigate={(target,id)=>{if(target==='raporlar'){setReportWorkOrderId(id);switchTab('raporlar');}else if(target==='kalite'){setQualityWorkOrderId(id);switchTab('kalite');}else if(target==='gorevler')switchTab('gorevler');else {setTrackingWorkOrderId(id);switchTab('isemirleri');}}} />}
             {activeTab === 'izler' && <section className={card}>
               {audit.length ? <ul className="divide-y divide-slate-100">{audit.map(a => <li key={a.id} className="py-3"><p className="break-words text-sm font-semibold">{a.action}</p><p className="mt-1 text-xs text-slate-500">{a.actor} · {dt(a.created_at)}</p></li>)}</ul> : <Empty>Firmanıza ait denetim izi yok.</Empty>}
             </section>}

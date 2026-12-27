@@ -1,3 +1,4 @@
+import {trackingUnreadCount,trackingNotificationPreview,createInspectionTrackingRouter} from './inspectionTracking';
 import {createInspectionReportsRouter} from './inspectionReports';
 import {createInspectionQualityRouter} from './inspectionQuality';
 import { createInspectionFieldRouter } from './inspectionField';
@@ -501,10 +502,10 @@ inspectionRouter.get('/company/overview', requireInspSession, async (req, res) =
   const assignedCount = Number((await db.prepare("SELECT COUNT(*) c FROM inspection_request_assignments a JOIN inspection_requests r ON r.id=a.request_id WHERE a.company_id=? AND a.status='sent' AND r.status='sent' AND r.deleted_at IS NULL").get(s.companyId) as { c: number }).c);
   const surveyor = s.role === 'insp_surveyor';
   const workOrderCount = Number((await db.prepare(`SELECT COUNT(*) c FROM inspection_work_orders w WHERE w.company_id=? AND w.deleted_at IS NULL AND w.status<>'draft'${surveyor ? ' AND EXISTS(SELECT 1 FROM inspection_work_order_personnel p WHERE p.work_order_id=w.id AND p.user_id=? AND p.removed_at IS NULL)' : ''}`).get(s.companyId,...(surveyor ? [s.id] : [])) as {c:number}).c);
-  const notifications = await db.prepare(`SELECT id, event, title, body, read_at, created_at FROM inspection_notifications n WHERE audience='company' AND company_id=?${surveyor ? " AND event NOT LIKE 'quote.%' AND (entity_type<>'inspection_work_order' OR EXISTS(SELECT 1 FROM inspection_work_order_personnel p WHERE p.work_order_id=n.entity_id AND p.user_id=? AND p.removed_at IS NULL))" : ''} ORDER BY created_at DESC LIMIT 20`).all(s.companyId,...(surveyor ? [s.id] : []));
+  const notifications = trackingNotificationPreview(s);
   const regions = await db.prepare('SELECT country, city, area_type, area_name FROM inspection_company_regions WHERE company_id=? ORDER BY created_at').all(s.companyId);
   const certificates = await db.prepare('SELECT cert_no, issuer, scope, valid_until FROM inspection_company_certificates WHERE company_id=? AND verified=1 ORDER BY created_at').all(s.companyId);
-  res.json({ company: serializeCompany(company), assignedCount, workOrderCount, notifications, regions, verifiedCertificates: certificates, fazNote: 'Gönderilmiş talepler ve paylaşılan belgeler görüntülenebilir. Teklifler ve iş emirleri ilgili menülerden yönetilebilir. Saha tamamlanması rapor onayı değildir.' });
+  res.json({ company: serializeCompany(company), assignedCount, workOrderCount, notifications, notificationUnread:trackingUnreadCount(s), regions, verifiedCertificates: certificates, fazNote: 'Gönderilmiş talepler ve paylaşılan belgeler görüntülenebilir. Teklifler ve iş emirleri ilgili menülerden yönetilebilir. Saha tamamlanması rapor onayı değildir.' });
 });
 
 /** Firma onboarding görünümü: tenant oturumdan gelir; iç notlar/durum notları dönmez.
@@ -534,11 +535,12 @@ inspectionRouter.get('/company/users', requireInspSession, async (req, res) => {
 inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
   const s = res.locals.inspUser as InspSession;
   if (!s.companyId) { res.status(403).json({ error: 'Bu bölüm firma oturumu içindir.' }); return; }
-  const entries = await getInspectionStore().db.prepare('SELECT id, action, actor, payload, created_at FROM inspection_audit_logs WHERE company_id=? ORDER BY created_at DESC LIMIT 50').all(s.companyId);
+  const entries = await getInspectionStore().db.prepare("SELECT id, action, actor, payload, created_at FROM inspection_audit_logs WHERE company_id=? AND action NOT LIKE 'tracking.task.%' ORDER BY created_at DESC LIMIT 50").all(s.companyId);
   res.json({ entries });
 });
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
+inspectionRouter.use(createInspectionTrackingRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionReportsRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionQualityRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionFieldRouter(requireInspSession, requireInternal));

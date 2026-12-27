@@ -1,3 +1,4 @@
+import {phase9Manifest} from './inspection-demo-phase9.mjs';
 /** Read-only domain verification of the persistent TEST ONLY dataset.
  * Creates/revokes login sessions; downloads generate normal audit records.
  * Optional SMOKE_BROWSER_PACKAGE_JSON enables Chromium. Does NOT clean the demo.
@@ -15,7 +16,7 @@ assert(
 );
 const db = new DatabaseSync("data/eximera-inspection.db", { readOnly: true }),
   m = demoManifest(db),
-  phase8 = phase8Manifest(db);
+  phase8 = phase8Manifest(db), phase9 = phase9Manifest(db);
 db.close();
 assert(m, "Create demo first.");
 const credentials = readFileSync("storage/inspection/demo/ACCOUNTS.md", "utf8");
@@ -74,7 +75,7 @@ try {
     qp = (w, side = "company") => `/${side}/quality-work-orders/${w.id}`;
   for (const label of ["yonetici", "saha", "alici", "izleyici", "rakip"]) {
     const list = await api("/company/quality-work-orders", tokens[label]),
-      own = [...m.workOrders, ...(phase8?.jobs || [])].filter(
+      own = [...m.workOrders, ...(phase8?.jobs || []), ...(phase9?.jobs || [])].filter(
         (w) =>
           w.companyId === m.users.find((u) => u.label === label).companyId &&
           !w.wo_no.endsWith("-04"),

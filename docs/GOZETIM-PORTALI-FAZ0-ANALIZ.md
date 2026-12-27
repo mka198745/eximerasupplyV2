@@ -215,3 +215,8 @@ Teslim: `docs/GOZETIM-PORTALI-FAZ7-TESLIM.md`.
 İki portalda Raporlar ve Dokümanlar menüsü, iş emrinden taslak, private Türkçe/İngilizce PDF, immutable sunum snapshot/PDF sürümleri, EXIMERA inceleme/revizyon tarihleri, çift kontrollü açık EXIMERA onayı ve onay geri alma akışı eklendi. Şema v7 additive; legacy raporlara PDF/onay/kimlik uydurulmaz. Nihai onay saha/kalite/CoC/laboratuvar engellerini yeniden denetler; onaylı kaynaklar revizyon kararı verilmeden değiştirilemez. Rapor onayı otomatik iş/ticari kapanış değildir.
 
 Ayrı TEST ONLY setinde dört rapor (taslak, inceleme bekleyen, iki sürümlü revizyon ve ikinci tenant) ve üç onaysız PDF bırakılır; demo onayı otomatik verilmez. Faz 8 tam API/Chromium ve Faz 3–7/sidebar regresyonları, legacy migration'lar, mobil/roller ve admin navigasyonu doğrulandı. Sözleşme, sınırlar, test ve kurulum rehberi: `docs/GOZETIM-PORTALI-FAZ8-TESLIM.md`. Mevcut v61.21 paketi Faz 8 içermez; bu takipte yeni ZIP/canlı dağıtımı yapılmadı.
+
+
+## FAZ 9 — Operasyon takibi ve bildirimler
+
+İki portalda ortak Dashboard, birleşik zaman çizelgesi, UTC gecikme ve eksik belge kayıt kuralları, kişisel okundu takibi ve kontrollü görev iş akışı eklendi. Şema v8 additive: takip görevleri, değişmez görev geçmişi ve kullanıcı bildirim okuma kayıtları. Firma/sörveyör kapsamı SQL ile zorlanır; EXIMERA iç görevleri firmaya açılmaz. Portal içi bildirim çalışır; e-posta/SMS/push gönderimi veya cron worker varmış gibi sunulmaz. Görev tamamlama hiçbir kalite/rapor onayını değiştirmez. Yeni TEST ONLY demo dört iş emri/beş görev içerir; önceki Faz 7/8 demoları korunur. Ayrıntılar, API, yetkiler, temizlik ve test kanıtları: **`docs/GOZETIM-PORTALI-FAZ9-TESLIM.md`**. Yeni ZIP/canlı dağıtım yapılmadı.

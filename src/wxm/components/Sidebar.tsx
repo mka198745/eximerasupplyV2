@@ -300,6 +300,9 @@ export function Sidebar({
   /* v61.13 — Gözetim ve Sörvey Portalı: aynı desenle açılır grup (FAZ 1 — 5 alt sekme;
    * id'ler InspectionView iç sekme id'leriyle birebir; Faz 3+ sekmeleri eklenir) */
   const inspectionSubItems = [
+    { id: 'takip', label: 'Operasyon Takibi', icon: ClipboardCheck },
+    { id: 'gorevler', label: 'Görevler', icon: ClipboardCheck },
+    { id: 'bildirimler', label: 'Bildirimler', icon: ClipboardCheck },
     { id: 'ozet', label: 'Özet', icon: ClipboardCheck },
     { id: 'talepler', label: 'Gözetim Talepleri', icon: FileText },
     { id: 'teklifler', label: 'Teklif Karşılaştırma', icon: FileText },

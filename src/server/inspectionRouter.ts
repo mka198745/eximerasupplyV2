@@ -1,3 +1,4 @@
+import {createInspectionIntelligenceRouter} from './inspectionIntelligence';
 import {createInspectionIntegrationRouter} from './inspectionIntegrationRouter';
 import {trackingUnreadCount,trackingNotificationPreview,createInspectionTrackingRouter} from './inspectionTracking';
 import {createInspectionReportsRouter} from './inspectionReports';
@@ -542,6 +543,7 @@ inspectionRouter.get('/company/audit', requireInspSession, async (req, res) => {
 
 // Faz 3 uçları: ortak oturum/RBAC, bağımsız talep uygulama modülü.
 inspectionRouter.use(createInspectionIntegrationRouter(requireInspSession, requireInternal, INSP_SERVICE_CATALOG));
+inspectionRouter.use(createInspectionIntelligenceRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionTrackingRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionReportsRouter(requireInspSession, requireInternal));
 inspectionRouter.use(createInspectionQualityRouter(requireInspSession, requireInternal));

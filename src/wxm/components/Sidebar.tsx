@@ -300,6 +300,7 @@ export function Sidebar({
   /* v61.13 — Gözetim ve Sörvey Portalı: aynı desenle açılır grup (FAZ 1 — 5 alt sekme;
    * id'ler InspectionView iç sekme id'leriyle birebir; Faz 3+ sekmeleri eklenir) */
   const inspectionSubItems = [
+    { id: 'zeka', label: 'Karar Zekâsı ve Performans', icon: ClipboardCheck },
     { id: 'entegrasyon', label: 'EXIMERA API Entegrasyonu', icon: FileText },
     { id: 'takip', label: 'Operasyon Takibi', icon: ClipboardCheck },
     { id: 'gorevler', label: 'Görevler', icon: ClipboardCheck },

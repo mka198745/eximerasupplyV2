@@ -1,3 +1,4 @@
+import {phase11Manifest,removePhase11} from './inspection-demo-phase11.mjs';
 import {phase10Manifest,removePhase10} from './inspection-demo-phase10.mjs';
 import { phase9Manifest, removePhase9 } from './inspection-demo-phase9.mjs';
 /** Isolated SQLite backup tests. Never mutates the source DB or other portals. */
@@ -53,6 +54,7 @@ try {
   ctx = openDemoDatabase({ dataDir, storageRoot });
   const { db, identityDb } = ctx;
   // Any existing demo is removed only from these disposable DB copies.
+  if (phase11Manifest(db)) removePhase11(ctx);
   if (phase10Manifest(db)) removePhase10(ctx);
   if (phase9Manifest(db)) removePhase9(ctx);
   if (phase8Manifest(db)) removePhase8(ctx);

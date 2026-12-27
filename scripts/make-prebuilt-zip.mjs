@@ -28,7 +28,7 @@ import path from "node:path";
 // an active demo rather than shipping orphaned attachments or test identities.
 const { DatabaseSync } = await import('node:sqlite');
 for (const [file, query] of [
-  ['eximera-inspection.db', "SELECT 1 FROM inspection_settings WHERE key IN ('demo.phase7.v1','demo.phase8.v1','demo.phase9.v1','demo.phase10.v1') LIMIT 1"],
+  ['eximera-inspection.db', "SELECT 1 FROM inspection_settings WHERE key IN ('demo.phase7.v1','demo.phase8.v1','demo.phase9.v1','demo.phase10.v1','demo.phase11.v1') LIMIT 1"],
   ['eximera.sqlite', "SELECT 1 FROM users WHERE username GLOB 'demo_p7_*' LIMIT 1"],
 ]) {
   const dbPath = path.resolve('data', file);

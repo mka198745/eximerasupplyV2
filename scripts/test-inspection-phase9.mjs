@@ -1,3 +1,4 @@
+import {phase11Manifest,removePhase11} from './inspection-demo-phase11.mjs';
 import {phase10Manifest,removePhase10} from './inspection-demo-phase10.mjs';
 /** Isolated HTTP/router+DB tests. Stubbed authentication ONLY in this disposable
  * test harness, never mounted by the application. Live auth tested separately. */
@@ -45,6 +46,7 @@ try {
     storageRoot: root + "/storage",
   });
   const { db } = ctx;
+  if (phase11Manifest(db)) removePhase11(ctx);
   if (phase10Manifest(db)) removePhase10(ctx);
   if (phase9Manifest(db)) removePhase9(ctx);
   const before = snapshot(db),

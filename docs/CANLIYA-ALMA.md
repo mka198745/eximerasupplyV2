@@ -1,5 +1,8 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
+> **FAZ 11 paket uyarısı:** Salt okunur karar zekâsı/performans ve TEST ONLY senaryolar `docs/GOZETIM-PORTALI-FAZ11-TESLIM.md` içindedir. Yeni ZIP veya canlı dağıtım yapılmadı; mevcut hosting parçaları Faz8/9/10/11 içermez. Yeni env veya şema migration'ı yoktur.
+
+
 > **FAZ 10 paket uyarısı:** API sözleşmesi/inbox/outbox/TEST ONLY mock teslimi `docs/GOZETIM-PORTALI-FAZ10-TESLIM.md` içindedir. Mevcut hosting paketi FAZ 8/9/10 içermez. Bu çalışmada yeni ZIP üretilmedi, canlı dağıtım yapılmadı. Gerçek EXIMERA uzak adaptörü bağlı değildir.
 
 

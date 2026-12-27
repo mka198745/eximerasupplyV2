@@ -2,6 +2,7 @@
 
 /** Firma yüzü: Sigorta portalıyla ortak görsel düzen; Faz 2 onboarding salt okunur.
  * Admin düzenleme/doğrulama yetkileri firma yüzüne taşınmaz. */
+import { InspectionIntelligence } from './InspectionIntelligence';
 import { InspectionIntegration } from './InspectionIntegration';
 import { InspectionTracking } from './InspectionTracking';
 import { InspectionReports } from './InspectionReports';
@@ -34,9 +35,9 @@ interface Onboarding {
 }
 interface PortalUser { id: string; username: string; role: string; roleLabel: string; active: number }
 interface AuditEntry { id: string; action: string; actor: string; created_at: string }
-type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler' | 'entegrasyon';
+type Tab = 'ozet' | 'profil' | 'yetkinlikler' | 'bolgeler' | 'sertifikalar' | 'talepler' | 'kullanicilar' | 'bildirimler' | 'izler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler' | 'entegrasyon' | 'zeka';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', Gauge], ['takip','Operasyon Takibi',Gauge], ['entegrasyon','EXIMERA API Entegrasyonu',FileText], ['gorevler','Görevler',ClipboardCheck], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
+  ['zeka','Karar Zekâsı ve Performans',Gauge], ['ozet', 'Özet', Gauge], ['takip','Operasyon Takibi',Gauge], ['entegrasyon','EXIMERA API Entegrasyonu',FileText], ['gorevler','Görevler',ClipboardCheck], ['profil', 'Firma Profilim', Building2], ['yetkinlikler', 'Yetkinliklerim', ShieldCheck],
   ['bolgeler', 'Hizmet Bölgelerim', MapPin], ['sertifikalar', 'Sertifikalarım', BadgeCheck],
   ['talepler', 'Gözetim Taleplerim', FileText], ['teklifler', 'Tekliflerim', FileText], ['isemirleri', 'İş Emirlerim', ClipboardCheck], ['saha', 'Saha Operasyonlarım', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',FileText], ['kullanicilar', 'Firma Kullanıcıları', Users],
   ['bildirimler', 'Bildirimler', Bell], ['izler', 'Denetim İzleri', History],
@@ -161,6 +162,7 @@ export function InspectionPortal() {
           {ov && onboarding && company && <>
             {company.name.startsWith('[TEST ONLY / DEMO]') && <p role="note" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"><strong>TEST ONLY / DEMO</strong> — Geçici eğitim firması. Bu firmadaki senaryolar gerçek gözetim, ölçüm, laboratuvar, akreditasyon veya onaylı rapor değildir. Gerçek işlerde kullanmayın.</p>}
             {activeTab === 'ozet' && <>
+              <button className={card+' text-left'} onClick={()=>switchTab('zeka')}><strong>Faz 11 · Karar Zekâsını Aç</strong><p className="mt-1 text-sm text-slate-600">Firma performansı, operasyon analitiği ve açıklanabilir rapor/belge kontrolleri.</p></button>
               <button className={card+' text-left'} onClick={()=>switchTab('entegrasyon')}><strong>Faz 10 · EXIMERA Entegrasyonunu Aç</strong><p className="mt-1 text-sm text-slate-600">API sözleşmesi, aktarım kuyruğu ve TEST ONLY mock alındıları.</p></button>
               <button className={card+' text-left'} onClick={()=>switchTab('takip')}><strong>Faz 9 · Operasyon Takibini Aç</strong><p className="mt-1 text-sm text-slate-600">Dashboard, zaman çizelgesi, gecikme ve eksik belge uyarıları, bildirimler ve görevler.</p></button>
               <InspectionPhase8Guide onOpen={()=>switchTab('raporlar')} />
@@ -207,6 +209,7 @@ export function InspectionPortal() {
               <p className="mb-4 text-sm text-slate-500">Yalnız firmanıza bağlı portal kullanıcıları. Kullanıcı oluşturma, erişim değişikliği ve parola sıfırlama EXIMERA tarafından yönetilir.</p>
               {users.length ? <ul className="divide-y divide-slate-100">{users.map(u => <li key={u.id} className="flex flex-wrap items-center justify-between gap-2 py-3"><div><p className="text-sm font-semibold">{u.username}</p><p className="mt-1 text-xs text-slate-500">{u.roleLabel}</p></div><span className={cn('rounded-full px-2 py-1 text-xs font-semibold', u.active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500')}>{u.active ? 'Erişim açık' : 'Erişim kapalı'}</span></li>)}</ul> : <Empty>Firma kullanıcı kaydı bulunamadı.</Empty>}
             </section>}
+            {activeTab==='zeka' && <InspectionIntelligence onNavigate={(target,id)=>{if(target==='raporlar'){setReportWorkOrderId(id);switchTab('raporlar');}else if(target==='kalite'){setQualityWorkOrderId(id);switchTab('kalite');}else if(target==='gorevler')switchTab('gorevler');else {setTrackingWorkOrderId(id);switchTab('isemirleri');}}} />}
             {activeTab==='entegrasyon' && <InspectionIntegration role={me.user.role} onRequest={()=>switchTab('talepler')} />}
             {['takip','gorevler','bildirimler'].includes(activeTab) && <InspectionTracking role={me.user.role} userId={me.user.id} initialView={activeTab==='gorevler'?'tasks':activeTab==='bildirimler'?'notifications':'dashboard'} onNavigate={(target,id)=>{if(target==='raporlar'){setReportWorkOrderId(id);switchTab('raporlar');}else if(target==='kalite'){setQualityWorkOrderId(id);switchTab('kalite');}else if(target==='gorevler')switchTab('gorevler');else {setTrackingWorkOrderId(id);switchTab('isemirleri');}}} />}
             {activeTab === 'izler' && <section className={card}>

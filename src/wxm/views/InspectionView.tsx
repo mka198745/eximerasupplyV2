@@ -1,3 +1,4 @@
+import { InspectionIntegration } from '../../components/portal/InspectionIntegration';
 import { InspectionTracking } from '../../components/portal/InspectionTracking';
 /**
  * Gözetim Portalı — EXIMERA Admin görünümü (v61.14, FAZ 2 — Onboarding tamamlama)
@@ -26,9 +27,9 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
-type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler' | 'bildirimler';
+type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler' | 'bildirimler' | 'entegrasyon';
 const TABS: [Tab, string, typeof Building2][] = [
-  ['ozet', 'Özet', ClipboardCheck], ['takip','Operasyon Takibi',ClipboardCheck], ['gorevler','Görevler',ClipboardCheck], ['bildirimler','Bildirimler',ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
+  ['ozet', 'Özet', ClipboardCheck], ['takip','Operasyon Takibi',ClipboardCheck], ['entegrasyon','EXIMERA API Entegrasyonu',ClipboardCheck], ['gorevler','Görevler',ClipboardCheck], ['bildirimler','Bildirimler',ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
   ['izler', 'Denetim İzleri', History], ['ayarlar', 'Ayarlar', Settings],
 ];
 
@@ -89,7 +90,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [trackingWorkOrderId,setTrackingWorkOrderId]=useState('');
   const switchTab = (t: Tab) => { setTab(t); onTabChange?.(t); };
   useEffect(() => {
-    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha', 'kalite', 'raporlar', 'takip', 'gorevler', 'bildirimler'].includes(initialTab)) setTab(initialTab as Tab);
+    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha', 'kalite', 'raporlar', 'takip', 'gorevler', 'bildirimler', 'entegrasyon'].includes(initialTab)) setTab(initialTab as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -249,7 +250,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       <div className="flex items-center justify-between">
         <div>
           <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet → rapor / PDF / onay → operasyon takibi · Faz 9</p>
+          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet → rapor / PDF / onay → operasyon takibi → EXIMERA API · Faz 10</p>
         </div>
         <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
       </div>
@@ -259,6 +260,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {/* Özet */}
       {tab === 'ozet' && ov && (
         <div className="space-y-4">
+          <button className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={()=>switchTab('entegrasyon')}><strong>Faz 10 · EXIMERA Entegrasyonunu Aç</strong><p className="mt-1 text-sm">API sözleşmesi, aktarım kuyruğu ve TEST ONLY mock alındıları.</p></button>
           <button className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={()=>switchTab('takip')}><strong>Faz 9 · Operasyon Takibini Aç</strong><p className="mt-1 text-sm">Dashboard, zaman çizelgesi, gecikme/belge uyarıları, bildirimler ve görevler.</p></button>
           <InspectionPhase8Guide onOpen={()=>switchTab('raporlar')} />
           <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
@@ -314,6 +316,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       )}
 
       {tab === 'talepler' && <InspectionRequests internal onChanged={() => { void load(); }} />}
+      {tab==='entegrasyon' && <InspectionIntegration internal onRequest={()=>switchTab('talepler')} />}
       {['takip','gorevler','bildirimler'].includes(tab) && <InspectionTracking internal initialView={tab==='gorevler'?'tasks':tab==='bildirimler'?'notifications':'dashboard'} onNavigate={(target,id)=>{if(target==='raporlar'){setReportWorkOrderId(id);switchTab('raporlar');}else if(target==='kalite'){setQualityWorkOrderId(id);switchTab('kalite');}else if(target==='gorevler')switchTab('gorevler');else {setTrackingWorkOrderId(id);switchTab('isemirleri');}}} />}
       {tab === 'raporlar' && <InspectionReports internal initialWorkOrderId={reportWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} onQuality={id=>{setQualityWorkOrderId(id);switchTab('kalite');}} />}
       {tab === 'kalite' && <InspectionQuality onFieldOperation={id=>{setFieldOperationId(id);switchTab('saha');}} internal initialWorkOrderId={qualityWorkOrderId} onWorkOrders={()=>switchTab('isemirleri')} />}

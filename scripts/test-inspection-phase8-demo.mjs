@@ -1,3 +1,4 @@
+import {phase10Manifest,removePhase10} from './inspection-demo-phase10.mjs';
 import { phase9Manifest, removePhase9 } from './inspection-demo-phase9.mjs';
 /** node --import tsx scripts/test-inspection-phase8-demo.mjs
  * Disposable backups only; source DBs and live demo data are never changed. */
@@ -48,6 +49,7 @@ try {
   }
   ctx = openDemoDatabase({ dataDir, storageRoot: path.join(root, "storage") });
   const { db, identityDb } = ctx;
+  if (phase10Manifest(db)) removePhase10(ctx);
   if (phase9Manifest(db)) removePhase9(ctx);
   if (phase8Manifest(db)) removePhase8(ctx);
   if (!demoManifest(db)) await createDemo(ctx);

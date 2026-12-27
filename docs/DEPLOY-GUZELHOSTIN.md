@@ -141,6 +141,18 @@ NEXT_PUBLIC_SITE_URL=https://alanadınız
 > **PORT EKLEMEYİN** — Passenger kendi verir. **"Run NPM Install"a BASMAYIN** —
 > node_modules paket içinde; bellek de yetmez.
 
+**FAZ 10 — ANA kanonik env eki (§5.4):**
+
+Üretimde varsayılan `INSPECTION_INTEGRATION_MODE=disabled` kalır. Yalnız izole
+TEST ONLY ortamında `mock` açılır; canlı EXIMERA adaptörü henüz yoktur.
+`INSPECTION_INTEGRATION_TOKEN` yalnız makine sınırını açmak gerektiğinde, gizli
+32–512 UTF-8 byte Bearer değeri olarak panelde tanımlanır; kullanıcı oturum tokenı
+kullanılmaz. Değeri Git'e, tarayıcıya veya loga yazmayın. Tanımsızsa makine API'si
+kapalıdır. `.env` kanonik kopyasına aynı panel değerleri güvenli biçimde işlenir;
+uygulama `.env`'i otomatik yüklemez. Admin tarafı için `guncelleme.md` §8a'daki
+FAZ 10 ekini de uygulayın. Uzak URL/env veya `live` modu yoktur.
+Rehber: `docs/GOZETIM-PORTALI-FAZ10-TESLIM.md`. Bu ek yeni paket/canlı dağıtım değildir.
+
 **Opsiyonel — SMTP e-posta bildirimleri (R5):** cPanel → Email Accounts ile
 `portal@alanadiniz.com` hesabı açın ve panele şu satırları ekleyin:
 

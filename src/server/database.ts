@@ -1214,6 +1214,57 @@ export class SQLiteStore {
         INSERT OR IGNORE INTO schema_migrations VALUES(8,datetime('now'));
       `);
     }
+    if (this.role === 'inspection') {
+      // Phase 10: isolated integration ledger. Legacy domain outbox is not marked
+      // delivered by a TEST ONLY mock adapter. No other portal DB is attached.
+      this.db.exec(`
+        CREATE TABLE IF NOT EXISTS inspection_integration_inbox(
+          id TEXT PRIMARY KEY, source TEXT NOT NULL, event_id TEXT NOT NULL, idempotency_key TEXT NOT NULL,
+          aggregate_id TEXT NOT NULL, sequence INTEGER NOT NULL, envelope TEXT NOT NULL, content_sha256 TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'received' CHECK(status IN ('received','applied','rejected')),
+          request_id TEXT REFERENCES inspection_requests(id), edit_version INTEGER NOT NULL DEFAULT 0,
+          test_only INTEGER NOT NULL, received_at TEXT NOT NULL, decided_at TEXT, decided_by TEXT,
+          UNIQUE(source,event_id), UNIQUE(source,idempotency_key), UNIQUE(source,aggregate_id,sequence));
+        CREATE TABLE IF NOT EXISTS inspection_integration_mappings(
+          id TEXT PRIMARY KEY, source TEXT NOT NULL, external_id TEXT NOT NULL, local_request_id TEXT NOT NULL REFERENCES inspection_requests(id),
+          inbox_id TEXT NOT NULL REFERENCES inspection_integration_inbox(id), created_at TEXT NOT NULL,
+          UNIQUE(source,external_id), UNIQUE(inbox_id));
+        CREATE TABLE IF NOT EXISTS inspection_integration_outbox(
+          id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('request','quote','work_order','operation','report')),
+          entity_id TEXT NOT NULL, company_id TEXT, request_id TEXT REFERENCES inspection_requests(id),
+          work_order_id TEXT REFERENCES inspection_work_orders(id), source_event_id TEXT REFERENCES inspection_outbox_events(id),
+          envelope TEXT NOT NULL, content_sha256 TEXT NOT NULL, idempotency_key TEXT NOT NULL UNIQUE,
+          status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','in_flight','retry','delivered_mock','dead_letter','cancelled')),
+          attempts INTEGER NOT NULL DEFAULT 0, cycle_attempts INTEGER NOT NULL DEFAULT 0, next_attempt_at TEXT NOT NULL,
+          lease_until TEXT, lease_token TEXT, last_error TEXT, receipt_id TEXT,
+          scenario TEXT NOT NULL DEFAULT 'success' CHECK(scenario IN ('success','retry_once','reject','ack_lost_once')),
+          test_only INTEGER NOT NULL, edit_version INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          UNIQUE(kind,entity_id,content_sha256));
+        CREATE TABLE IF NOT EXISTS inspection_integration_keys(
+          idempotency_key TEXT PRIMARY KEY, outbox_id TEXT NOT NULL REFERENCES inspection_integration_outbox(id) ON DELETE CASCADE,
+          request_sha256 TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_insp_integration_queue ON inspection_integration_outbox(status,next_attempt_at,created_at);
+        CREATE INDEX IF NOT EXISTS idx_insp_integration_scope ON inspection_integration_outbox(company_id,work_order_id,request_id);
+        CREATE TABLE IF NOT EXISTS inspection_integration_attempts(
+          id TEXT PRIMARY KEY, outbox_id TEXT NOT NULL REFERENCES inspection_integration_outbox(id) ON DELETE CASCADE,
+          attempt INTEGER NOT NULL, lease_token TEXT NOT NULL, started_at TEXT NOT NULL, finished_at TEXT, outcome TEXT, error_code TEXT,
+          UNIQUE(outbox_id,attempt));
+        CREATE TABLE IF NOT EXISTS inspection_integration_mock_receipts(
+          id TEXT PRIMARY KEY, outbox_id TEXT NOT NULL UNIQUE REFERENCES inspection_integration_outbox(id) ON DELETE CASCADE,
+          content_sha256 TEXT NOT NULL, received_at TEXT NOT NULL, test_only INTEGER NOT NULL CHECK(test_only=1));
+        CREATE TABLE IF NOT EXISTS inspection_integration_history(
+          id TEXT PRIMARY KEY, inbox_id TEXT REFERENCES inspection_integration_inbox(id) ON DELETE CASCADE,
+          outbox_id TEXT REFERENCES inspection_integration_outbox(id) ON DELETE CASCADE,
+          action TEXT NOT NULL, actor TEXT NOT NULL, note TEXT NOT NULL, created_at TEXT NOT NULL);
+        CREATE TRIGGER IF NOT EXISTS insp_integration_outbox_immutable BEFORE UPDATE OF kind,entity_id,company_id,request_id,work_order_id,source_event_id,envelope,content_sha256,idempotency_key,scenario,test_only,created_by,created_at ON inspection_integration_outbox
+          BEGIN SELECT RAISE(ABORT,'Integration envelope is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS insp_integration_inbox_immutable BEFORE UPDATE OF source,event_id,idempotency_key,aggregate_id,sequence,envelope,content_sha256,test_only,received_at ON inspection_integration_inbox
+          BEGIN SELECT RAISE(ABORT,'Integration inbox content is immutable'); END;
+        CREATE TRIGGER IF NOT EXISTS insp_integration_history_immutable BEFORE UPDATE ON inspection_integration_history
+          BEGIN SELECT RAISE(ABORT,'Integration history is immutable'); END;
+        INSERT OR IGNORE INTO schema_migrations VALUES(9,datetime('now'));
+      `);
+    }
     if (this.role === 'uretici' || this.role === 'hizmet') {
       // İş portalı çekirdek şeması (P0 iskelet — Talep 28): sector'lu companies + records(audit).
       // Sektör-bazlı iş tabloları P1/P2 göçleriyle eklenir (her DB kendi schema_migrations'ını tutar).

@@ -279,6 +279,19 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 
 ### 8a) Subdomain klasörüne ikinci kurulum (ayrı klasör, ortak veri)
 
+**FAZ 10 — ADMIN kanonik env eki:** cPanel admin uygulaması ve güvenli `.env`
+kopyasında üretim için `INSPECTION_INTEGRATION_MODE=disabled` kullanılır. Yalnız
+izole TEST ONLY testinde `mock` seçilir. Ayrı `INSPECTION_INTEGRATION_TOKEN`
+gerekiyorsa gizli 32–512 UTF-8 byte Bearer değeri olarak tanımlanır; yoksa makine
+API'si kapalıdır. Portal oturum tokenı bu amaçla kullanılmaz. Değeri loga/Git'e/
+tarayıcıya koymayın; bu rehbere gerçek sır yazmayın. `.env` runtime tarafından
+kendiliğinden yüklenmez: panel env'iyle birebir güvenli kanonik kayıttır. ANA tarafı
+`docs/DEPLOY-GUZELHOSTIN.md` §5.4 ekinden yönetilir. Gerçek uzak EXIMERA URL'si ve
+canlı adaptör henüz yoktur; `delivered_mock` gerçek teslim/onay değildir.
+`docs/GOZETIM-PORTALI-FAZ10-TESLIM.md` sözleşme/test rehberidir. Aşağıdaki eski
+paket FAZ 8/9/10 içermez; bu çalışmada yeni ZIP veya canlı dağıtım yapılmadı.
+
+
 > Aynı zip İKİ klasöre açılır: `public_html/eximerasupply` (ana, public) ve
 > `public_html/mustafakadiradmin` (admin). İki Setup Node.js App farklı startup
 > dosyasıyla aynı kodu farklı modda çalıştırır. Veritabanı TEK: admin klasöründeki

@@ -1,3 +1,4 @@
+import {phase10Manifest,removePhase10} from './inspection-demo-phase10.mjs';
 /** Isolated HTTP/router+DB tests. Stubbed authentication ONLY in this disposable
  * test harness, never mounted by the application. Live auth tested separately. */
 import assert from "node:assert/strict";
@@ -44,6 +45,7 @@ try {
     storageRoot: root + "/storage",
   });
   const { db } = ctx;
+  if (phase10Manifest(db)) removePhase10(ctx);
   if (phase9Manifest(db)) removePhase9(ctx);
   const before = snapshot(db),
     fk = db.prepare("PRAGMA foreign_key_check").all();

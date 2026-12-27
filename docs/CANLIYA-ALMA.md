@@ -1,5 +1,8 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
+> **FAZ 10 paket uyarısı:** API sözleşmesi/inbox/outbox/TEST ONLY mock teslimi `docs/GOZETIM-PORTALI-FAZ10-TESLIM.md` içindedir. Mevcut hosting paketi FAZ 8/9/10 içermez. Bu çalışmada yeni ZIP üretilmedi, canlı dağıtım yapılmadı. Gerçek EXIMERA uzak adaptörü bağlı değildir.
+
+
 > **Çalışma dalı / paket ayrımı:** Gözetim Faz 9 operasyon takibi/bildirim/görev kodu ve demo rehberi `docs/GOZETIM-PORTALI-FAZ9-TESLIM.md`; Faz 8 rapor/PDF/sürüm/EXIMERA onayı kodu ve demo rehberi `docs/GOZETIM-PORTALI-FAZ8-TESLIM.md` içinde teslim edilmiştir. Aşağıdaki mevcut **v61.21 paket SHA/parçaları Faz 8 veya Faz 9 içermez**; bu takip çalışmasında paket yeniden üretilmedi ve canlıya dağıtım yapılmadı. Aktif demo içeren DB'den paket üretimi engellenir; yeni paket için temiz paketleme kopyası gerekir.
 
 

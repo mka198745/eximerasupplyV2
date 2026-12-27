@@ -15,7 +15,7 @@ import {
 
 type Row = Record<string, any>;
 interface Session { username: string; companyId: string | null; internal: boolean }
-class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
+export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 function fail(status: number, message: string): never { throw new ApiError(status, message); }
 function store() {
   const s = getInspectionStore();
@@ -56,7 +56,7 @@ function event(id: string, event: string, key: string, payload: Row) {
   store().db.prepare('INSERT INTO inspection_outbox_events(id,event,entity_type,entity_id,payload,idempotency_key,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(randomUUID(), event, 'inspection_request', id, JSON.stringify(payload), key, now());
 }
-function requestData(b: Row, catalog: Set<string>) {
+export function requestData(b: Row, catalog: Set<string>) {
   const r: Row = {};
   for (const k of Object.keys(REQUEST_TEXT_FIELDS)) r[k] = text(b[k], ['scope_summary','product_desc','special_instructions'].includes(k) ? 4000 : 500);
   for (const k of Object.keys(REQUEST_DATE_FIELDS)) r[k] = day(b[k]);
@@ -116,6 +116,25 @@ function validFile(file: Express.Multer.File) {
 function vault() { const dir=path.resolve(process.cwd(),'storage','inspection','requests');mkdirSync(dir,{recursive:true,mode:0o700});return dir; }
 function filePath(ref: string) { if(path.basename(ref)!==ref) fail(404,'Dosya bulunamadı.');return path.join(vault(),ref); }
 
+/** Caller owns the synchronous SQLite transaction. Shared by local admin and
+ * explicitly reviewed integration inbox; never assigns/sends/approves a request. */
+export function insertInspectionRequestDraft(data:Row,actor:string) {
+ const db=store().db,id=randomUUID(),at=now();
+      const year=new Date().getUTCFullYear();const key=`INSP-${year}`;
+      // İlk sayaç, önceden mevcut bu yılın numaralarından devam eder.
+      const max=Number((db.prepare('SELECT COALESCE(MAX(CAST(SUBSTR(request_no,-6) AS INTEGER)),0) n FROM inspection_requests WHERE request_no LIKE ?').get(`EXM-INSP-${year}-%`) as Row).n);
+      db.prepare('INSERT OR IGNORE INTO inspection_number_sequences(sequence_key,next_value) VALUES(?,?)').run(key,max+1);
+      const n=Number((db.prepare('SELECT next_value FROM inspection_number_sequences WHERE sequence_key=?').get(key) as Row).next_value);
+      if(n>999999) fail(409,'Yıllık talep numarası sınırına ulaşıldı.');
+      db.prepare('UPDATE inspection_number_sequences SET next_value=next_value+1 WHERE sequence_key=?').run(key);
+      const no=`EXM-INSP-${year}-${String(n).padStart(6,'0')}`;
+      const fields=['id','request_no','status','created_by','created_at',...Object.keys(data)];
+      db.prepare(`INSERT INTO inspection_requests(${fields.join(',')}) VALUES(${fields.map(()=>'?').join(',')})`).run(id,no,'draft',actor,at,...Object.values(data));
+      trace(id,actor,'request.created','Talep taslağı oluşturuldu.',null);
+      event(id,'request.created',`request.created:${id}`,{requestId:id,requestNo:no});return {id,request_no:no,status:'draft'};
+
+}
+
 export function installInspectionRequests(router: Router, auth: RequestHandler, internal: RequestHandler, services: [string, string][]) {
   const catalog=new Set(services.map(([key]) => key));
   router.get('/request-catalog',auth,wrap((_req,res)=>{ res.json({services,types:REQUEST_TYPES,categories:REQUEST_DOCUMENT_CATEGORIES}); }));
@@ -148,21 +167,7 @@ export function installInspectionRequests(router: Router, auth: RequestHandler, 
     res.json({entries,total,page,pageSize:size});
   }));
   router.post('/admin/requests',auth,internal,wrap((req,res)=>{
-    const data=requestData(req.body||{},catalog);const s=store(),db=s.db,id=randomUUID(),at=now();
-    const requestNo=s.transaction(()=>{
-      const year=new Date().getUTCFullYear();const key=`INSP-${year}`;
-      // İlk sayaç, önceden mevcut bu yılın numaralarından devam eder.
-      const max=Number((db.prepare('SELECT COALESCE(MAX(CAST(SUBSTR(request_no,-6) AS INTEGER)),0) n FROM inspection_requests WHERE request_no LIKE ?').get(`EXM-INSP-${year}-%`) as Row).n);
-      db.prepare('INSERT OR IGNORE INTO inspection_number_sequences(sequence_key,next_value) VALUES(?,?)').run(key,max+1);
-      const n=Number((db.prepare('SELECT next_value FROM inspection_number_sequences WHERE sequence_key=?').get(key) as Row).next_value);
-      if(n>999999) fail(409,'Yıllık talep numarası sınırına ulaşıldı.');
-      db.prepare('UPDATE inspection_number_sequences SET next_value=next_value+1 WHERE sequence_key=?').run(key);
-      const no=`EXM-INSP-${year}-${String(n).padStart(6,'0')}`;
-      const fields=['id','request_no','status','created_by','created_at',...Object.keys(data)];
-      db.prepare(`INSERT INTO inspection_requests(${fields.join(',')}) VALUES(${fields.map(()=>'?').join(',')})`).run(id,no,'draft',session(res).username,at,...Object.values(data));
-      trace(id,session(res).username,'request.created','Talep taslağı oluşturuldu.',null);
-      event(id,'request.created',`request.created:${id}`,{requestId:id,requestNo:no});return no;
-    });res.status(201).json({id,request_no:requestNo,status:'draft'});
+    const data=requestData(req.body||{},catalog);const result=store().transaction(()=>insertInspectionRequestDraft(data,session(res).username));res.status(201).json(result);
   }));
   router.get('/admin/requests/:id',auth,internal,wrap((req,res)=>{res.json(detail(uuid(req),true,session(res)));}));
   router.patch('/admin/requests/:id',auth,internal,wrap((req,res)=>{

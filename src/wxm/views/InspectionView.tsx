@@ -1,21 +1,12 @@
+import { InspectionAdminOverview, type InspectionAdminOverviewData } from '../components/InspectionAdminOverview';
+import { ADMIN_INSPECTION_TABS, type InspectionAdminTab } from '../components/InspectionAdminChrome';
 import { InspectionIntelligence } from '../../components/portal/InspectionIntelligence';
 import { InspectionIntegration } from '../../components/portal/InspectionIntegration';
 import { InspectionTracking } from '../../components/portal/InspectionTracking';
-/**
- * Gözetim Portalı — EXIMERA Admin görünümü (v61.14, FAZ 2 — Onboarding tamamlama)
- *
- * Master §24.2 modülü: bağımsız eximera-inspection.db'yi /api/inspection/* üzerinden
- * yönetir (DB'ye doğrudan sorgu yok). Sekmeler: Özet · Firmalar · Kullanıcılar ·
- * Denetim İzleri · Ayarlar.
- * FAZ 2 ekleri: firma düzenleme, hizmet bölgesi ekle/sil (§5.3), sertifika ekle/sil +
- * doğrulama (§5.4), yetkinlik doğrulama bayrakları (§5.2), firma listesi seçim filtreleri
- * (§8.1 zemini: hizmet/ülke/doğrulanmış sertifika), kullanıcı parolası sıfırlama,
- * self-service başvuru anahtarı (§5 — varsayılan KAPALI, otomatik onay YASAK).
- * Talepler/teklifler/iş emirleri/operasyon/rapor sekmeleri Faz 3+ ile eklenir.
- */
+/** Internal inspection administration. The scoped chrome/overview is visual
+ * only: existing API/RBAC, firm onboarding, operational modules and explicit
+ * EXIMERA approval gates remain authoritative. No direct database access. */
 import { InspectionReports } from '../../components/portal/InspectionReports';
-import { InspectionPhase8Guide } from '../../components/portal/InspectionPhase8Guide';
-import { InspectionPhase7Guide } from '../../components/portal/InspectionPhase7Guide';
 import { InspectionQuality } from '../../components/portal/InspectionQuality';
 import { InspectionFieldOperations } from '../../components/portal/InspectionFieldOperations';
 import { InspectionWorkOrders } from '../../components/portal/InspectionWorkOrders';
@@ -23,17 +14,12 @@ import { InspectionQuotes } from '../../components/portal/InspectionQuotes';
 import { InspectionRequests } from '../../components/portal/InspectionRequests';
 import { useState, useEffect, useCallback } from 'react';
 import {
-  ClipboardCheck, Building2, Users, History, Settings, Plus, RefreshCw,
-  Check, X, BadgeCheck, Trash2, MapPin, KeyRound, ToggleLeft,
+  Plus, RefreshCw,
+  Check, X, BadgeCheck, Trash2, MapPin, KeyRound,
 } from 'lucide-react';
 import { apiRequest } from '../../utils/databaseState';
 
-type Tab = 'ozet' | 'firmalar' | 'kullanicilar' | 'izler' | 'ayarlar' | 'talepler' | 'teklifler' | 'isemirleri' | 'saha' | 'kalite' | 'raporlar' | 'takip' | 'gorevler' | 'bildirimler' | 'entegrasyon' | 'zeka';
-const TABS: [Tab, string, typeof Building2][] = [
-  ['zeka','Karar Zekâsı ve Performans',ClipboardCheck], ['ozet', 'Özet', ClipboardCheck], ['takip','Operasyon Takibi',ClipboardCheck], ['entegrasyon','EXIMERA API Entegrasyonu',ClipboardCheck], ['gorevler','Görevler',ClipboardCheck], ['bildirimler','Bildirimler',ClipboardCheck], ['talepler', 'Gözetim Talepleri', ClipboardCheck], ['teklifler', 'Teklif Karşılaştırma', ClipboardCheck], ['isemirleri', 'İş Emirleri', ClipboardCheck], ['saha', 'Saha Operasyonları', ClipboardCheck], ['kalite','Numune ve Uygunsuzluklar',ClipboardCheck], ['raporlar','Raporlar ve Dokümanlar',ClipboardCheck], ['firmalar', 'Firmalar', Building2], ['kullanicilar', 'Kullanıcılar', Users],
-  ['izler', 'Denetim İzleri', History], ['ayarlar', 'Ayarlar', Settings],
-];
-
+type Tab = InspectionAdminTab;
 interface CompanyRow {
   id: string; code: string; name: string; legal_name: string | null; country: string | null; city: string | null;
   email: string | null; phone: string | null; contact_person: string | null; status: string; statusLabel: string;
@@ -41,12 +27,7 @@ interface CompanyRow {
   address: string | null; website: string | null; tax_no: string | null; trade_registry_no: string | null;
   notes: string | null; status_note: string | null;
 }
-interface Overview {
-  companies: { total: number; approved: number; byStatus: Record<string, number> }; usersTotal: number;
-  requests: { total: number }; workOrders: { total: number }; reports: { total: number };
-  auditRecent: { id: string; action: string; company_name: string | null; actor: string; created_at: string }[];
-  smtp: boolean; selfRegistration: string;
-}
+type Overview = InspectionAdminOverviewData;
 interface CompanyDetail {
   company: CompanyRow & { ops_manager: string | null; tech_manager: string | null; reporting_manager: string | null; founded_at: string | null };
   regions: { id: string; country: string | null; city: string | null; area_type: string; area_name: string }[];
@@ -91,12 +72,17 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [trackingWorkOrderId,setTrackingWorkOrderId]=useState('');
   const switchTab = (t: Tab) => { setTab(t); onTabChange?.(t); };
   useEffect(() => {
-    if (initialTab && ['ozet', 'firmalar', 'kullanicilar', 'izler', 'ayarlar', 'talepler', 'teklifler', 'isemirleri', 'saha', 'kalite', 'raporlar', 'takip', 'gorevler', 'bildirimler', 'entegrasyon', 'zeka'].includes(initialTab)) setTab(initialTab as Tab);
+    if (initialTab && ADMIN_INSPECTION_TABS.some(t=>t.id===initialTab)) setTab(initialTab as Tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
   const [flash, setFlash] = useState<{ text: string; kind: 'ok' | 'err' } | null>(null);
   const [ov, setOv] = useState<Overview | null>(null);
+  const [refreshing,setRefreshing] = useState(true);
+  const [overviewError,setOverviewError] = useState('');
+  const [online,setOnline] = useState(true);
+  useEffect(()=>{const update=()=>setOnline(navigator.onLine);update();window.addEventListener('online',update);window.addEventListener('offline',update);return()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};},[]);
+  useEffect(()=>{document.getElementById('inspection-admin-section-title')?.focus({preventScroll:true});document.getElementById('inspection-admin-content')?.scrollTo({top:0,behavior:'instant'});},[tab]);
   const [companies, setCompanies] = useState<CompanyRow[]>([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -123,9 +109,10 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
   const [certForm, setCertForm] = useState({ cert_no: '', issuer: '', scope: '', valid_until: '' });
 
   const load = useCallback(async () => {
-    try {
-      setOv(await apiRequest('/api/inspection/admin/overview') as unknown as Overview);
-    } catch (e) { setFlash({ text: e instanceof Error ? e.message : 'Özet alınamadı.', kind: 'err' }); }
+    setRefreshing(true);setOverviewError('');
+    try {setOv(await apiRequest('/api/inspection/admin/overview') as unknown as Overview);}
+    catch(e){setOv(null);setOverviewError(e instanceof Error?e.message:'Özet alınamadı.');}
+    finally{setRefreshing(false);}
   }, []);
   const loadCompanies = useCallback(async (f?: { svc?: string; ctry?: string; ver?: boolean }) => {
     try {
@@ -243,80 +230,15 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
     await loadSettings();
   }, 'Ayar kaydedildi.');
 
-  const selfRegOn = (settings.find(s => s.key === 'onboarding.self_registration')?.value || ov?.selfRegistration || 'off') === 'on';
-
+  const activeTabMeta=ADMIN_INSPECTION_TABS.find(t=>t.id===tab);
   return (
-    <div className="space-y-5 select-none">
-      {/* Başlık */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="flex items-center gap-2 text-xl font-bold text-slate-900"><ClipboardCheck className="h-6 w-6 text-blue-700" /> Gözetim ve Sörvey Yönetimi</h2>
-          <p className="text-sm text-slate-500">Talep → teklif → iş emri → saha → numune / CoC / laboratuvar → uygunsuzluk / faaliyet → rapor / PDF / onay → operasyon takibi → EXIMERA API → karar zekâsı · Faz 11</p>
-        </div>
-        <button className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold hover:bg-slate-50" onClick={() => void load()}><RefreshCw className="h-4 w-4" /> Yenile</button>
-      </div>
-
-      {flash && <div className={`rounded-lg border px-4 py-2 text-sm ${flash.kind === 'ok' ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-800'}`}>{flash.text}</div>}
-
-      {/* Özet */}
-      {tab === 'ozet' && ov && (
-        <div className="space-y-4">
-          <button className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={()=>switchTab('zeka')}><strong>Faz 11 · Karar Zekâsını Aç</strong><p className="mt-1 text-sm">Firma performansı, operasyon analitiği ve açıklanabilir rapor/belge kontrolleri.</p></button>
-          <button className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={()=>switchTab('entegrasyon')}><strong>Faz 10 · EXIMERA Entegrasyonunu Aç</strong><p className="mt-1 text-sm">API sözleşmesi, aktarım kuyruğu ve TEST ONLY mock alındıları.</p></button>
-          <button className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left" onClick={()=>switchTab('takip')}><strong>Faz 9 · Operasyon Takibini Aç</strong><p className="mt-1 text-sm">Dashboard, zaman çizelgesi, gecikme/belge uyarıları, bildirimler ve görevler.</p></button>
-          <InspectionPhase8Guide onOpen={()=>switchTab('raporlar')} />
-          <InspectionPhase7Guide onOpen={()=>switchTab('kalite')} />
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {([
-              ['Gözetim Firması', ov.companies.total, `onaylı ${ov.companies.approved}`],
-              ['Portal Kullanıcısı', ov.usersTotal, 'insp_* rolleri'],
-              ['Gözetim Talebi', ov.requests.total, 'Taslak / gönderilmiş talepler'],
-              ['İş Emri / Rapor', ov.workOrders.total + ov.reports.total, `wo ${ov.workOrders.total} · rapor ${ov.reports.total}`],
-            ] as [string, number, string][]).map(([label, v, sub]) => (
-              <div key={label} className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-                <p className="text-xs font-medium text-slate-500">{label}</p>
-                <p className="mt-1 text-2xl font-bold text-slate-900">{v}</p>
-                <p className="text-xs text-slate-400">{sub}</p>
-              </div>
-            ))}
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm font-semibold text-slate-700">Self-service başvuru kabulü (master §5)</p>
-                <p className="text-xs text-slate-400">{selfRegOn ? 'AÇIK — firmalar /api/inspection/register ile başvurur; kayıt OTOMATİK ONAYLANMAZ (submitted).' : 'KAPALI — firmalar yalnız EXIMERA iç birimi tarafından eklenir.'}</p>
-              </div>
-              <button
-                onClick={() => saveSetting('onboarding.self_registration', selfRegOn ? 'off' : 'on')}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold ${selfRegOn ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600'}`}
-              >
-                <ToggleLeft className="h-4 w-4" /> {selfRegOn ? 'Açık — kapat' : 'Kapalı — aç'}
-              </button>
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="mb-2 text-sm font-semibold text-slate-700">Firma durum dağılımı</p>
-            <div className="flex flex-wrap gap-2">
-              {Object.entries(ov.companies.byStatus).length === 0 && <p className="text-sm text-slate-400">Firma kaydı yok — "Firmalar" sekmesinden ekleyin.</p>}
-              {Object.entries(ov.companies.byStatus).map(([st, c]) => (
-                <span key={st} className={`text-xs font-bold px-2.5 py-1 rounded-full border ${chipCls(st)}`}>{st}: {c}</span>
-              ))}
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="mb-2 text-sm font-semibold text-slate-700">Son denetim izleri</p>
-            {ov.auditRecent.length === 0 ? <p className="text-sm text-slate-400">Kayıt yok.</p> : (
-              <ul className="space-y-1.5">
-                {ov.auditRecent.map(a => (
-                  <li key={a.id} className="text-xs text-slate-600"><span className="font-bold text-slate-800">{a.action}</span> · {a.company_name || '—'} · {a.actor} · {dt(a.created_at)}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <p className="text-xs text-slate-400">Numune/laboratuvar ve uygunsuzluklar ilgili sekmededir. Rapor/PDF/revizyon ve EXIMERA onayı Raporlar ve Dokümanlar sekmesindedir; performans sonraki fazdadır (master §28 faz planı).</p>
-        </div>
-      )}
-
+    <div className="ia-view">
+      <div className="ia-page-heading"><div><p className="ia-breadcrumb">Yönetim merkezi <span>/</span> Gözetim <span>/</span> <strong>{activeTabMeta?.label}</strong></p><h1 className="ia-module-title">Gözetim ve Sörvey Yönetimi</h1><h2 id="inspection-admin-section-title" tabIndex={-1}>{activeTabMeta?.label}</h2><p className="ia-page-description">{activeTabMeta?.description}</p></div><button className="ia-button ia-button-secondary" disabled={refreshing} onClick={()=>void load()}><RefreshCw size={15} className={refreshing?'animate-spin':''}/> Yenile</button></div>
+      {!online&&<p role="status" className="ia-offline">Çevrimdışısınız. Görünen kayıtlar güncel olmayabilir; işlemler için bağlantınızı kontrol edin.</p>}
+      {overviewError&&<div role="alert" className="ia-error">{overviewError}</div>}
+      {flash&&<div role={flash.kind==='err'?'alert':'status'} className={`rounded-lg border px-4 py-2 text-sm ${flash.kind==='ok'?'border-emerald-200 bg-emerald-50 text-emerald-800':'border-red-200 bg-red-50 text-red-800'}`}>{flash.text}</div>}
+      {tab==='ozet'&&refreshing&&<p role="status" className="ia-loading"><RefreshCw size={16} className="animate-spin"/> Yönetim özeti güncelleniyor…</p>}
+      {tab==='ozet'&&ov&&<InspectionAdminOverview data={ov} onNavigate={switchTab}/>}
       {tab === 'talepler' && <InspectionRequests internal onChanged={() => { void load(); }} />}
       {tab==='zeka' && <InspectionIntelligence internal onNavigate={(target,id)=>{if(target==='raporlar'){setReportWorkOrderId(id);switchTab('raporlar');}else if(target==='kalite'){setQualityWorkOrderId(id);switchTab('kalite');}else if(target==='gorevler')switchTab('gorevler');else {setTrackingWorkOrderId(id);switchTab('isemirleri');}}} />}
       {tab==='entegrasyon' && <InspectionIntegration internal onRequest={()=>switchTab('talepler')} />}
@@ -562,7 +484,7 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {/* Denetim İzleri */}
       {tab === 'izler' && (
         <div className="space-y-3">
-          <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <div className="rounded-xl border border-slate-200 bg-white shadow-sm overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b border-slate-200 text-left text-xs uppercase tracking-wide text-slate-400">
                 <th className="px-4 py-2.5">Zaman</th><th className="px-4 py-2.5">İşlem</th><th className="px-4 py-2.5">Firma</th><th className="px-4 py-2.5">Kim</th><th className="px-4 py-2.5">Yük</th>
@@ -593,28 +515,29 @@ export function InspectionView({ initialTab, onTabChange }: { initialTab?: strin
       {tab === 'ayarlar' && (
         <div className="space-y-3">
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-2">
-            <p className="text-sm font-bold text-slate-800">Varsayılanlar (inspection_settings)</p>
+            <p className="text-sm font-bold text-slate-800">Çalışma ayarları</p>
             {settings.map(s => (
-              <div key={s.key} className="flex items-center gap-2">
-                <span className="text-xs font-mono text-slate-500 w-56">{s.key}</span>
-                <SettingInput initial={s.value} onSave={v => saveSetting(s.key, v)} />
+              <div key={s.key} className="ia-setting-row">
+                <label htmlFor={`ia-setting-${s.key}`} className="text-xs font-mono text-slate-600">{s.key}</label>
+                <SettingInput id={`ia-setting-${s.key}`} initial={s.value} onSave={v => saveSetting(s.key, v)} />
               </div>
             ))}
-            <p className="text-[11px] text-slate-400">Ayar anahtarları koddaki beyaz listeyle sınırlıdır (SETTABLE_KEYS) — master §26 güvenlik kuralı. onboarding.self_registration: 'off' → başvuru kapalı, 'on' → başvuru açılır ama otomatik onay YASAK.</p>
+            <p className="text-[11px] text-slate-400">Yalnız izin verilen ayarlar güncellenebilir. onboarding.self_registration: 'off' başvuruyu kapatır; 'on' başvuruyu açar, otomatik onay vermez.</p>
           </div>
         </div>
       )}
+      <footer className="ia-footer"><span>EXIMERA <span>Gözetim & Sörvey Yönetimi</span></span><span>İç birim çalışma alanı · Yetkili erişim</span></footer>
     </div>
   );
 }
 
-function SettingInput({ initial, onSave }: { initial: string; onSave: (v: string) => void }) {
+function SettingInput({ id, initial, onSave }: { id:string; initial: string; onSave: (v: string) => void }) {
   const [v, setV] = useState(initial);
   const [dirty, setDirty] = useState(false);
   useEffect(() => { setV(initial); setDirty(false); }, [initial]);
   return (
     <>
-      <input value={v} onChange={e => { setV(e.target.value); setDirty(true); }} className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+      <input id={id} value={v} onChange={e => { setV(e.target.value); setDirty(true); }} className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
       <button disabled={!dirty} onClick={() => onSave(v)} className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white disabled:opacity-40">Kaydet</button>
     </>
   );

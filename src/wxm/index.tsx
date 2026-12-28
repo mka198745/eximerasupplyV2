@@ -2,6 +2,7 @@ import { databaseState, flushDatabaseState } from '../utils/databaseState';
 import { useState, useEffect } from 'react';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
+import { InspectionAdminNavigation, InspectionAdminHeader } from './components/InspectionAdminChrome';
 import { DashboardView } from './views/DashboardView';
 import { HeaderFooterBuilderView } from './views/HeaderFooterBuilderView';
 import { MediaLibraryView } from './views/MediaLibraryView';
@@ -340,13 +341,15 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
   };
 
   const activeTheme = themes.find((t) => t.id === activeThemeId) || themes[0];
+  const navigateInspection = (tab:string) => {setActiveInspectionTab(tab);setInspectionMenuOpen(false);requestAnimationFrame(()=>{document.getElementById('inspection-admin-section-title')?.focus({preventScroll:true});document.getElementById('inspection-admin-content')?.scrollTo({top:0,behavior:'instant'});});};
+
 
   return (
-    <div className="flex bg-slate-50 dark:bg-slate-950 h-screen overflow-hidden text-slate-800 dark:text-slate-100">
-      {/* Gözetim mobil yüzünde sidebar içerik alanını daraltmaz; diğer modüller değişmez. */}
-      {activeView === 'inspection_portal' && inspectionMenuOpen && <button aria-label="Gözetim admin menüsünü kapat" className="fixed inset-0 z-40 bg-slate-950/40 md:hidden" onClick={() => setInspectionMenuOpen(false)} />}
-      <div className={activeView === 'inspection_portal' ? (inspectionMenuOpen ? 'fixed inset-y-0 left-0 z-50 md:static md:z-auto' : 'hidden md:block') : 'contents'}>
-      {activeView === 'inspection_portal' && inspectionMenuOpen && <button className="absolute right-2 top-2 z-50 rounded-lg border bg-white px-2 py-1 text-xs md:hidden" onClick={() => setInspectionMenuOpen(false)}>Kapat</button>}
+    <div id={activeView==='inspection_portal'?'inspection-admin-shell':undefined} className="flex bg-slate-50 dark:bg-slate-950 h-screen overflow-hidden text-slate-800 dark:text-slate-100">
+      {activeView==='inspection_portal' ? <>
+        <a className="ia-skip-link" href="#inspection-admin-content">Gözetim içeriğine geç</a>
+        <InspectionAdminNavigation activeTab={activeInspectionTab} onTab={navigateInspection} open={inspectionMenuOpen} onOpenChange={setInspectionMenuOpen} onBack={()=>{setInspectionMenuOpen(false);setActiveView('dashboard');}} onExit={onExit}/>
+      </> : (
       <Sidebar
         activeView={activeView}
         setActiveView={setActiveView}
@@ -365,17 +368,15 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         activeInspectionTab={activeInspectionTab}
         setActiveInspectionTab={(tab) => { setActiveInspectionTab(tab); setInspectionMenuOpen(false); }}
       />
-      </div>
+      )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        {activeView === 'inspection_portal' && <button className="shrink-0 border-b border-slate-200 bg-white px-4 py-3 text-left text-sm font-bold md:hidden" aria-expanded={inspectionMenuOpen} onClick={() => setInspectionMenuOpen(true)}>Gözetim Yönetim Menüsü</button>}
-        {/* Top bar controls */}
-        <TopBar
-          onOpenProfile={() => setIsAdminProfileOpen(true)}
-        />
+        {/* Only the internal inspection workspace uses the dedicated chrome. */}
+        {activeView==='inspection_portal' ? <InspectionAdminHeader onMenu={()=>setInspectionMenuOpen(true)} menuOpen={inspectionMenuOpen} onProfile={()=>setIsAdminProfileOpen(true)} onNotifications={()=>navigateInspection('bildirimler')}/> : <TopBar onOpenProfile={() => setIsAdminProfileOpen(true)} />}
+
 
         {/* Core view layout viewport */}
-        <main className={activeView === 'inspection_portal' ? "flex-1 min-w-0 overflow-y-auto p-3 md:p-8 max-w-7xl w-full mx-auto" : "flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto"}>
+        <main id={activeView==='inspection_portal'?'inspection-admin-content':undefined} tabIndex={activeView==='inspection_portal'?-1:undefined} className={activeView === 'inspection_portal' ? "ia-main flex-1 min-w-0 overflow-y-auto w-full" : "flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto"}>
           {activeView === 'dashboard' && (
             <DashboardView logs={logs} onQuickAction={setActiveView} />
           )}

@@ -194,7 +194,7 @@ try {
         .getByRole("button", { name: "Gözetim Portalı", exact: false })
         .click();
       await admin
-        .getByRole("button", { name: "Faz 8 Raporlarını Aç", exact: true })
+        .locator(".ia-module").filter({hasText:"Raporlar ve Dokümanlar"})
         .click();
       await admin
         .getByRole("button")

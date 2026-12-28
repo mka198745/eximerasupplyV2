@@ -227,18 +227,8 @@ try {
       await admin
         .getByRole("button", { name: "Gözetim Portalı", exact: false })
         .click();
-      await admin
-        .getByRole("heading", {
-          name: "Numuneden düzeltici faaliyete",
-          exact: true,
-        })
-        .waitFor();
-      await admin
-        .getByRole("button", {
-          name: "Faz 7 Kalite Kayıtlarını Aç",
-          exact: true,
-        })
-        .click();
+      await admin.getByRole("heading",{name:"Yönetim araçlarına hızlı erişim",exact:true}).waitFor();
+      await admin.locator(".ia-module").filter({hasText:"Numune ve Uygunsuzluklar"}).click();
       await admin
         .getByRole("button")
         .filter({ hasText: wo("03").wo_no })

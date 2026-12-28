@@ -217,7 +217,7 @@ try {
         await p
           .getByRole("button", { name: "Gözetim Portalı", exact: false })
           .click();
-      if(internal) await p.getByRole('button',{name:'Faz 9 · Operasyon Takibini Aç',exact:false}).click();
+      if(internal) await p.locator('.ia-module').filter({hasText:'Operasyon Takibi'}).click();
       else await p.locator('.ic-module').filter({hasText:'Operasyon Takibi'}).click();
       await p
         .getByRole("heading", { name: "Operasyon Takibi · Faz 9", exact: true })

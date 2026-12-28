@@ -688,7 +688,8 @@ try {
     const ui = await job("UI"),
       firm = await page(ut[0], "/gozetimportali");
     await firm
-      .getByRole("button", { name: "Faz 8 Raporlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Raporlar ve Dokümanlar" })
       .click();
     await firm
       .getByLabel("Rapor İş Emri", { exact: true })
@@ -864,7 +865,8 @@ try {
     assert(approvedDownload.suggestedFilename().includes("TEST-ONLY"));
     const ro = await page(ut[1], "/gozetimportali");
     await ro
-      .getByRole("button", { name: "Faz 8 Raporlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Raporlar ve Dokümanlar" })
       .click();
     await ro.getByRole("button").filter({ hasText: created.report_no }).click();
     assert.equal(

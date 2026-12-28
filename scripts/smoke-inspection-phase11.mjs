@@ -166,12 +166,8 @@ try {
         await page
           .getByRole("button", { name: "Gözetim Portalı", exact: false })
           .click();
-      await page
-        .getByRole("button", {
-          name: "Faz 11 · Karar Zekâsını Aç",
-          exact: false,
-        })
-        .click();
+      if(internal) await page.getByRole('button',{name:'Faz 11 · Karar Zekâsını Aç',exact:false}).click();
+      else await page.locator('.ic-module').filter({hasText:'Karar Zekâsı ve Performans'}).click();
       const region = page.getByRole("region", {
         name: "Faz 11 karar zekâsı ve performans",
       });

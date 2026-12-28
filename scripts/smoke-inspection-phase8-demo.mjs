@@ -146,7 +146,8 @@ try {
     }
     const firm = await page(tokens.yonetici, "/gozetimportali");
     await firm
-      .getByRole("button", { name: "Faz 8 Raporlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Raporlar ve Dokümanlar" })
       .click();
     await firm.getByRole("button").filter({ hasText: a[2].report_no }).click();
     await firm
@@ -177,7 +178,8 @@ try {
     assert(download.suggestedFilename().includes("TEST-ONLY"));
     const ro = await page(tokens.izleyici, "/gozetimportali");
     await ro
-      .getByRole("button", { name: "Faz 8 Raporlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Raporlar ve Dokümanlar" })
       .click();
     await ro.getByRole("button").filter({ hasText: a[0].report_no }).click();
     assert.equal(

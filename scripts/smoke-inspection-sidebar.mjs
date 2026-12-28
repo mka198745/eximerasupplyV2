@@ -53,7 +53,7 @@ try {
  const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/gozetimportali');
  const nav=page.getByRole('navigation',{name:'Gözetim portalı menüsü',exact:true});
- await nav.waitFor();await page.getByText('Firma kayıtlarınız artık ayrı sekmelerde').waitFor();
+ await nav.waitFor();await page.getByRole('heading',{name:'Süreçlerinize hızlı erişim',exact:true}).waitFor();
  for(const label of ['Firma Profilim','Yetkinliklerim','Hizmet Bölgelerim','Sertifikalarım','Gözetim Taleplerim','Firma Kullanıcıları','Bildirimler','Denetim İzleri','Özet']) {
   await nav.getByRole('button',{name:label,exact:true}).click();
   await page.getByRole('heading',{name:label,exact:true,level:2}).waitFor();
@@ -80,10 +80,10 @@ try {
  const readContext=await browser.newContext();
  await readContext.addInitScript(token=>localStorage.setItem('eximera_auth_token',token),tokens[1]);
  const rp=await readContext.newPage();await rp.goto(base+'/gozetimportali');
- await rp.getByText('Firma kayıtlarınız artık ayrı sekmelerde').waitFor();assert.equal(await rp.getByRole('button',{name:'Firma Kullanıcıları',exact:true}).count(),0);
+ await rp.getByRole('heading',{name:'Süreçlerinize hızlı erişim',exact:true}).waitFor();assert.equal(await rp.getByRole('button',{name:'Firma Kullanıcıları',exact:true}).count(),0);
  const emptyContext=await browser.newContext();
  await emptyContext.addInitScript(token=>localStorage.setItem('eximera_auth_token',token),tokens[2]);
- const ep=await emptyContext.newPage();await ep.goto(base+'/gozetimportali');await ep.getByText('Firma kayıtlarınız artık ayrı sekmelerde').waitFor();
+ const ep=await emptyContext.newPage();await ep.goto(base+'/gozetimportali');await ep.getByRole('heading',{name:'Süreçlerinize hızlı erişim',exact:true}).waitFor();
  await ep.getByRole('button',{name:'Sertifikalarım',exact:true}).click();await ep.getByText('Henüz sertifika veya akreditasyon kaydı yok.',{exact:false}).waitFor();
  assert.equal(errors.length,0,JSON.stringify(errors));
  console.log('PASS readonly: users hidden; empty company: honest empty certificate state; no browser JS errors');

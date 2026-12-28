@@ -208,12 +208,8 @@ try {
         await p
           .getByRole("button", { name: "Gözetim Portalı", exact: false })
           .click();
-      await p
-        .getByRole("button", {
-          name: "Faz 10 · EXIMERA Entegrasyonunu Aç",
-          exact: false,
-        })
-        .click();
+      if(internal) await p.getByRole('button',{name:'Faz 10 · EXIMERA Entegrasyonunu Aç',exact:false}).click();
+      else await p.locator('.ic-integration-strip').getByRole('button',{name:'Entegrasyonu aç',exact:false}).click();
       await p
         .getByRole("heading", {
           name: "EXIMERA API Entegrasyonu · Faz 10",

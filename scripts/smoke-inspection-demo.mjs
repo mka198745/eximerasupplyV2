@@ -160,13 +160,11 @@ try {
     }
     const company = await page(tokens.yonetici, "/gozetimportali");
     await company
-      .getByRole("heading", {
-        name: "Numuneden düzeltici faaliyete",
-        exact: true,
-      })
+      .getByRole("heading", {name:"Süreçlerinize hızlı erişim",exact:true})
       .waitFor();
     await company
-      .getByRole("button", { name: "Faz 7 Kalite Kayıtlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Numune ve Uygunsuzluklar" })
       .click();
     await company
       .getByRole("button")
@@ -211,7 +209,8 @@ try {
     }
     const readonly = await page(tokens.izleyici, "/gozetimportali");
     await readonly
-      .getByRole("button", { name: "Faz 7 Kalite Kayıtlarını Aç", exact: true })
+      .locator(".ic-module")
+      .filter({ hasText: "Numune ve Uygunsuzluklar" })
       .click();
     await readonly
       .getByRole("button")

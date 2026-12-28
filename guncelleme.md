@@ -279,6 +279,19 @@ node scripts/set-admin-password.mjs "YeniParolaEnAz12Karakter" "admin"
 
 ### 8a) Subdomain klasörüne ikinci kurulum (ayrı klasör, ortak veri)
 
+**FAZ 12 — ADMIN kanonik env eki:** ANA app ile aynı **mutlak**
+`SQLITE_INSPECTION_PATH` ve `INSPECTION_STORAGE_PATH` değerleri kullanılır.
+Sadece data/ paylaşımı private foto/lab/talep dosyalarını paylaşmaz. Mevcut
+vault doğrulanmadan boş başka bir yol seçilmez. Panel env'i ve güvenli `.env`
+kanonik kopyası eşit tutulur; `.env` kendiliğinden yüklenmez. ANA kanoniği:
+`docs/DEPLOY-GUZELHOSTIN.md` §5.4. Üretimde entegrasyon `disabled`, ayrı admin
+cookie/HTTPS origin/RP/allowed host ve `ADMIN_PASSKEY_REQUIRED=true` korunur;
+`PUBLIC_BLOCKS_ADMIN` yalnız ANA app'tedir. Private izin + Apache ACL,
+backup/restore ve Passenger preflight/smoke adımları
+`docs/GOZETIM-PORTALI-FAZ12-TESLIM.md` içindedir. Host üzerinde install/build veya
+cPanel Extract yapılmaz; data/WAL korunur. Eski hosting parçaları Faz8–12 içermez;
+bu teslim yeni ZIP veya canlı dağıtım değildir.
+
 **FAZ 10 — ADMIN kanonik env eki:** cPanel admin uygulaması ve güvenli `.env`
 kopyasında üretim için `INSPECTION_INTEGRATION_MODE=disabled` kullanılır. Yalnız
 izole TEST ONLY testinde `mock` seçilir. Ayrı `INSPECTION_INTEGRATION_TOKEN`

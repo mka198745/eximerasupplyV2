@@ -15,6 +15,7 @@
  *   Standalone (production) → NODE_ENV=production next start
  */
 
+import { privateDeploymentPath } from './src/server/productionBoundary';
 import { createServer } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
@@ -46,6 +47,7 @@ async function start() {
   const server = createServer((req, res) => {
     const url = req.url || "/";
     const [pathname, search] = url.split("?");
+    if(privateDeploymentPath(url)){res.writeHead(404,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow, noarchive'});return res.end('Bulunamadı.');}
 
     // ── Legacy redirect'ler ──────────────────────────────────────────
     if (pathname === "/tedarikci.html") { res.writeHead(308, { Location: "/kurumsal/tedarikci" }); return res.end(); }
@@ -92,7 +94,7 @@ async function start() {
           if (!res.headersSent) {
             res.statusCode = 500;
             res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify({ error: err.message || "Server hatası" }));
+            res.end(JSON.stringify({ error: "Sunucu hatası." }));
           }
           return;
         }
@@ -113,7 +115,7 @@ async function start() {
   server.listen(PORT, () => {
     console.log(`\n🚀 EXIMERA Supply Chain çalışıyor: http://localhost:${PORT}`);
     console.log(`   Mode: ${process.env.NODE_ENV === "production" ? "production" : "development"}${ADMIN_MODE ? " (ADMIN PORTALI)" : ""}`);
-    console.log(`   Veritabanı: SQLite (${process.env.SQLITE_PATH || "./data/eximera.sqlite"})`);
+    console.log(`   Veritabanı: SQLite (${process.env.SQLITE_MAIN_PATH || process.env.SQLITE_PATH || "./data/eximera.sqlite"})`);
     console.log(`   AI: kural tabanlı (LLM yok)\n`);
   });
 }

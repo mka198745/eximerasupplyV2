@@ -1,3 +1,4 @@
+import {inspectionVaultRoot} from './inspectionVault';
 import {createInspectionIntelligenceRouter} from './inspectionIntelligence';
 import {createInspectionIntegrationRouter} from './inspectionIntegrationRouter';
 import {trackingUnreadCount,trackingNotificationPreview,createInspectionTrackingRouter} from './inspectionTracking';
@@ -78,7 +79,7 @@ export const INSP_DOC_CATEGORIES: [string, string][] = [
 /* ── Yardımcılar ───────────────────────────────────────────────────────────── */
 function cookie(req: Request, name: string): string {
   const h = req.headers.cookie; if (!h) return '';
-  for (const part of h.split(';')) { const i = part.indexOf('='); if (i > -1 && part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim()); }
+  for (const part of h.split(';')) { const i = part.indexOf('='); if (i > -1 && part.slice(0, i).trim() === name) {try{return decodeURIComponent(part.slice(i + 1).trim());}catch{return '';}} }
   return '';
 }
 function str(v: unknown, max = 200): string | null {
@@ -104,9 +105,7 @@ function pageParams(req: Request): { page: number; pageSize: number; offset: num
 }
 /** Gözetim firması dosya kasası (master §26 — public klasöre dosya konmaz) */
 export function inspectionStorageDir(): string {
-  const d = path.join(process.cwd(), 'storage', 'inspection');
-  mkdirSync(d, { recursive: true });
-  return d;
+  return inspectionVaultRoot();
 }
 function audit(action: string, payload: Record<string, unknown>, opts: { companyId?: string | null; companyName?: string | null; actor?: string } = {}) {
   getInspectionStore().db.prepare('INSERT INTO inspection_audit_logs(id,action,company_id,company_name,actor,payload,created_at) VALUES(?,?,?,?,?,?,?)')
@@ -122,10 +121,13 @@ async function inspSession(req: Request): Promise<InspSession | null> {
   const bearer = typeof authHeader === 'string' && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
   const headerToken = typeof req.headers['x-auth-token'] === 'string' ? (req.headers['x-auth-token'] as string).trim() : '';
   const token = bearer || headerToken || cookie(req, 'wxm_session');
+  // Separate ADMIN_MODE sessions must not be accepted as normal main-app
+  // admin sessions (or vice versa). Recheck deactivation on every request.
+  const dedicatedAdmin = () => {const a=resolveAdminSession(req);if(!a)return null;const live=store.db.prepare('SELECT active FROM users WHERE id=?').get(a.id) as {active:number}|undefined;return live?.active?a:null;};
   const session = await store.session(token);
   if (!session) {
     if (isAdminMode()) {
-      const adminUser = resolveAdminSession(req);
+      const adminUser = dedicatedAdmin();
       if (adminUser) return { id: adminUser.id, username: adminUser.username, role: 'admin', roleLabel: 'EXIMERA İç Birimi', internal: true, companyId: null };
     }
     return null;
@@ -134,6 +136,7 @@ async function inspSession(req: Request): Promise<InspSession | null> {
   const expiresRow = await store.db.prepare('SELECT expires_at FROM sessions WHERE token_hash=?').get(tokenHash(String(token))) as { expires_at: number } | undefined;
   if (!row || !row.active) return null;
   const role = String(row.role);
+  if (role === 'admin' && isAdminMode()) {const a=dedicatedAdmin();return a?{id:a.id,username:a.username,role:'admin',roleLabel:'EXIMERA İç Birimi',internal:true,companyId:null}:null;}
   if (role === 'admin') return { id: session.id, username: session.username, role: 'admin', roleLabel: 'EXIMERA İç Birimi', internal: true, companyId: null, sessionExpiresAt: Number(expiresRow?.expires_at || 0) };
   if (!INSP_ROLES.has(role) || !row.company_id) return null;
   const company = await getInspectionStore().db.prepare('SELECT id, name, active, status FROM inspection_companies WHERE id=? AND deleted_at IS NULL').get(row.company_id) as { id: string; name: string; active: number; status: string } | undefined;
@@ -169,7 +172,11 @@ function serializeCompany(row: Record<string, unknown>) {
 
 /* ── Router ────────────────────────────────────────────────────────────────── */
 export const inspectionRouter = express.Router();
-inspectionRouter.use((req, res, next) => { res.setHeader('X-Inspection-Portal', '1'); res.setHeader('Cache-Control', 'private, no-store'); res.vary('Cookie'); res.vary('Authorization'); next(); });
+inspectionRouter.use((req, res, next) => { res.setHeader('X-Inspection-Portal', '1'); res.setHeader('X-Content-Type-Options','nosniff'); res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive'); res.setHeader('Cache-Control', 'private, no-store'); res.vary('Cookie'); res.vary('Authorization'); next(); });
+
+// One write boundary also covers the older onboarding/request routes. Dedicated
+// machine routes use their own Bearer authentication and strict JSON contract.
+inspectionRouter.use((req,res,next)=>{if(!['GET','HEAD','OPTIONS'].includes(req.method)&&!req.path.startsWith('/integration/v1/')){if(req.headers['x-wxm-request']!=='1')return res.status(403).json({error:'Yazma isteği doğrulanamadı.'});if((Number(req.headers['content-length']||0)>0||!!req.headers['transfer-encoding'])&&!req.is('application/json')&&!req.is('multipart/form-data'))return res.status(415).json({error:'JSON veya yetkili dosya aktarımı gerekli.'});}next();});
 
 /* Oturum bilgisi — oturum yoksa 401 (portal-resolve ve smoke bunu kullanır) */
 inspectionRouter.get('/me', requireInspSession, (req, res) => {

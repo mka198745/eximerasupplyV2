@@ -1,0 +1,19 @@
+# EXIMERA_PRIVATE_PATHS — append without removing existing Passenger mappings.
+# Requires Apache/LiteSpeed AllowOverride support; verify effective HTTP results.
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule ^(?:data|storage|backups|node_modules|scripts|src|\.git|\.next|\.build-staging)(?:/|$) - [F,L,NC,E=EXIMERA_PRIVATE_PATH:1]
+</IfModule>
+<FilesMatch "(?i)^(?:\.env(?:\..*)?|\.htaccess|server\.ts|next\.config\.ts|tsconfig\.json|package(?:-lock)?\.json|eximerasupply-prebuilt\.zip|.*\.(?:sqlite|db)(?:-(?:wal|shm))?)$">
+Require all denied
+<IfModule mod_headers.c>
+Header always set Cache-Control "no-store"
+</IfModule>
+</FilesMatch>
+<IfModule mod_headers.c>
+Header always set X-Content-Type-Options "nosniff"
+Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+Header always set Cache-Control "no-store" env=EXIMERA_PRIVATE_PATH
+Header always set Cache-Control "no-store" env=REDIRECT_EXIMERA_PRIVATE_PATH
+</IfModule>

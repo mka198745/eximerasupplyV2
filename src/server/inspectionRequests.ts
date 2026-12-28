@@ -1,3 +1,4 @@
+import {inspectionVaultDirectory,inspectionVaultFile} from './inspectionVault';
 /** Faz 3 — bağımsız gözetim talep API'si. Auth mevcut router'dan enjekte edilir.
  * SQLite yazmaları await içermeyen BEGIN IMMEDIATE transaction'larında atomiktir.
  * MySQL'in gözetim şeması/transaction adapter'ı henüz yok: sessizce yanlış yazmak yerine 503.
@@ -113,8 +114,8 @@ function validFile(file: Express.Multer.File) {
   if(mime==='image/jpeg') return b[0]===255 && b[1]===216 && b[2]===255;
   return !b.includes(0) && !/<\s*(!doctype|html|script|svg)/i.test(b.toString('utf8'));
 }
-function vault() { const dir=path.resolve(process.cwd(),'storage','inspection','requests');mkdirSync(dir,{recursive:true,mode:0o700});return dir; }
-function filePath(ref: string) { if(path.basename(ref)!==ref) fail(404,'Dosya bulunamadı.');return path.join(vault(),ref); }
+function vault() {return inspectionVaultDirectory('requests');}
+function filePath(ref: string,existing=false) {try{return inspectionVaultFile('requests',ref,existing);}catch{fail(404,'Dosya bulunamadı.');}}
 
 /** Caller owns the synchronous SQLite transaction. Shared by local admin and
  * explicitly reviewed integration inbox; never assigns/sends/approves a request. */
@@ -245,9 +246,9 @@ export function installInspectionRequests(router: Router, auth: RequestHandler, 
     });res.json({id:documentId});
   }));
   router.delete('/admin/requests/:id/documents/:documentId',auth,internal,wrap((req,res)=>{
-    const id=uuid(req),s=store();let ref='';s.transaction(()=>{draft(id);const d=s.db.prepare('SELECT id,file_ref FROM inspection_request_documents WHERE id=? AND request_id=?').get(String(req.params.documentId),id) as Row|undefined;if(!d)fail(404,'Belge bulunamadı.');
-      ref=d.file_ref;s.db.prepare('DELETE FROM inspection_request_documents WHERE id=?').run(d.id);trace(id,session(res).username,'request.document_removed','Taslak belgesi kaldırıldı.');
-    });if(existsSync(filePath(ref)))unlinkSync(filePath(ref));res.json({ok:true});
+    const id=uuid(req),s=store();let ref='',abs='';s.transaction(()=>{draft(id);const d=s.db.prepare('SELECT id,file_ref FROM inspection_request_documents WHERE id=? AND request_id=?').get(String(req.params.documentId),id) as Row|undefined;if(!d)fail(404,'Belge bulunamadı.');
+      ref=d.file_ref;abs=filePath(ref);s.db.prepare('DELETE FROM inspection_request_documents WHERE id=?').run(d.id);trace(id,session(res).username,'request.document_removed','Taslak belgesi kaldırıldı.');
+    });if(existsSync(abs))unlinkSync(abs);res.json({ok:true});
   }));
   router.get('/company/requests',auth,wrap((_req,res)=>{
     const s=session(res);if(!s.companyId||s.internal)fail(403,'Firma oturumu gerekli.');
@@ -259,7 +260,7 @@ export function installInspectionRequests(router: Router, auth: RequestHandler, 
   router.get('/requests/:id/documents/:documentId/download',auth,wrap((req,res)=>{
     const id=uuid(req),s=session(res);if(s.internal)row(id);else tenant(id,s);
     const d=store().db.prepare(`SELECT * FROM inspection_request_documents WHERE id=? AND request_id=?${s.internal?'':' AND share_with_firm=1'}`).get(String(req.params.documentId),id) as Row|undefined;
-    if(!d)fail(404,'Belge bulunamadı.');const abs=filePath(d.file_ref);if(!existsSync(abs))fail(404,'Dosya bulunamadı.');
+    if(!d)fail(404,'Belge bulunamadı.');const abs=filePath(d.file_ref,true);if(!existsSync(abs))fail(404,'Dosya bulunamadı.');
     store().db.prepare('INSERT INTO inspection_audit_logs(id,action,company_id,actor,payload,created_at) VALUES(?,?,?,?,?,?)')
       .run(randomUUID(),'request.document_downloaded',s.companyId,s.username,JSON.stringify({requestId:id,documentId:d.id}),now());
     res.setHeader('Cache-Control','private, no-store');res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Content-Security-Policy',"default-src 'none'; sandbox");res.type('application/octet-stream');res.download(abs,d.file_name);

@@ -1,5 +1,8 @@
 # CANLIYA ALMA (eksiksiz · adım adım terminal kodları — güncel sürüm)
 
+> **FAZ 12 yayın kapısı:** Güvenlik testleri, private vault, scoped backup/staged restore, Passenger preflight ve production HTTP smoke `docs/GOZETIM-PORTALI-FAZ12-TESLIM.md` içindedir. Gerçek host deployment/TLS/Apache/passkey/off-host doğrulanmadı. Yeni ZIP üretilmedi; mevcut hosting parçaları Faz8–12 içermez. Kanonik env'e `INSPECTION_STORAGE_PATH` ve mutlak gözetim DB yolu ayrıca işlenmelidir.
+
+
 > **FAZ 11 paket uyarısı:** Salt okunur karar zekâsı/performans ve TEST ONLY senaryolar `docs/GOZETIM-PORTALI-FAZ11-TESLIM.md` içindedir. Yeni ZIP veya canlı dağıtım yapılmadı; mevcut hosting parçaları Faz8/9/10/11 içermez. Yeni env veya şema migration'ı yoktur.
 
 

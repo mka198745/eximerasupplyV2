@@ -1,3 +1,4 @@
+import {inspectionVaultDirectory,inspectionVaultFile} from './inspectionVault';
 /** Özel, boyutu sınırlı disk staging. Dosyalar çalıştırılmaz; AV/transcoding yoktur. */
 import multer from 'multer';
 import type { RequestHandler } from 'express';
@@ -9,7 +10,7 @@ import { fail,WorkOrderError } from './inspectionWorkOrders';
 export const MAX_FIELD_FILE=50*1024*1024;
 export const MAX_FIELD_STORAGE=500*1024*1024;
 export const FIELD_MIMES:Record<string,string>={'image/jpeg':'.jpg','image/png':'.png','image/webp':'.webp','video/mp4':'.mp4','video/webm':'.webm'};
-export function fieldDir() {const p=path.join(process.cwd(),'storage','inspection','field');mkdirSync(p,{recursive:true,mode:0o700});return p;}
+export function fieldDir() {return inspectionVaultDirectory('field');}
 export function removeFile(p:string|undefined) {if(p)try{unlinkSync(p);}catch{/* cleanup only */}}
 const active=new Map<string,number>();let globalUploads=0;
 const temporary=new WeakMap<object,string>();
@@ -61,6 +62,5 @@ export function validateMedia(file:Express.Multer.File) {
 export async function mediaHash(file:string) {const h=createHash('sha256');for await(const chunk of createReadStream(file))h.update(chunk);return h.digest('hex');}
 export function mediaPath(ref:string) {
  if(!/^field\/[0-9a-f-]{36}\.(jpg|png|webp|mp4|webm)$/.test(ref))fail(404,'Medya bulunamadı.');
- const base=realpathSync(fieldDir()),p=path.join(base,path.basename(ref));
- try {const actual=realpathSync(p);if(path.dirname(actual)!==base||!statSync(actual).isFile())fail(404,'Medya bulunamadı.');return actual;}catch{fail(404,'Medya bulunamadı.');}
+ try{return inspectionVaultFile('field',path.basename(ref));}catch{fail(404,'Medya bulunamadı.');}
 }

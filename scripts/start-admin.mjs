@@ -42,7 +42,7 @@ if (process.env.PUBLIC_BLOCKS_ADMIN === "true") {
 // eximera.sqlite sessizce oluşur.
 {
   const fs = await import("node:fs");
-  const dbPath = process.env.SQLITE_PATH;
+  const dbPath = process.env.SQLITE_MAIN_PATH || process.env.SQLITE_PATH;
   if (!fs.existsSync(dbPath)) {
     console.error(`[admin] HATA: Veritabanı bulunamadı: ${dbPath}`);
     console.error("[admin] data/ klasörü ana app'in canlı verilerine BAĞLI olmalı:");
@@ -51,16 +51,15 @@ if (process.env.PUBLIC_BLOCKS_ADMIN === "true") {
   }
   try {
     const { DatabaseSync } = await import("node:sqlite");
-    const probe = new DatabaseSync(dbPath);
+    const probe = new DatabaseSync(dbPath,{readOnly:true});
     const hasUsers = !!probe.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='users'").get();
     const userCount = hasUsers ? probe.prepare("SELECT COUNT(*) c FROM users").get().c : 0;
     probe.close();
     if (!hasUsers || userCount === 0) {
       console.error(`[admin] HATA: ${dbPath} içinde users tablosu yok veya boş (users=${userCount}).`);
       console.error("[admin] Bu dosya ana app'in canlı veritabanı DEĞİL — data/ bağlantısını düzeltin:");
-      console.error("[admin]   1) rm -rf data   (admin'in kendi yarattığı BOŞ klasör — ana veri ayrı yerde, güvende)");
-      console.error("[admin]   2) ln -s /home/eximeras/public_html/eximerasupply/data data");
-      console.error("[admin]   3) cPanel → Setup Node.js App → Restart");
+      console.error("[admin] DURUN: data/WAL silmeyin veya üstüne yazmayın. Önce gerçek veri yolunu ve yedeği doğrulayın.");
+      console.error("[admin] SQLITE_MAIN_PATH/SQLITE_PATH veya onaylı data bağlantısı operatörce düzeltilmeli; ardından Restart.");
       process.exit(1);
     }
     console.log(`[admin] Veritabanı doğrulandı: ${dbPath} (users=${userCount})`);

@@ -141,6 +141,28 @@ NEXT_PUBLIC_SITE_URL=https://alanadınız
 > **PORT EKLEMEYİN** — Passenger kendi verir. **"Run NPM Install"a BASMAYIN** —
 > node_modules paket içinde; bellek de yetmez.
 
+**FAZ 12 — ANA kanonik env eki (§5.4):**
+
+`SQLITE_INSPECTION_PATH` ve `INSPECTION_STORAGE_PATH` panel env'inde **mutlak** ve
+mevcut veriye işaret eden yollar olarak kaydedilir; güvenli `.env` kanonik kopyası
+panelle aynı tutulur. Örnek yol yapısı (USER gerçek host hesabıdır):
+
+```text
+SQLITE_INSPECTION_PATH=/home/USER/public_html/eximerasupply/data/eximera-inspection.db
+INSPECTION_STORAGE_PATH=/home/USER/public_html/eximerasupply/storage/inspection
+INSPECTION_INTEGRATION_MODE=disabled
+```
+
+ADMIN kurulum da aynı gözetim DB/vault mutlak yollarını kullanır (`guncelleme.md`
+§8a). Var olan kasayı boş yeni bir yola yönlendirmeyin; taşıma varsa önce ayrı
+bakım/yedek/verify/prova planı gerekir. Root 0700 ve DB 0600 izinleri ile
+`docs/templates/inspection-private-paths.htaccess` host engeli zorunludur;
+Passenger eşlemeleri silinmez. Vault'un document root dışına taşınması önerilir,
+ama bu çalışma canlı dosya taşımaz. Preflight/smoke ve kapsamlı restore kapıları:
+`docs/GOZETIM-PORTALI-FAZ12-TESLIM.md`. Yeni env'i yalnız dosyaya yazmak yetmez:
+uygulama `.env` yüklemez, runtime panel env'inden gelir. Bu ek canlı deployment
+veya yeni ZIP değildir; mevcut eski paket Faz8–12 içermez.
+
 **FAZ 10 — ANA kanonik env eki (§5.4):**
 
 Üretimde varsayılan `INSPECTION_INTEGRATION_MODE=disabled` kalır. Yalnız izole

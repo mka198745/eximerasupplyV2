@@ -158,7 +158,7 @@ export function Sidebar({
       setIsShipExpanded(true);
       setIsShipPricingExpanded(true);
     }
-    if (activeView === 'shipagency_portal' && ['operasyonlar', 'belgeler'].includes(activeShipTab)) {
+    if (activeView === 'shipagency_portal' && ['operasyonlar', 'gemi_rezervasyonlari', 'belgeler'].includes(activeShipTab)) {
       setIsShipExpanded(true);
       setIsShipOperationsExpanded(true);
     }
@@ -267,6 +267,7 @@ export function Sidebar({
 
   const shipOperationsSubItems = [
     { id: 'operasyonlar', label: 'Operasyonlar', icon: Ship },
+    { id: 'gemi_rezervasyonlari', label: 'Gemi Rezervasyonları', icon: Anchor },
     { id: 'belgeler', label: 'Belgeler', icon: Files },
   ];
 

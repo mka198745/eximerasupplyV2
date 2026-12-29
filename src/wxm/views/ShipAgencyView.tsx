@@ -18,6 +18,7 @@ import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
 import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 import { SHIP_COUNTRIES, SHIP_INCOTERMS, portsForCountry } from '../../shared/shipRfqRouting';
+import { ShipReservationsView } from './ShipReservationsView';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
@@ -98,7 +99,7 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 }
 
 export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
-  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'rfq_olustur' | 'rfq_detay' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'rfq_olustur' | 'rfq_detay' | 'teklifler' | 'operasyonlar' | 'gemi_rezervasyonlari' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
   const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
@@ -109,7 +110,7 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
 
   // Sidebar açılır listesinden gelen alt sekme seçimi
   useEffect(() => {
-    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'rfq_olustur', 'rfq_detay', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
+    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'rfq_olustur', 'rfq_detay', 'teklifler', 'operasyonlar', 'gemi_rezervasyonlari', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -169,6 +170,7 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
       {tab === 'rfq_olustur' && <NewRfqForm onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
       {tab === 'teklifler' && <CompareTab flash={flash} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
+      {tab === 'gemi_rezervasyonlari' && <ShipReservationsView onBack={() => switchTab('operasyonlar')} />}
       {tab === 'belgeler' && <DocsTab flash={flash} />}
       {tab === 'finans' && <FinanceTab flash={flash} />}
       {tab === 'zeka' && <IntelligenceTab flash={flash} />}

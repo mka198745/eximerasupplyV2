@@ -706,7 +706,7 @@ try {
     etd: "2027-01-03T15:00",
     eta: "2027-01-10T09:30",
   };
-  assert.deepEqual(portsForCountry('__proto__'), []);
+  assert.deepEqual(portsForCountry("__proto__"), []);
   assert(portsForCountry("TR").some(([code]) => code === "TRMER"));
   assert(!portsForCountry("TR").some(([code]) => code === "NLRTM"));
   const routingBefore = count();
@@ -835,6 +835,128 @@ try {
   assert.deepEqual(oldAfter.port, oldDetail.port);
   console.log(
     "PASS RFQ routing: additive legacy migration; 13 fields persisted/read/edited; country-port pair validation, country switch + empty reset; old operation aliases aligned, unrelated/legacy fields preserved; invalid local dates and countries rejected without writes. TEST ONLY isolated DB.",
+  );
+  await request("/reservations", "GET", undefined, "none", 401);
+  await request("/reservations", "GET", undefined, "agency", 403);
+  assert.equal(
+    (await request("/reservations")).total,
+    0,
+    "Unaccepted quotes are not reservations",
+  );
+  const acceptedRfq = await request(
+    "/rfqs",
+    "POST",
+    {
+      title: "TEST ONLY accepted reservation link",
+      ...routing,
+      vesselName: "TEST ONLY PLANNED VESSEL",
+      customer: "TEST_ONLY_PRIVATE_CUSTOMER",
+    },
+    "admin",
+    201,
+  );
+  ship.db
+    .prepare("INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)")
+    .run("TEST_LOSER_AGENCY", "TEST ONLY loser agency", now);
+  ship.db
+    .prepare(
+      "INSERT INTO ship_quotations(id,rfq_id,agency_id,quote_no,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)",
+    )
+    .run(
+      "TEST_WINNER_QUOTE",
+      acceptedRfq.id,
+      "agency-test",
+      "TEST-WINNER-QT-001",
+      "awarded",
+      "TEST_ONLY_PRIVATE_QUOTE_NOTES",
+      now,
+      now,
+    );
+  ship.db
+    .prepare(
+      "INSERT INTO ship_quotations(id,rfq_id,agency_id,quote_no,status,created_at) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      "TEST_LOSER_QUOTE",
+      acceptedRfq.id,
+      "TEST_LOSER_AGENCY",
+      "TEST-LOSER-QT-001",
+      "rejected",
+      now,
+    );
+  assert.equal(
+    (await request("/reservations")).total,
+    0,
+    "RFQ must also be awarded",
+  );
+  ship.db
+    .prepare("UPDATE ship_rfqs SET status='awarded' WHERE id=?")
+    .run(acceptedRfq.id);
+  const reservationBaseline = JSON.stringify(
+    [
+      "ship_rfqs",
+      "ship_quotations",
+      "ship_operations",
+      "ship_port_calls",
+      "ship_audit",
+    ].map((table) =>
+      ship.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
+    ),
+  );
+  const reservationList = await request("/reservations");
+  assert.equal(reservationList.total, 1);
+  assert.equal(reservationList.reservations.length, 1);
+  const reservation = reservationList.reservations[0];
+  assert.equal(reservation.quotationId, "TEST_WINNER_QUOTE");
+  assert.equal(reservation.rfqId, acceptedRfq.id);
+  assert.equal(reservation.agencyId, "agency-test");
+  assert.equal(reservation.rfqPlan.loadingPort, "Mersin");
+  assert.equal(reservation.rfqPlan.dischargePort, "Rotterdam");
+  assert.equal(reservation.rfqPlan.vesselName, "TEST ONLY PLANNED VESSEL");
+  assert.equal(reservation.agencyBooking, null, "No fabricated agency booking");
+  assert(!JSON.stringify(reservationList).includes("TEST_ONLY_PRIVATE"));
+  assert(!JSON.stringify(reservationList).includes("TEST-LOSER"));
+  assert(
+    !Object.hasOwn(reservation, "total"),
+    "No quote price needed by read-only screen",
+  );
+  assert.equal((await request("/reservations?q=TEST-WINNER-QT-001")).total, 1);
+  assert.equal(
+    (await request("/reservations?q=%25")).total,
+    0,
+    "Search treats percent literally",
+  );
+  assert.equal(
+    (await request("/reservations?q=%27%20OR%201%3D1--")).total,
+    0,
+    "Search remains parameterized",
+  );
+  assert.equal(
+    (await request("/reservations?page=2&pageSize=5")).reservations.length,
+    0,
+  );
+  assert.equal((await request("/reservations?page=bad&pageSize=bad")).page, 1);
+  assert.equal(
+    JSON.stringify(
+      [
+        "ship_rfqs",
+        "ship_quotations",
+        "ship_operations",
+        "ship_port_calls",
+        "ship_audit",
+      ].map((table) =>
+        ship.db.prepare(`SELECT * FROM ${table} ORDER BY id`).all(),
+      ),
+    ),
+    reservationBaseline,
+    "Read-only reservation projection never mutates stores/audit",
+  );
+  ship.db
+    .prepare("UPDATE ship_rfqs SET deleted_at=? WHERE id=?")
+    .run(now, acceptedRfq.id);
+  assert.equal((await request("/reservations")).total, 0);
+  console.log(
+    "PASS ship reservations foundation: internal-only GET 401/403; accepted RFQ + winning quote only; loser/pending/deleted excluded; RFQ plan explicitly separate from null agency booking; no private quote/customer fields; search/pagination + literal escaping; 0 writes/audit changes. TEST ONLY fixture states, no award action.",
   );
   const legacyDetail = await request("/rfqs/legacy-test");
   assert(

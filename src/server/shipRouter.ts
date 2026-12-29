@@ -1211,6 +1211,38 @@ shipRouter.patch('/tasks/:id', async (req, res) => {
   res.json({ ok: true, status });
 });
 
+/* Read-only first stage: accepted quote/agency links and RFQ plan information.
+ * There is no agency booking-submission contract yet. Never present these fields
+ * as confirmed agency reservations or manufacture a booking reference/status. */
+shipRouter.get('/reservations', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const parsed = pageParams(req);
+  const page = Number.isSafeInteger(parsed.page) && parsed.page <= 1000000 ? parsed.page : 1;
+  const pageSize = Number.isSafeInteger(parsed.pageSize) ? parsed.pageSize : 10;
+  const offset = (page - 1) * pageSize, q = parsed.q;
+  const search = q.slice(0, 200);
+  const where = `WHERE qt.status='awarded' AND r.status='awarded' AND r.deleted_at IS NULL` +
+    (search ? ` AND (r.rfq_no LIKE ? ESCAPE '\\' OR qt.quote_no LIKE ? ESCAPE '\\' OR a.name LIKE ? ESCAPE '\\' OR r.vessel_name LIKE ? ESCAPE '\\' OR r.vessel_voyage LIKE ? ESCAPE '\\' OR r.port_name LIKE ? ESCAPE '\\')` : '');
+  const params = search ? Array(6).fill(like(search)) as string[] : [];
+  const from = `FROM ship_quotations qt JOIN ship_rfqs r ON r.id=qt.rfq_id JOIN ship_agencies a ON a.id=qt.agency_id ${where}`;
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c ${from}`).get(...params) as { c: number }).c) || 0;
+  const rows = await db.db.prepare(`SELECT qt.id AS quotation_id,qt.quote_no,qt.revision,r.id AS rfq_id,r.rfq_no,
+    a.id AS agency_id,a.name AS agency_name,r.vessel_name,r.vessel_voyage,r.port_name,r.port_country,
+    r.loading_country,r.loading_port,r.delivery_country,r.discharge_port
+    ${from} ORDER BY qt.updated_at DESC,qt.id LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
+  const portLabel = (country: unknown, code: unknown) => code ?
+    (portsForCountry(String(country || '')).find(([key]) => key === code)?.[1] || String(code)) : null;
+  res.json({ reservations: rows.map(row => ({
+    quotationId: row.quotation_id, quoteNo: row.quote_no, revision: row.revision, rfqId: row.rfq_id, rfqNo: row.rfq_no,
+    agencyId: row.agency_id, agencyName: row.agency_name,
+    rfqPlan: { vesselName: row.vessel_name, vesselVoyage: row.vessel_voyage,
+      loadingCountry: row.loading_country || row.port_country || null,
+      loadingPort: portLabel(row.loading_country, row.loading_port) || row.port_name || null,
+      dischargeCountry: row.delivery_country || null, dischargePort: portLabel(row.delivery_country, row.discharge_port) },
+    agencyBooking: null,
+  })), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
+});
+
 /* ── Operasyonlar ────────────────────────────────────────────────────────── */
 shipRouter.get('/operations', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;

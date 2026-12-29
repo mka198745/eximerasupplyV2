@@ -673,9 +673,9 @@ try {
   await page.keyboard.press("Enter");
   assert.deepEqual(
     await operationsChildren.getByRole("button").allInnerTexts(),
-    ["Operasyonlar", "Belgeler"],
+    ["Operasyonlar", "Gemi Rezervasyonları", "Belgeler"],
   );
-  for (const label of ["Operasyonlar", "Belgeler"])
+  for (const label of ["Operasyonlar", "Gemi Rezervasyonları", "Belgeler"])
     assert.equal(
       await submenu.getByRole("button", { name: label, exact: true }).count(),
       1,
@@ -765,7 +765,7 @@ try {
   );
   assert.equal(mockedWrites.length, 2);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has two; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; 13 replacement routing fields, 249 countries, country-filtered ports and independent resets, empty-catalog state and local date-times verified; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has three; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; 13 replacement routing fields, 249 countries, country-filtered ports and independent resets, empty-catalog state and local date-times verified; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

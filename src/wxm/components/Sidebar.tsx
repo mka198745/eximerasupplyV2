@@ -154,7 +154,7 @@ export function Sidebar({
   // Reveal the relevant nested group for existing programmatic tab changes.
   // Each group can still be opened/collapsed independently by the user.
   useEffect(() => {
-    if (activeView === 'shipagency_portal' && ['rfq', 'rfq_olustur', 'teklifler'].includes(activeShipTab)) {
+    if (activeView === 'shipagency_portal' && ['rfq', 'rfq_olustur', 'rfq_detay', 'teklifler'].includes(activeShipTab)) {
       setIsShipExpanded(true);
       setIsShipPricingExpanded(true);
     }
@@ -678,7 +678,7 @@ export function Sidebar({
                         const expanded = isPricing ? isShipPricingExpanded : isShipOperationsExpanded;
                         const setExpanded = isPricing ? setIsShipPricingExpanded : setIsShipOperationsExpanded;
                         const submenuId = isPricing ? 'wxm-ship-pricing-submenu' : 'wxm-ship-operations-submenu';
-                        const groupActive = isMainActive && children.some(child => child.id === activeShipTab);
+                        const groupActive = isMainActive && children.some(child => child.id === activeShipTab || (child.id === 'rfq' && activeShipTab === 'rfq_detay'));
                         return (
                           <div key={sub.id} className="space-y-1">
                             <button
@@ -699,7 +699,7 @@ export function Sidebar({
                             <div id={submenuId} role="group" aria-label={`${sub.label} alt sekmeleri`} hidden={!expanded} className="pl-3 ml-3 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
                               {children.map(child => {
                                 const ChildIcon = child.icon;
-                                const childActive = isMainActive && activeShipTab === child.id;
+                                const childActive = isMainActive && (activeShipTab === child.id || (child.id === 'rfq' && activeShipTab === 'rfq_detay'));
                                 return <button key={child.id} type="button" onClick={() => handleSubShipClick(child.id)} aria-current={childActive ? 'page' : undefined} className={cn(
                                   "w-full flex items-center gap-2 px-3 py-1.5 rounded-lg text-left text-xs font-medium transition-colors cursor-pointer border",
                                   childActive

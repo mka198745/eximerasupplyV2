@@ -350,7 +350,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
         <a className="ia-skip-link" href="#inspection-admin-content">Gözetim içeriğine geç</a>
         <InspectionAdminNavigation activeTab={activeInspectionTab} onTab={navigateInspection} open={inspectionMenuOpen} onOpenChange={setInspectionMenuOpen} onBack={()=>{setInspectionMenuOpen(false);setActiveView('dashboard');}} onExit={onExit}/>
       </> : (
-      <div className={activeView === 'shipagency_portal' && activeShipTab === 'rfq_olustur' ? 'hidden md:contents' : 'contents'}>
+      <div className={activeView === 'shipagency_portal' && ['rfq_olustur', 'rfq_detay'].includes(activeShipTab) ? 'hidden md:contents' : 'contents'}>
       {/* Full-width mobile RFQ editor; back/cancel restores the list and sidebar. */}
       <Sidebar
         activeView={activeView}
@@ -379,7 +379,7 @@ export default function WXMDashboard({ onExit }: WXMDashboardProps) {
 
 
         {/* Core view layout viewport */}
-        <main id={activeView==='inspection_portal'?'inspection-admin-content':undefined} tabIndex={activeView==='inspection_portal'?-1:undefined} className={activeView === 'inspection_portal' ? "ia-main flex-1 min-w-0 overflow-y-auto w-full" : activeView === 'shipagency_portal' && activeShipTab === 'rfq_olustur' ? "flex-1 min-w-0 overflow-y-auto p-3 sm:p-8 max-w-7xl w-full mx-auto" : "flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto"}>
+        <main id={activeView==='inspection_portal'?'inspection-admin-content':undefined} tabIndex={activeView==='inspection_portal'?-1:undefined} className={activeView === 'inspection_portal' ? "ia-main flex-1 min-w-0 overflow-y-auto w-full" : activeView === 'shipagency_portal' && ['rfq_olustur', 'rfq_detay'].includes(activeShipTab) ? "flex-1 min-w-0 overflow-y-auto p-3 sm:p-8 max-w-7xl w-full mx-auto" : "flex-1 overflow-y-auto p-8 max-w-7xl w-full mx-auto"}>
           {activeView === 'dashboard' && (
             <DashboardView logs={logs} onQuickAction={setActiveView} />
           )}

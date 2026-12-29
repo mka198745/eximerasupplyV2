@@ -11,7 +11,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
-  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail, Radar,
+  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail, Radar, Eye,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -69,7 +69,7 @@ async function uploadShipDoc(url: string, fields: Record<string, string>, file: 
 }
 const fmtSize = (n: number | null | undefined) => !n ? '—' : n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
 const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
-const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi', 'ship.document.created': 'Belge yüklendi', 'ship.document.versioned': 'Belgeye yeni versiyon yüklendi', 'ship.document.approved': 'Belge onay kararı', 'ship.document.updated': 'Belge güncellendi', 'ship.document.deleted': 'Belge silindi', 'ship.document.downloaded': 'Belge indirildi', 'ship.docreq.created': 'Belge gereksinimi eklendi', 'ship.docreq.deleted': 'Belge gereksinimi kaldırıldı', 'ship.pda.created': 'PDA oluşturuldu', 'ship.pda.updated': 'PDA güncellendi', 'ship.pda.submitted': 'PDA onaya gönderildi', 'ship.pda.approved': 'PDA onay kararı', 'ship.fda.created': 'FDA açıldı', 'ship.fda.updated': 'FDA güncellendi', 'ship.fda.submitted': 'FDA doğrulamaya gönderildi', 'ship.fda.verified': 'FDA doğrulandı', 'ship.fda.approved': 'FDA onay kararı', 'ship.payment.created': 'Ödeme kaydı eklendi', 'ship.payment.updated': 'Ödeme kaydı güncellendi', 'ship.payment.confirmed': 'Ödeme onaylandı', 'ship.payment.deleted': 'Ödeme kaydı silindi', 'ship.rate.created': 'Kur güncellendi', 'ship.rate.deleted': 'Kur silindi' };
+const AUDIT_LABELS: Record<string, string> = { 'ship.rfq.expired': 'RFQ süresi dolduruldu', 'ship.operation.extra_created': 'EK operasyon açıldı', 'ship.portcall.created': 'Port Call açıldı', 'ship.portcall.event': 'Port Call olay kaydı', 'ship.portcall.updated': 'Port Call güncellendi', 'ship.task.created': 'Görev eklendi', 'ship.task.updated': 'Görev güncellendi', 'ship.agency.created': 'Acente açıldı', 'ship.agency.updated': 'Acente güncellendi', 'ship.agency.deactivated': 'Acente pasifleştirildi', 'ship.agency.reopened': 'Acente yeniden açıldı', 'ship.agency_user.created': 'Acente kullanıcısı eklendi', 'ship.agency_user.updated': 'Acente kullanıcısı güncellendi', 'ship.rfq.created': 'RFQ oluşturuldu', 'ship.rfq.updated': 'RFQ güncellendi', 'ship.rfq.sent': 'RFQ acentelere gönderildi', 'ship.rfq.cancelled': 'RFQ iptal edildi', 'ship.quotation.created': 'Teklif taslağı', 'ship.quotation.submitted': 'Teklif gönderildi', 'ship.quotation.updated': 'Teklif taslağı güncellendi', 'ship.quotation.revised': 'Teklif revize edildi', 'ship.rfq.awarded': 'Teklif seçildi', 'ship.operation.created': 'Operasyon oluşturuldu', 'ship.operation.updated': 'Operasyon durumu değişti', 'ship.operation.schedule': 'Operasyon tarihleri güncellendi', 'ship.operation.notes': 'Operasyon notları güncellendi', 'ship.document.created': 'Belge yüklendi', 'ship.document.versioned': 'Belgeye yeni versiyon yüklendi', 'ship.document.approved': 'Belge onay kararı', 'ship.document.updated': 'Belge güncellendi', 'ship.document.deleted': 'Belge silindi', 'ship.document.downloaded': 'Belge indirildi', 'ship.docreq.created': 'Belge gereksinimi eklendi', 'ship.docreq.deleted': 'Belge gereksinimi kaldırıldı', 'ship.pda.created': 'PDA oluşturuldu', 'ship.pda.updated': 'PDA güncellendi', 'ship.pda.submitted': 'PDA onaya gönderildi', 'ship.pda.approved': 'PDA onay kararı', 'ship.fda.created': 'FDA açıldı', 'ship.fda.updated': 'FDA güncellendi', 'ship.fda.submitted': 'FDA doğrulamaya gönderildi', 'ship.fda.verified': 'FDA doğrulandı', 'ship.fda.approved': 'FDA onay kararı', 'ship.payment.created': 'Ödeme kaydı eklendi', 'ship.payment.updated': 'Ödeme kaydı güncellendi', 'ship.payment.confirmed': 'Ödeme onaylandı', 'ship.payment.deleted': 'Ödeme kaydı silindi', 'ship.rate.created': 'Kur güncellendi', 'ship.rate.deleted': 'Kur silindi' };
 const AI_AGENT_LABELS: Record<string, string> = { pricing: 'Fiyatlandırma', operations: 'Operasyon', documentation: 'Dokümantasyon', finance: 'Finans', performance: 'Performans', risk: 'Risk' };
 
 const fmtDay = (iso: string | null | undefined) => { try { return iso ? new Date(iso).toLocaleDateString('tr-TR') : '—'; } catch { return '—'; } };
@@ -97,7 +97,8 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 }
 
 export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
-  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'rfq_olustur' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'rfq_olustur' | 'rfq_detay' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
+  const [selectedRfqId, setSelectedRfqId] = useState<string | null>(null);
   const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -107,7 +108,7 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
 
   // Sidebar açılır listesinden gelen alt sekme seçimi
   useEffect(() => {
-    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'rfq_olustur', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
+    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'rfq_olustur', 'rfq_detay', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -162,7 +163,8 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
       )}
 
       {tab === 'acenteler' && <AgenciesTab flash={flash} />}
-      {tab === 'rfq' && <RfqTab flash={flash} onCreate={() => switchTab('rfq_olustur')} onGoCompare={() => switchTab('teklifler')} />}
+      {tab === 'rfq' && <RfqTab flash={flash} onCreate={() => switchTab('rfq_olustur')} onView={id => { setSelectedRfqId(id); switchTab('rfq_detay'); }} onGoCompare={() => switchTab('teklifler')} />}
+      {tab === 'rfq_detay' && <RfqDetailEditor key={selectedRfqId} id={selectedRfqId} onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
       {tab === 'rfq_olustur' && <NewRfqForm onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
       {tab === 'teklifler' && <CompareTab flash={flash} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
@@ -369,7 +371,7 @@ function AgencyUsersModal({ agency, onClose, flash }: { agency: AgencyRow; onClo
 }
 
 /* ── RFQ ── */
-function RfqTab({ flash, onCreate, onGoCompare }: { flash: (m: string, err?: boolean) => void; onCreate: () => void; onGoCompare: () => void }) {
+function RfqTab({ flash, onCreate, onView, onGoCompare }: { flash: (m: string, err?: boolean) => void; onCreate: () => void; onView: (id: string) => void; onGoCompare: () => void }) {
   const [rows, setRows] = useState<RfqRow[]>([]);
   const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
   const [query, setQuery] = useState('');
@@ -401,7 +403,7 @@ function RfqTab({ flash, onCreate, onGoCompare }: { flash: (m: string, err?: boo
         <button onClick={() => load(1, query, statusF)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
         <button onClick={onCreate} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni RFQ</button>
       </div>
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
             <tr><th className="px-4 py-3">Talep</th><th className="px-4 py-3">Gemi / Liman</th><th className="px-4 py-3">Son Tarih</th><th className="px-4 py-3">Acente</th><th className="px-4 py-3">Teklif</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3 text-right">İşlem</th></tr>
@@ -417,7 +419,8 @@ function RfqTab({ flash, onCreate, onGoCompare }: { flash: (m: string, err?: boo
                 <td className="px-4 py-3 font-mono">{r.quotesCount}{r.minTotal !== undefined ? <div className="text-[10px] text-emerald-600">min {fmtMoney(r.minTotal, '')}</div> : ''}</td>
                 <td className="px-4 py-3"><span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold whitespace-nowrap', statusTone(r.status))}>{RFQ_STATUS_LABELS[r.status] || r.status}</span></td>
                 <td className="px-4 py-3 text-right">
-                  <div className="flex items-center justify-end gap-1.5">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5">
+                    <button type="button" onClick={() => onView(r.id)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><Eye size={13} /> Görüntüle</button>
                     {['sent', 'viewed', 'in_preparation', 'quoted', 'partially_quoted'].includes(r.status) && (
                       <button title="Süresini doldur (artık teklif alamaz)" onClick={async () => { if (!window.confirm(`${r.rfqNo} süresini doldurulsun mu? Acente teklif veremez.`)) return; try { await apiRequest(`/api/shipagency/rfqs/${r.id}/expire`, { method: 'POST', body: JSON.stringify({}) }); flash(`${r.rfqNo} süresi dolduruldu.`); load(1, query, statusF); } catch (e) { flash(e instanceof Error ? e.message : 'İşlem başarısız.', true); } }} className="flex items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10"><Clock size={12} /> Süre Doldur</button>
                     )}
@@ -444,35 +447,92 @@ function RfqTab({ flash, onCreate, onGoCompare }: { flash: (m: string, err?: boo
   );
 }
 
-function NewRfqForm({ onCancel, onDone, flash }: { onCancel: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  useEffect(() => { headingRef.current?.focus(); }, []);
-  const [form, setForm] = useState({
-    title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', requestDate: '', deadline: '', description: '',
-    containerType: '', containerCount: '', containerFeatures: [] as string[],
-    vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
-    portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
-    cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
-    attachmentsNote: '', customer: '',
-  });
-  const [services, setServices] = useState<Record<string, { on: boolean; quantity: string; unit: string; description: string }>>(Object.fromEntries(SHIP_SERVICES.map(([k]) => [k, { on: k === 'port_agency', quantity: '', unit: '', description: '' }])));
+interface RfqEditData {
+  id: string; rfqNo: string; status: string; editable: boolean; editVersion: string;
+  title: string; priority: string; opType: string | null; direction: string; currency: string;
+  requestDate: string | null; deadline: string | null; description: string | null;
+  containerType: string | null; containerCount: number | null; containerFeatures: string[];
+  customer?: string | null; attachmentsNote: string | null;
+  vessel: Record<string, unknown>; port: Record<string, unknown>; cargo: Record<string, unknown>;
+  services: { serviceKey: string; quantity: number | null; unit: string | null; description: string | null; required: boolean }[];
+}
+const newRfqValues = () => ({
+  title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', requestDate: '', deadline: '', description: '',
+  containerType: '', containerCount: '', containerFeatures: [] as string[],
+  vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
+  portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
+  cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
+  attachmentsNote: '', customer: '',
+});
+function rfqEditValues(record: RfqEditData) {
+  const values = newRfqValues();
+  const text = (value: unknown) => value == null ? '' : String(value);
+  for (const key of ['title','priority','opType','direction','currency','description','customer','attachmentsNote','containerType','containerCount'] as const) values[key] = text(record[key]);
+  values.requestDate = text(record.requestDate).slice(0, 10);
+  values.deadline = text(record.deadline).slice(0, 10);
+  values.containerFeatures = record.containerFeatures || [];
+  for (const [key, source] of Object.entries({ vesselName:'name', imo:'imo', vesselType:'type', flag:'flag', loa:'loa', beam:'beam', draft:'draft', gt:'gt', dwt:'dwt' }))
+    (values as unknown as Record<string, unknown>)[key] = text(record.vessel[source]);
+  for (const [key, source] of Object.entries({ portCountry:'country', portName:'name', terminal:'terminal', berth:'berth', eta:'eta', etd:'etd', prevPort:'prevPort', nextPort:'nextPort' }))
+    (values as unknown as Record<string, unknown>)[key] = text(record.port[source]);
+  for (const [key, source] of Object.entries({ cargoDesc:'description', commodity:'commodity', hsCode:'hsCode', quantity:'quantity', unit:'unit', weight:'weight', packageType:'packageType', imoClass:'imoClass', specialHandling:'specialHandling' }))
+    (values as unknown as Record<string, unknown>)[key] = text(record.cargo[source]);
+  values.dangerousGoods = record.cargo.dangerousGoods === true;
+  return values;
+}
+function RfqDetailEditor({ id, onCancel, onDone, flash }: { id: string | null; onCancel: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const [detail, setDetail] = useState<RfqEditData | null>(null);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setDetail(null); setError('');
+    if (!id) { setError('Görüntülenecek talebi listeden seçin.'); return; }
+    apiRequest(`/api/shipagency/rfqs/${encodeURIComponent(id)}`).then(data => { if (active) setDetail(data as RfqEditData); })
+      .catch(e => { if (active) setError(e instanceof Error ? e.message : 'Talep alınamadı.'); });
+    return () => { active = false; };
+  }, [id, attempt]);
+  if (detail) return <NewRfqForm key={detail.id + detail.editVersion} record={detail} onCancel={onCancel} onDone={onDone} flash={flash} />;
+  return <section aria-label="RFQ talep detayı" className="space-y-3">
+    <button type="button" onClick={onCancel} className="text-sm font-bold text-blue-600">RFQ Taleplerine Dön</button>
+    {error ? <><p role="alert" className="text-sm text-red-600">{error}</p><button type="button" onClick={() => setAttempt(value => value + 1)} className="text-sm font-bold text-blue-600">Yeniden Dene</button></> : <p role="status">Talep yükleniyor…</p>}
+  </section>;
+}
+
+function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData; onCancel: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { headingRef.current?.focus(); }, []);
+  const [form, setForm] = useState(() => record ? rfqEditValues(record) : newRfqValues());
+  const initialForm = record ? rfqEditValues(record) : null;
+  const [editing, setEditing] = useState(!record);
+  const readOnly = !!record && !editing;
+  const initialServices = () => Object.fromEntries(SHIP_SERVICES.map(([key]) => {
+    const stored = record?.services.find(service => service.serviceKey === key);
+    return [key, { on: record ? !!stored : key === 'port_agency', quantity: stored?.quantity == null ? '' : String(stored.quantity), unit: stored?.unit || '', description: stored?.description || '', required: stored?.required !== false }];
+  }));
+  const [services, setServices] = useState<Record<string, { on: boolean; quantity: string; unit: string; description: string; required: boolean }>>(initialServices);
+  const [error, setError] = useState('');
+  useEffect(() => { if (error) errorRef.current?.focus(); }, [error]);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (readOnly || (record && !record.editable)) return;
     if (form.containerCount && (!/^\d+$/.test(form.containerCount) || Number(form.containerCount) < 1 || Number(form.containerCount) > 2147483647)) {
       setError('Konteyner adedi pozitif bir tam sayı olmalıdır (en fazla 2147483647).'); return;
     }
     setBusy(true); setError('');
     try {
-      const r = await apiRequest('/api/shipagency/rfqs', { method: 'POST', body: JSON.stringify({
-        ...form,
-        quantity: form.quantity || undefined, loa: form.loa || undefined, beam: form.beam || undefined, draft: form.draft || undefined, gt: form.gt || undefined, dwt: form.dwt || undefined,
-        weight: form.weight || undefined,
-        services: Object.entries(services).filter(([, v]) => v.on).map(([serviceKey, v]) => ({ serviceKey, description: v.description || undefined, quantity: v.quantity || undefined, unit: v.unit || undefined })),
-      }) });
-      flash(`RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
+      const selectedServices = Object.entries(services).filter(([, value]) => value.on).map(([serviceKey, value]) => ({ serviceKey, description: value.description || undefined, quantity: value.quantity || undefined, unit: value.unit || undefined, required: value.required }));
+      const body = record && initialForm ? {
+        ...Object.fromEntries(Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(initialForm[key as keyof typeof initialForm]))),
+        ...(JSON.stringify(services) !== JSON.stringify(initialServices()) ? { services: selectedServices } : {}),
+        expectedVersion: record.editVersion,
+      } : { ...form, services: selectedServices };
+      if (record && Object.keys(body).length === 1) { setError('Kaydedilecek değişiklik yok.'); return; }
+      const r = await apiRequest(record ? `/api/shipagency/rfqs/${encodeURIComponent(record.id)}` : '/api/shipagency/rfqs', { method: record ? 'PATCH' : 'POST', body: JSON.stringify(body) });
+      flash(record ? `RFQ güncellendi: ${record.rfqNo}` : `RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
       onDone();
-    } catch (e) { setError(e instanceof Error ? e.message : 'RFQ oluşturulamadı.'); }
+    } catch (e) { setError(e instanceof Error ? e.message : record ? 'RFQ güncellenemedi.' : 'RFQ oluşturulamadı.'); }
     finally { setBusy(false); }
   };
   const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
@@ -480,17 +540,22 @@ function NewRfqForm({ onCancel, onDone, flash }: { onCancel: () => void; onDone:
   return (
     <section aria-labelledby="ship-rfq-create-heading" className="w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 sm:p-5 space-y-4">
       <button type="button" onClick={onCancel} disabled={busy} className="inline-flex items-center gap-1 text-sm font-bold text-blue-600 dark:text-blue-400 disabled:opacity-50"><ChevronLeft size={16} /> RFQ Taleplerine Dön</button>
-      <h2 id="ship-rfq-create-heading" ref={headingRef} tabIndex={-1} className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"><FileText size={18} className="text-blue-500" /> Fiyat Teklifi Oluştur</h2>
-      <p className="text-sm text-slate-500 dark:text-slate-400">Yeni Fiyat Talebi (RFQ) taslak olarak kaydedilir. Acentelere gönderim RFQ Talepleri ekranından ayrıca yapılır.</p>
-      {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+      <h2 id="ship-rfq-create-heading" ref={headingRef} tabIndex={-1} className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"><FileText size={18} className="text-blue-500" /> {record ? `Talep Detayı · ${record.rfqNo}` : 'Fiyat Teklifi Oluştur'}</h2>
+      {record ? <div className="space-y-2">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Durum: {RFQ_STATUS_LABELS[record.status] || record.status}. {record.editable ? 'Taslak talebin bilgilerini düzenleyebilirsiniz.' : 'Acentelere gönderilmiş veya işlem görmüş talepler, teklif bütünlüğü için salt okunurdur.'}</p>
+        {record.editable && !editing && <button type="button" onClick={() => setEditing(true)} className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-bold">Düzenle</button>}
+      </div> : <p className="text-sm text-slate-500 dark:text-slate-400">Yeni Fiyat Talebi (RFQ) taslak olarak kaydedilir. Acentelere gönderim RFQ Talepleri ekranından ayrıca yapılır.</p>}
+      {error && <div role="alert" ref={errorRef} tabIndex={-1} className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+      <fieldset disabled={readOnly || busy} className="min-w-0 space-y-4">
+      <legend className="sr-only">RFQ talep bilgileri</legend>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">A. Genel Bilgiler</div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
           <label className="sm:col-span-2"><span className={lbl}>Talep Başlığı *</span><input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={inp} placeholder="HCMC port agency — MV.…" /></label>
           <label><span className={lbl}>Öncelik</span><select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={inp}><option value="low">Düşük</option><option value="normal">Normal</option><option value="high">Yüksek</option><option value="urgent">Acil</option></select></label>
           <label><span className={lbl}>Yön</span><select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} className={inp}><option value="export">İhracat</option><option value="import">İthalat</option><option value="transit">Transit</option></select></label>
-          <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-          <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+          <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{!OP_TYPES.some(([key]) => key === form.opType) && <option value={form.opType}>{form.opType || 'Belirtilmemiş'}</option>}{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}>{!['USD','EUR','TRY'].includes(form.currency) && <option value={form.currency}>{form.currency || 'Belirtilmemiş'}</option>}<option>USD</option><option>EUR</option><option>TRY</option></select></label>
           <label className="min-w-0"><span className={lbl}>Fiyat Talep Tarihi</span><input type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} className={inp + ' min-w-0'} /></label>
           <label className="min-w-0"><span className={lbl}>Son Teklif Tarihi</span><input type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp + ' min-w-0'} /></label>
           <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
@@ -568,9 +633,10 @@ function NewRfqForm({ onCancel, onDone, flash }: { onCancel: () => void; onDone:
         </div>
       </div>
       <label className="block"><span className={lbl}>Ek Dosya Notu (dosya yükleme S1 P2'de; şimdilik dosya adlarını not edin)</span><input value={form.attachmentsNote} onChange={e => setForm({ ...form, attachmentsNote: e.target.value })} className={inp} placeholder="cargo manifest, vessel particulars…" /></label>
+      </fieldset>
       <div className="flex gap-2 justify-end">
         <button type="button" onClick={onCancel} disabled={busy} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
-        <button onClick={submit} disabled={busy || !form.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'RFQ Oluştur (Taslak)'}</button>
+        {!readOnly && <button onClick={submit} disabled={busy || !form.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : record ? 'Değişiklikleri Kaydet' : 'RFQ Oluştur (Taslak)'}</button>}
       </div>
     </section>
   );

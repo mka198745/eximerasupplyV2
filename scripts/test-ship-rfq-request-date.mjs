@@ -71,6 +71,10 @@ try {
   const app = express();
   app.use(express.json());
   app.use("/api/shipagency", shipRouter);
+  // Intentionally triggered rollback errors must not leak paths into test responses.
+  app.use((_error, _req, res, _next) =>
+    res.status(500).json({ error: "TEST ONLY transaction failure" }),
+  );
   server = app.listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const base = `http://127.0.0.1:${server.address().port}/api/shipagency`;
@@ -296,6 +300,302 @@ try {
     assert.equal(detail.containerCount, null);
     assert.deepEqual(detail.containerFeatures, []);
   }
+  // Editing tests use only this temporary database, never the preview DB.
+  const editable = await request(
+    "/rfqs",
+    "POST",
+    {
+      title: "TEST ONLY edit original",
+      vesselName: "TEST VESSEL",
+      mmsi: "TEST-MMSI",
+      volume: 7,
+      customer: "TEST internal",
+      containerType: "20_dry",
+      containerCount: 2,
+      services: [
+        {
+          serviceKey: "port_agency",
+          description: "TEST service",
+          quantity: 2,
+          unit: "TEST",
+          required: false,
+        },
+      ],
+    },
+    "admin",
+    201,
+  );
+  const editPath = "/rfqs/" + editable.id;
+  let detail = await request(editPath);
+  assert.equal(detail.editable, true);
+  assert.equal(typeof detail.editVersion, "string");
+  const originalVersion = detail.editVersion;
+  const originalRow = ship.db
+    .prepare("SELECT * FROM ship_rfqs WHERE id=?")
+    .get(editable.id);
+  const fingerprint = () =>
+    JSON.stringify([
+      ship.db.prepare("SELECT * FROM ship_rfqs WHERE id=?").get(editable.id),
+      ship.db
+        .prepare("SELECT * FROM ship_rfq_services WHERE rfq_id=? ORDER BY id")
+        .all(editable.id),
+      ship.db
+        .prepare(
+          "SELECT * FROM ship_audit WHERE action='ship.rfq.updated' ORDER BY id",
+        )
+        .all(),
+    ]);
+  let baseline = fingerprint();
+  for (const [role, status] of [
+    ["none", 401],
+    ["agency", 403],
+  ])
+    await request(
+      editPath,
+      "PATCH",
+      { title: "TEST forbidden", expectedVersion: originalVersion },
+      role,
+      status,
+    );
+  await request(
+    "/rfqs/TEST-MISSING",
+    "PATCH",
+    { title: "TEST missing", expectedVersion: originalVersion },
+    "admin",
+    404,
+  );
+  for (const [data, status] of [
+    [{ title: "TEST stale" }, 409],
+    [{ expectedVersion: "stale", title: "TEST stale" }, 409],
+    [{ status: "awarded", expectedVersion: originalVersion }, 400],
+    [{ title: "", expectedVersion: originalVersion }, 400],
+    [{ containerCount: -1, expectedVersion: originalVersion }, 400],
+    [{ containerFeatures: ["invalid"], expectedVersion: originalVersion }, 400],
+    [
+      {
+        services: [{ serviceKey: "unknown" }],
+        expectedVersion: originalVersion,
+      },
+      400,
+    ],
+    [
+      {
+        services: [
+          { serviceKey: "port_agency" },
+          { serviceKey: "port_agency" },
+        ],
+        expectedVersion: originalVersion,
+      },
+      400,
+    ],
+  ])
+    await request(editPath, "PATCH", data, "admin", status);
+  for (const invalid of [
+    { title: {} },
+    { quantity: "not-a-number" },
+    { dangerousGoods: "false" },
+    { priority: "unknown" },
+    { direction: "unknown" },
+    { deadline: "2025-02-29" },
+    { deadline: "2026-01-01T00:00:00Z" },
+    { services: [{ serviceKey: "port_agency", quantity: {} }] },
+    { services: [{ serviceKey: "port_agency", required: "false" }] },
+  ])
+    await request(
+      editPath,
+      "PATCH",
+      { ...invalid, expectedVersion: originalVersion },
+      "admin",
+      400,
+    );
+  await request(
+    editPath,
+    "PATCH",
+    { expectedVersion: originalVersion },
+    "admin",
+    400,
+  );
+  const readBaseline = fingerprint();
+  await request(editPath);
+  assert.equal(fingerprint(), readBaseline, "Admin view is read-only");
+  assert.equal(
+    fingerprint(),
+    baseline,
+    "Rejected edits do not change data/services/audit",
+  );
+  const patch = {
+    expectedVersion: originalVersion,
+    title: "TEST ONLY edited",
+    requestDate: "2024-02-29",
+    deadline: "2027-06-30",
+    containerType: "40_hc",
+    containerCount: 3,
+    containerFeatures: ["ventilation", "food_grade"],
+    portName: "TEST PORT",
+    vesselName: "TEST EDITED VESSEL",
+    quantity: 24,
+    description: "TEST changed description",
+    services: [
+      {
+        serviceKey: "port_agency",
+        description: "TEST updated",
+        quantity: 3,
+        unit: "TEST",
+        required: false,
+      },
+    ],
+  };
+  await request(editPath, "PATCH", patch);
+  detail = await request(editPath);
+  assert.equal(detail.title, patch.title);
+  assert.equal(detail.containerType, patch.containerType);
+  assert.equal(detail.containerCount, 3);
+  assert.deepEqual(detail.containerFeatures, patch.containerFeatures);
+  assert.equal(detail.requestDate, patch.requestDate);
+  assert.equal(detail.deadline, patch.deadline);
+  assert.equal(detail.port.name, "TEST PORT");
+  assert.equal(detail.vessel.name, "TEST EDITED VESSEL");
+  assert.equal(detail.vessel.mmsi, "TEST-MMSI");
+  assert.equal(detail.cargo.volume, 7);
+  assert.equal(detail.customer, "TEST internal");
+  assert.equal(detail.cargo.quantity, 24);
+  assert.equal(detail.createdAt, originalRow.created_at);
+  assert.equal(detail.rfqNo, editable.rfqNo);
+  assert.equal(detail.status, "draft");
+  assert.notEqual(detail.editVersion, originalVersion);
+  assert.equal(detail.services.length, 1);
+  assert.equal(detail.services[0].required, false);
+  assert.equal(detail.services[0].quantity, 3);
+  const updateAudit = ship.db
+    .prepare(
+      "SELECT * FROM ship_audit WHERE action='ship.rfq.updated' ORDER BY rowid DESC LIMIT 1",
+    )
+    .get();
+  assert.equal(updateAudit.actor, "TEST_ONLY_admin");
+  assert.equal(JSON.parse(updateAudit.payload).rfqId, editable.id);
+  baseline = fingerprint();
+  await request(
+    editPath,
+    "PATCH",
+    { title: "TEST stale overwrite", expectedVersion: originalVersion },
+    "admin",
+    409,
+  );
+  assert.equal(fingerprint(), baseline);
+  await request(editPath, "PATCH", {
+    services: [],
+    expectedVersion: detail.editVersion,
+  });
+  detail = await request(editPath);
+  assert.equal(
+    detail.services.length,
+    0,
+    "Explicit empty services list clears only services",
+  );
+  assert.equal(detail.title, patch.title);
+  // Concurrent writers use the same version: only one may win.
+  const concurrent = await Promise.all(
+    ["A", "B"].map((title) =>
+      fetch(base + editPath, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${tokens.admin}`,
+        },
+        body: JSON.stringify({
+          title: "TEST concurrent " + title,
+          expectedVersion: detail.editVersion,
+        }),
+      }),
+    ),
+  );
+  assert.deepEqual(concurrent.map((r) => r.status).sort(), [200, 409]);
+  await Promise.all(concurrent.map((r) => r.text()));
+  detail = await request(editPath);
+  // Atomic rollback: service failure must roll back the RFQ change and audit too.
+  ship.db.exec(
+    "CREATE TRIGGER test_fail_rfq_service BEFORE INSERT ON ship_rfq_services BEGIN SELECT RAISE(ABORT,'TEST ONLY rollback'); END",
+  );
+  baseline = fingerprint();
+  const failed = await fetch(base + editPath, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${tokens.admin}`,
+    },
+    body: JSON.stringify({
+      title: "TEST rollback",
+      expectedVersion: detail.editVersion,
+      services: [{ serviceKey: "port_agency" }],
+    }),
+  });
+  assert.equal(failed.status, 500);
+  await failed.text();
+  assert.equal(fingerprint(), baseline);
+  ship.db.exec("DROP TRIGGER test_fail_rfq_service");
+  for (const status of [
+    "sent",
+    "viewed",
+    "in_preparation",
+    "quoted",
+    "partially_quoted",
+    "awarded",
+    "cancelled",
+    "expired",
+  ]) {
+    ship.db
+      .prepare("UPDATE ship_rfqs SET status=? WHERE id=?")
+      .run(status, editable.id);
+    assert.equal((await request(editPath)).editable, false);
+    baseline = fingerprint();
+    await request(
+      editPath,
+      "PATCH",
+      { title: "TEST locked", expectedVersion: detail.editVersion },
+      "admin",
+      409,
+    );
+    assert.equal(fingerprint(), baseline);
+  }
+  ship.db
+    .prepare("UPDATE ship_rfqs SET status='draft' WHERE id=?")
+    .run(editable.id);
+  ship.db
+    .prepare(
+      "INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)",
+    )
+    .run("TEST ASSIGNED", editable.id, "agency-test", now);
+  assert.equal((await request(editPath)).editable, false);
+  baseline = fingerprint();
+  await request(
+    editPath,
+    "PATCH",
+    { title: "TEST assigned locked", expectedVersion: detail.editVersion },
+    "admin",
+    409,
+  );
+  assert.equal(fingerprint(), baseline);
+  const agencyDetail = await request(editPath, "GET", undefined, "agency");
+  assert.equal(agencyDetail.editable, undefined);
+  assert.equal(agencyDetail.editVersion, undefined);
+  assert.equal(agencyDetail.customer, undefined);
+  ship.db
+    .prepare("DELETE FROM ship_rfq_agencies WHERE id=?")
+    .run("TEST ASSIGNED");
+  ship.db
+    .prepare("UPDATE ship_rfqs SET deleted_at=? WHERE id=?")
+    .run(now, editable.id);
+  await request(editPath, "GET", undefined, "admin", 404);
+  await request(
+    editPath,
+    "PATCH",
+    { title: "TEST deleted", expectedVersion: detail.editVersion },
+    "admin",
+    404,
+  );
+  console.log(
+    "PASS RFQ view/edit: GET read-only for admin, draft-only PATCH, allowed fields + services persist, immutable identity/created_at + untouched fields preserved; 401/403/404, stale version and concurrent update 409; sent/awarded/cancelled/expired/assigned blocked; rollback and audit atomic; agency data isolation. TEST ONLY temporary DB.",
+  );
   const legacyDetail = await request("/rfqs/legacy-test");
   assert.equal(legacyDetail.containerType, null);
   assert.equal(legacyDetail.containerCount, null);

@@ -466,8 +466,7 @@ function mapRfqRow(r: Record<string, unknown>, internal: boolean) {
   };
 }
 
-shipRouter.post('/rfqs', requireInternal, async (req, res) => {
-  const b = req.body || {};
+function parseRfqInput(b: Record<string, unknown>, res: Response) {
   const title = str(b.title, 200);
   if (!title) { res.status(400).json({ error: 'Talep başlığı zorunludur.' }); return; }
   // Date-only business value, independent of the immutable creation timestamp.
@@ -497,6 +496,14 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
   const containerFeatures = [...new Set(featuresIn)] as string[];
   const direction = ['import', 'export', 'transit'].includes(String(b.direction)) ? String(b.direction) : 'export';
   const priority = RFQ_PRIORITIES.some(([k]) => k === b.priority) ? String(b.priority) : 'normal';
+  return { title, requestDate: requestDate as string | null, containerType: containerType as string | null, containerCount, containerFeatures, direction, priority };
+}
+
+shipRouter.post('/rfqs', requireInternal, async (req, res) => {
+  const b = req.body || {};
+  const values = parseRfqInput(b, res);
+  if (!values) return;
+  const { title, requestDate, containerType, containerCount, containerFeatures, direction, priority } = values;
   const db = getShipStore();
   const id = randomUUID(); const now = new Date().toISOString();
   const s = res.locals.shipUser as ShipSession;
@@ -526,6 +533,114 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
   });
   audit('ship.rfq.created', { rfqId: id, rfqNo, title, requestDate, containerType, containerCount, containerFeatures }, { actor: s.username });
   res.status(201).json({ id, rfqNo });
+});
+
+// Only explicitly allowed business fields can be changed; identity/status/ownership
+// and downstream decisions are never taken from the request body.
+const RFQ_EDIT_FIELDS: [string, string, number][] = [
+  ['title','title',200], ['priority','priority',20], ['opType','op_type',40], ['direction','direction',20],
+  ['currency','currency',10], ['deadline','deadline',30], ['description','description',3000],
+  ['requestDate','request_date',10], ['containerType','container_type',40], ['containerCount','container_count',0], ['containerFeatures','container_features',0],
+  ['vesselName','vessel_name',120], ['imo','imo',20], ['mmsi','mmsi',20], ['vesselType','vessel_type',60], ['flag','flag',60],
+  ['loa','loa',0], ['beam','beam',0], ['draft','draft',0], ['gt','gt',0], ['dwt','dwt',0], ['callSign','call_sign',20],
+  ['portCountry','port_country',80], ['portName','port_name',120], ['terminal','terminal',120], ['berth','berth',60],
+  ['eta','eta',30], ['etd','etd',30], ['prevPort','prev_port',120], ['nextPort','next_port',120],
+  ['cargoDesc','cargo_desc',1000], ['commodity','commodity',120], ['hsCode','hs_code',30], ['quantity','quantity',0], ['unit','unit',20],
+  ['weight','weight',0], ['volume','volume',0], ['packageType','package_type',60], ['dangerousGoods','dangerous_goods',0],
+  ['imoClass','imo_class',20], ['specialHandling','special_handling',500], ['attachmentsNote','attachments_note',300], ['customer','customer',200],
+];
+shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
+  const db = getShipStore();
+  const id = String(req.params.id);
+  const current = await db.db.prepare('SELECT * FROM ship_rfqs WHERE id=? AND deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
+  if (!current) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+  const b = req.body;
+  if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(key =>
+    !['expectedVersion', 'services', ...RFQ_EDIT_FIELDS.map(([key]) => key)].includes(key))) {
+    res.status(400).json({ error: 'Geçersiz düzenleme alanı.' }); return;
+  }
+  if (current.status !== 'draft') { res.status(409).json({ error: 'Yalnız acentelere gönderilmemiş taslak talepler düzenlenebilir.' }); return; }
+  const version = String(current.updated_at || current.created_at);
+  if (typeof b.expectedVersion !== 'string' || b.expectedVersion !== version) {
+    res.status(409).json({ error: 'Talep değişmiş olabilir. Güncel bilgileri yeniden açın.' }); return;
+  }
+  const validNumber = (value: unknown) => value == null || value === '' ||
+    ((typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)));
+  for (const [key, , max] of RFQ_EDIT_FIELDS) {
+    if (!Object.hasOwn(b, key) || ['containerFeatures', 'containerCount'].includes(key)) continue;
+    const value = b[key];
+    if ((key === 'dangerousGoods' ? value != null && typeof value !== 'boolean' :
+      max ? value != null && typeof value !== 'string' : !validNumber(value))) {
+      res.status(400).json({ error: 'Düzenleme alanının veri türü geçersiz.' }); return;
+    }
+  }
+  if ((Object.hasOwn(b, 'priority') && !RFQ_PRIORITIES.some(([key]) => key === b.priority)) ||
+    (Object.hasOwn(b, 'direction') && !['import', 'export', 'transit'].includes(b.direction))) {
+    res.status(400).json({ error: 'Geçerli öncelik ve yön seçin.' }); return;
+  }
+  if (b.deadline != null && b.deadline !== '' && (!/^\d{4}-\d{2}-\d{2}$/.test(b.deadline) ||
+    b.deadline < '0001-01-01' || !Number.isFinite(Date.parse(`${b.deadline}T00:00:00.000Z`)) ||
+    new Date(`${b.deadline}T00:00:00.000Z`).toISOString().slice(0, 10) !== b.deadline)) {
+    res.status(400).json({ error: 'Son teklif tarihi geçerli bir tarih olmalıdır (YYYY-AA-GG).' }); return;
+  }
+  const merged: Record<string, unknown> = Object.fromEntries(RFQ_EDIT_FIELDS.map(([key, column]) => [key, current[column]]));
+  merged.containerFeatures = mapRfqContainers(current).containerFeatures;
+  Object.assign(merged, b);
+  const values = parseRfqInput(merged, res);
+  if (!values) return;
+  const serviceRows: { serviceKey: string; description: string | null; quantity: number | null; unit: string | null; required: boolean }[] = [];
+  if (Object.hasOwn(b, 'services')) {
+    if (!Array.isArray(b.services) || b.services.length > 30 || b.services.some((sv: unknown) =>
+      !sv || typeof sv !== 'object' || !SHIP_SERVICE_KEYS.has(String((sv as Record<string, unknown>).serviceKey)))) {
+      res.status(400).json({ error: 'Geçerli hizmetler seçin.' }); return;
+    }
+    const seen = new Set<string>();
+    for (const sv of b.services) {
+      if (seen.has(sv.serviceKey)) { res.status(400).json({ error: 'Aynı hizmet birden fazla kez seçilemez.' }); return; }
+      seen.add(sv.serviceKey);
+      if (!validNumber(sv.quantity) || (sv.required != null && typeof sv.required !== 'boolean') ||
+        [sv.description, sv.unit].some(value => value != null && typeof value !== 'string')) {
+        res.status(400).json({ error: 'Hizmet bilgilerinin veri türü geçersiz.' }); return;
+      }
+      serviceRows.push({ serviceKey: sv.serviceKey, description: str(sv.description, 500), quantity: num(sv.quantity), unit: str(sv.unit, 20), required: sv.required !== false });
+    }
+  }
+  const changedFields = Object.keys(b).filter(key => key !== 'expectedVersion');
+  if (!changedFields.length) { res.status(400).json({ error: 'Kaydedilecek değişiklik yok.' }); return; }
+  const assignments: string[] = [], params: (string | number | null)[] = [];
+  for (const [key, column, max] of RFQ_EDIT_FIELDS) {
+    if (!Object.hasOwn(b, key)) continue;
+    let value: string | number | null;
+    if (key === 'containerFeatures') value = JSON.stringify(values.containerFeatures);
+    else if (key === 'containerCount') value = values.containerCount;
+    else if (key === 'requestDate') value = values.requestDate as string | null;
+    else if (key === 'containerType') value = values.containerType as string | null;
+    else if (key === 'title') value = values.title;
+    else if (key === 'priority') value = values.priority;
+    else if (key === 'direction') value = values.direction;
+    else if (key === 'dangerousGoods') value = b[key] ? 'yes' : 'no';
+    else value = max ? str(b[key], max) : num(b[key]);
+    assignments.push(`${column}=?`); params.push(value);
+  }
+  const now = new Date(Math.max(Date.now(), (Date.parse(version) || 0) + 1)).toISOString();
+  const actor = (res.locals.shipUser as ShipSession).username;
+  const saved = await db.transaction(async () => {
+    const result = await db.db.prepare(`UPDATE ship_rfqs SET ${[...assignments, 'updated_at=?'].join(',')} WHERE id=? AND deleted_at IS NULL AND status='draft'
+      AND COALESCE(updated_at,created_at)=?
+      AND NOT EXISTS(SELECT 1 FROM ship_rfq_agencies WHERE rfq_id=?)
+      AND NOT EXISTS(SELECT 1 FROM ship_quotations WHERE rfq_id=?)`).run(...params, now, id, version, id, id);
+    if (!result.changes) return false;
+    if (Object.hasOwn(b, 'services')) {
+      await db.db.prepare('DELETE FROM ship_rfq_services WHERE rfq_id=?').run(id);
+      for (const sv of serviceRows) await db.db.prepare('INSERT INTO ship_rfq_services(id,rfq_id,service_key,description,quantity,unit,required) VALUES(?,?,?,?,?,?,?)')
+        .run(randomUUID(), id, sv.serviceKey, sv.description, sv.quantity, sv.unit, sv.required ? 1 : 0);
+    }
+    await db.db.prepare('INSERT INTO ship_audit(id,action,actor,payload,created_at) VALUES(?,?,?,?,?)')
+      .run(randomUUID(), 'ship.rfq.updated', actor, JSON.stringify({ rfqId: id, rfqNo: current.rfq_no, changedFields, previousVersion: version, version: now }), now);
+    return true;
+  });
+  if (!saved) { res.status(409).json({ error: 'Talep değişmiş veya acentelere gönderilmiş. Güncel bilgileri yeniden açın.' }); return; }
+  res.json({ ok: true, id, rfqNo: current.rfq_no, editVersion: now });
 });
 
 shipRouter.post('/rfqs/:id/send', requireInternal, async (req, res) => {
@@ -611,8 +726,11 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     payload.documents = rfqDocs.map(mapDoc);
   } else {
     const agencies = await db.db.prepare('SELECT m.agency_id,m.status,m.viewed_at,m.quoted_at,a.name FROM ship_rfq_agencies m JOIN ship_agencies a ON a.id=m.agency_id WHERE m.rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
+    payload.editVersion = String(rfq.updated_at || rfq.created_at);
+    payload.editable = rfq.status === 'draft' && agencies.length === 0;
     payload.agencies = agencies.map(a => ({ agencyId: a.agency_id, name: a.name, status: a.status, viewedAt: a.viewed_at, quotedAt: a.quoted_at }));
     const quotes = await db.db.prepare(`SELECT qt.*, a.name AS agency_name FROM ship_quotations qt JOIN ship_agencies a ON a.id=qt.agency_id WHERE qt.rfq_id=? ORDER BY qt.total`).all(String(rfq.id)) as Record<string, unknown>[];
+    payload.editable = payload.editable && quotes.length === 0;
     payload.quotations = quotes.map(q => ({ ...mapQuote(q), agencyName: q.agency_name, agencyId: q.agency_id }));
     const rfqDocs = await db.db.prepare("SELECT * FROM ship_documents WHERE scope='rfq' AND rfq_id=? AND deleted_at IS NULL ORDER BY created_at DESC").all(String(rfq.id)) as Record<string, unknown>[];
     payload.documents = rfqDocs.map(mapDoc);

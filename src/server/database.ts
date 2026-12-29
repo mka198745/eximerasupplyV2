@@ -137,6 +137,7 @@ export class SQLiteStore {
           vessel_name TEXT, imo TEXT, mmsi TEXT, vessel_type TEXT, flag TEXT,
           loa REAL, beam REAL, draft REAL, gt REAL, dwt REAL, call_sign TEXT,
           port_country TEXT, port_name TEXT, terminal TEXT, berth TEXT, eta TEXT, etd TEXT, prev_port TEXT, next_port TEXT,
+          loading_country TEXT, incoterm TEXT, loading_address TEXT, loading_port TEXT, transshipment_port TEXT, delivery_country TEXT, discharge_port TEXT, vessel_voyage TEXT, free_storage_entry TEXT, instructions_cut_off TEXT, customs_cut_off TEXT,
           cargo_desc TEXT, commodity TEXT, hs_code TEXT, quantity REAL, unit TEXT, weight REAL, volume REAL,
           package_type TEXT, dangerous_goods TEXT NOT NULL DEFAULT '', imo_class TEXT, special_handling TEXT,
           attachments_note TEXT, customer TEXT, created_by TEXT, created_at TEXT NOT NULL, updated_at TEXT, deleted_at TEXT);
@@ -361,6 +362,18 @@ export class SQLiteStore {
       this.ensureColumn('ship_rfqs', 'container_type', 'container_type TEXT');
       this.ensureColumn('ship_rfqs', 'container_count', 'container_count INTEGER');
       this.ensureColumn('ship_rfqs', 'container_features', 'container_features TEXT');
+      // Additive route fields; legacy port values are not migrated or overwritten.
+      this.ensureColumn('ship_rfqs', 'loading_country', 'loading_country TEXT');
+      this.ensureColumn('ship_rfqs', 'incoterm', 'incoterm TEXT');
+      this.ensureColumn('ship_rfqs', 'loading_address', 'loading_address TEXT');
+      this.ensureColumn('ship_rfqs', 'loading_port', 'loading_port TEXT');
+      this.ensureColumn('ship_rfqs', 'transshipment_port', 'transshipment_port TEXT');
+      this.ensureColumn('ship_rfqs', 'delivery_country', 'delivery_country TEXT');
+      this.ensureColumn('ship_rfqs', 'discharge_port', 'discharge_port TEXT');
+      this.ensureColumn('ship_rfqs', 'vessel_voyage', 'vessel_voyage TEXT');
+      this.ensureColumn('ship_rfqs', 'free_storage_entry', 'free_storage_entry TEXT');
+      this.ensureColumn('ship_rfqs', 'instructions_cut_off', 'instructions_cut_off TEXT');
+      this.ensureColumn('ship_rfqs', 'customs_cut_off', 'customs_cut_off TEXT');
       this.ensureColumn('ship_operations', 'customer', 'customer TEXT');
       // S4: mevcut v4 ship DB'lerine (migration'lı kurulum) para toplamı bayrak kolonları
       this.ensureColumn('ship_pdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');

@@ -6,6 +6,10 @@ import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import express from "express";
+import {
+  SHIP_RFQ_ROUTE_FIELDS,
+  portsForCountry,
+} from "../src/shared/shipRfqRouting.ts";
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "ship-request-date-test-"));
 process.env.DB_ENGINE = "sqlite";
 process.env.ADMIN_MODE = "false";
@@ -21,6 +25,7 @@ try {
     "container_type",
     "container_count",
     "container_features",
+    ...SHIP_RFQ_ROUTE_FIELDS.map(([, column]) => column),
   ]) {
     legacy.db.exec(`ALTER TABLE ship_rfqs DROP COLUMN ${column}`);
   }
@@ -686,7 +691,156 @@ try {
   console.log(
     "PASS eight RFQ services: all keys/quantities/units/descriptions/required flags saved and read; PATCH retains selected legacy service; agency quotation keys preserved; shared labels match. TEST ONLY temporary DB and draft quote.",
   );
+  const routing = {
+    loadingCountry: "TR",
+    incoterm: "FOB",
+    loadingAddress: "TEST ONLY loading address",
+    loadingPort: "TRMER",
+    transshipmentPort: "TEST ONLY transshipment",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
+    vesselVoyage: "TEST ONLY VESSEL / 001",
+    freeStorageEntry: "2027-01-01T08:30",
+    instructionsCutOff: "2027-01-02T10:00",
+    customsCutOff: "2027-01-02T12:00",
+    etd: "2027-01-03T15:00",
+    eta: "2027-01-10T09:30",
+  };
+  assert.deepEqual(portsForCountry('__proto__'), []);
+  assert(portsForCountry("TR").some(([code]) => code === "TRMER"));
+  assert(!portsForCountry("TR").some(([code]) => code === "NLRTM"));
+  const routingBefore = count();
+  for (const bad of [
+    { loadingCountry: "ZZ" },
+    { loadingCountry: "TR", loadingPort: "NLRTM" },
+    { loadingPort: "TRMER" },
+    { deliveryCountry: "NL", dischargePort: "TRMER" },
+    { loadingCountry: {} },
+    { loadingCountry: "TR123" },
+    { incoterm: "BAD" },
+    { loadingAddress: "x".repeat(2001) },
+    { freeStorageEntry: "2025-02-29T08:00" },
+    { instructionsCutOff: "2027-01-01T25:00" },
+    { customsCutOff: "2027-01-01T08:00Z" },
+    { loadingCountry: "TR", eta: "2027-01-01T26:00" },
+  ])
+    await request(
+      "/rfqs",
+      "POST",
+      { title: "TEST ONLY invalid route", ...bad },
+      "admin",
+      400,
+    );
+  assert.equal(count(), routingBefore, "Invalid routes cannot create RFQs");
+  const routeCreated = await request(
+    "/rfqs",
+    "POST",
+    { title: "TEST ONLY routing", ...routing },
+    "admin",
+    201,
+  );
+  let routeDetail = await request("/rfqs/" + routeCreated.id);
+  for (const [key, column] of SHIP_RFQ_ROUTE_FIELDS) {
+    assert.equal(routeDetail.routing[key], routing[key]);
+    assert.equal(
+      ship.db
+        .prepare(`SELECT ${column} v FROM ship_rfqs WHERE id=?`)
+        .get(routeCreated.id).v,
+      routing[key],
+    );
+  }
+  assert.equal(routeDetail.port.name, "Mersin");
+  assert.equal(routeDetail.port.country, "Türkiye");
+  assert.equal(routeDetail.port.etd, routing.etd);
+  assert.equal(routeDetail.port.eta, routing.eta);
+  const routeVersion = routeDetail.editVersion;
+  await request(
+    "/rfqs/" + routeCreated.id,
+    "PATCH",
+    { expectedVersion: routeVersion, loadingCountry: "NL" },
+    "admin",
+    400,
+  );
+  await request(
+    "/rfqs/" + routeCreated.id,
+    "PATCH",
+    {
+      expectedVersion: routeVersion,
+      deliveryCountry: "TR",
+      dischargePort: "NLRTM",
+    },
+    "admin",
+    400,
+  );
+  assert.equal(
+    (await request("/rfqs/" + routeCreated.id)).editVersion,
+    routeVersion,
+  );
+  await request("/rfqs/" + routeCreated.id, "PATCH", {
+    expectedVersion: routeVersion,
+    loadingCountry: "NL",
+    loadingPort: "NLRTM",
+    deliveryCountry: "TR",
+    dischargePort: "TRMER",
+    vesselVoyage: "TEST ONLY changed / 002",
+  });
+  routeDetail = await request("/rfqs/" + routeCreated.id);
+  assert.equal(routeDetail.routing.loadingCountry, "NL");
+  assert.equal(routeDetail.routing.loadingPort, "NLRTM");
+  assert.equal(routeDetail.routing.dischargePort, "TRMER");
+  assert.equal(routeDetail.port.name, "Rotterdam");
+  assert.equal(routeDetail.port.country, "Hollanda");
+  assert.equal(routeDetail.routing.loadingAddress, routing.loadingAddress);
+  await request("/rfqs/" + routeCreated.id, "PATCH", {
+    expectedVersion: routeDetail.editVersion,
+    title: "TEST ONLY unrelated edit",
+  });
+  routeDetail = await request("/rfqs/" + routeCreated.id);
+  assert.equal(routeDetail.routing.incoterm, "FOB");
+  assert.equal(routeDetail.port.eta, routing.eta);
+  await request("/rfqs/" + routeCreated.id, "PATCH", {
+    expectedVersion: routeDetail.editVersion,
+    loadingCountry: "",
+    loadingPort: "",
+  });
+  routeDetail = await request("/rfqs/" + routeCreated.id);
+  assert.equal(routeDetail.routing.loadingCountry, null);
+  assert.equal(routeDetail.routing.loadingPort, null);
+  assert.equal(routeDetail.port.name, null);
+  assert.equal(routeDetail.port.country, null);
+  assert.equal(routeDetail.routing.deliveryCountry, "TR");
+  const oldRoute = await request(
+    "/rfqs",
+    "POST",
+    {
+      title: "TEST ONLY legacy route",
+      portCountry: "TEST OLD COUNTRY",
+      portName: "TEST OLD PORT",
+      terminal: "TEST OLD TERMINAL",
+      prevPort: "TEST OLD PREV",
+      eta: "2027-01-01T10:00:00Z",
+    },
+    "admin",
+    201,
+  );
+  const oldDetail = await request("/rfqs/" + oldRoute.id);
+  assert(
+    SHIP_RFQ_ROUTE_FIELDS.every(([key]) => oldDetail.routing[key] === null),
+  );
+  await request("/rfqs/" + oldRoute.id, "PATCH", {
+    expectedVersion: oldDetail.editVersion,
+    title: "TEST ONLY old fields preserved",
+  });
+  const oldAfter = await request("/rfqs/" + oldRoute.id);
+  assert.deepEqual(oldAfter.port, oldDetail.port);
+  console.log(
+    "PASS RFQ routing: additive legacy migration; 13 fields persisted/read/edited; country-port pair validation, country switch + empty reset; old operation aliases aligned, unrelated/legacy fields preserved; invalid local dates and countries rejected without writes. TEST ONLY isolated DB.",
+  );
   const legacyDetail = await request("/rfqs/legacy-test");
+  assert(
+    SHIP_RFQ_ROUTE_FIELDS.every(([key]) => legacyDetail.routing[key] === null),
+    "Legacy migration leaves route fields NULL",
+  );
   assert.equal(legacyDetail.containerType, null);
   assert.equal(legacyDetail.containerCount, null);
   assert.deepEqual(legacyDetail.containerFeatures, []);

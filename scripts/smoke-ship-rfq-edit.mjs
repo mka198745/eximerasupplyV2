@@ -112,6 +112,19 @@ try {
         required: false,
       },
     ],
+    routing: {
+      loadingCountry: "TR",
+      incoterm: "FOB",
+      loadingAddress: "TEST ONLY stored address",
+      loadingPort: "TRMER",
+      transshipmentPort: "TEST TRANSIT",
+      deliveryCountry: "NL",
+      dischargePort: "NLRTM",
+      vesselVoyage: "TEST VESSEL / 001",
+      freeStorageEntry: "2027-01-01T08:30",
+      instructionsCutOff: "2027-01-02T10:00",
+      customsCutOff: "2027-01-02T12:00",
+    },
     customer: "TEST INTERNAL CUSTOMER",
     attachmentsNote: "TEST ATTACHMENT NOTE",
     agencies: [],
@@ -180,6 +193,7 @@ try {
         containerCount: Number(body.containerCount),
         containerFeatures: body.containerFeatures,
         services: body.services,
+        routing: { ...saved.routing, loadingPort: body.loadingPort },
         editVersion: "2026-01-02T00:00:00.000Z",
       };
       return json(route, 200, {
@@ -270,6 +284,18 @@ try {
   assert.equal(await title.isDisabled(), false);
   await title.fill("TEST ONLY edited request");
   await count.fill("3");
+  const loadingPort = page.getByRole("combobox", {
+    name: "Yükleme Limanı",
+    exact: true,
+  });
+  assert.equal(await loadingPort.inputValue(), "TRMER");
+  assert.equal(
+    await page
+      .getByRole("combobox", { name: "Tahliye Limanı", exact: true })
+      .inputValue(),
+    "NLRTM",
+  );
+  await loadingPort.selectOption("TRISK");
   await page
     .getByLabel("Gıda taşımacılığına uygunluk", { exact: true })
     .check();
@@ -314,6 +340,11 @@ try {
   assert.equal(patches.length, 1);
   assert.equal(patches[0].expectedVersion, original.editVersion);
   assert.equal(patches[0].title, "TEST ONLY edited request");
+  assert.equal(patches[0].loadingPort, "TRISK");
+  assert(
+    !Object.hasOwn(patches[0], "loadingAddress"),
+    "Untouched loading address is preserved",
+  );
   assert.equal(patches[0].containerCount, "3");
   assert.deepEqual(patches[0].containerFeatures, ["ventilation", "food_grade"]);
   assert.equal(
@@ -347,6 +378,7 @@ try {
     .click();
   await heading.waitFor();
   assert.equal(await title.inputValue(), "TEST ONLY edited request");
+  assert.equal(await loadingPort.inputValue(), "TRISK");
   assert.equal(await title.isDisabled(), true);
   await page.getByRole("button", { name: "Düzenle", exact: true }).click();
   await title.fill("TEST ONLY discard");
@@ -399,7 +431,7 @@ try {
   assert.deepEqual(writes, intercepted);
   assert.equal(intercepted.length, 2);
   console.log(
-    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; new services and stored legacy services coexist without loss; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
+    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; new services and stored legacy services coexist without loss; routing fields preload and loading-port edit persists without overwriting address; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
   );
 } finally {
   await browser.close();

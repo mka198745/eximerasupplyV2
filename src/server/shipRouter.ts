@@ -25,6 +25,7 @@ import { sendToEmails, smtpStatus } from './mailer';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../shared/shipRfqContainers';
 import { ALL_SHIP_SERVICES } from '../shared/shipRfqServices';
+import { SHIP_COUNTRIES, SHIP_INCOTERMS, SHIP_RFQ_ROUTE_FIELDS, portsForCountry, isRfqLocalDateTime } from '../shared/shipRfqRouting';
 
 export const SHIP_ROLES = new Set([
   'ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing',
@@ -458,6 +459,45 @@ function mapRfqRow(r: Record<string, unknown>, internal: boolean) {
   };
 }
 
+function parseRfqRouting(b: Record<string, unknown>, res: Response, previous: Record<string, unknown> = {}) {
+  const routing: Record<string, string | null> = {};
+  for (const [key, column, max] of SHIP_RFQ_ROUTE_FIELDS) {
+    if (Object.hasOwn(b, key) && b[key] != null && typeof b[key] !== 'string') {
+      res.status(400).json({ error: 'Liman bilgilerinin veri türü geçersiz.' }); return;
+    }
+    if (typeof b[key] === 'string' && (b[key] as string).trim().length > max) {
+      res.status(400).json({ error: 'Liman bilgisi izin verilen uzunluğu aşıyor.' }); return;
+    }
+    routing[key] = Object.hasOwn(b, key) ? str(b[key], max) : str(previous[column], max);
+  }
+  for (const [countryKey, portKey] of [['loadingCountry', 'loadingPort'], ['deliveryCountry', 'dischargePort']]) {
+    if (!Object.hasOwn(b, countryKey) && !Object.hasOwn(b, portKey)) continue;
+    const country = routing[countryKey], port = routing[portKey];
+    if ((country && !Object.hasOwn(SHIP_COUNTRIES, country)) ||
+      (port && (!country || !portsForCountry(country).some(([code]) => code === port)))) {
+      res.status(400).json({ error: 'Ülke ve liman seçimi birbiriyle uyumlu olmalıdır.' }); return;
+    }
+  }
+  if (Object.hasOwn(b, 'incoterm') && routing.incoterm && !SHIP_INCOTERMS.includes(routing.incoterm)) {
+    res.status(400).json({ error: 'Geçerli bir teslim şekli seçin.' }); return;
+  }
+  for (const key of ['freeStorageEntry', 'instructionsCutOff', 'customsCutOff']) {
+    if (Object.hasOwn(b, key) && routing[key] && !isRfqLocalDateTime(routing[key])) {
+      res.status(400).json({ error: 'Giriş ve cut off alanlarında geçerli yerel tarih ve saat kullanın.' }); return;
+    }
+  }
+  // New UI writes local date-times. Existing API clients/legacy ETA/ETD stay compatible.
+  if (routing.loadingCountry || routing.deliveryCountry) for (const key of ['eta', 'etd']) {
+    if (Object.hasOwn(b, key) && b[key] && (typeof b[key] !== 'string' || !isRfqLocalDateTime(b[key] as string))) {
+      res.status(400).json({ error: 'ETA ve ETD geçerli yerel tarih ve saat olmalıdır.' }); return;
+    }
+  }
+  return routing;
+}
+function mapRfqRouting(row: Record<string, unknown>) {
+  return Object.fromEntries(SHIP_RFQ_ROUTE_FIELDS.map(([key, column]) => [key, row[column] ?? null]));
+}
+
 function parseRfqInput(b: Record<string, unknown>, res: Response) {
   const title = str(b.title, 200);
   if (!title) { res.status(400).json({ error: 'Talep başlığı zorunludur.' }); return; }
@@ -496,6 +536,8 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
   const values = parseRfqInput(b, res);
   if (!values) return;
   const { title, requestDate, containerType, containerCount, containerFeatures, direction, priority } = values;
+  const routing = parseRfqRouting(b, res);
+  if (!routing) return;
   const db = getShipStore();
   const id = randomUUID(); const now = new Date().toISOString();
   const s = res.locals.shipUser as ShipSession;
@@ -508,15 +550,15 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
       vessel_name,imo,mmsi,vessel_type,flag,loa,beam,draft,gt,dwt,call_sign,
       port_country,port_name,terminal,berth,eta,etd,prev_port,next_port,
       cargo_desc,commodity,hs_code,quantity,unit,weight,volume,package_type,dangerous_goods,imo_class,special_handling,
-      attachments_note,customer,created_by,created_at,request_date,container_type,container_count,container_features)
-      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      attachments_note,customer,created_by,created_at,request_date,container_type,container_count,container_features,${SHIP_RFQ_ROUTE_FIELDS.map(([, column]) => column).join(',')})
+      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,${SHIP_RFQ_ROUTE_FIELDS.map(() => '?').join(',')})`)
       .run(id, rfqNo, title, priority, str(b.opType, 40), direction, str(b.currency, 10) || 'USD', str(b.deadline, 30), str(b.description, 3000),
         str(b.vesselName, 120), str(b.imo, 20), str(b.mmsi, 20), str(b.vesselType, 60), str(b.flag, 60),
         money2(num(b.loa)), money2(num(b.beam)), money2(num(b.draft)), money2(num(b.gt)), money2(num(b.dwt)), str(b.callSign, 20),
-        str(b.portCountry, 80), str(b.portName, 120), str(b.terminal, 120), str(b.berth, 60), str(b.eta, 30), str(b.etd, 30), str(b.prevPort, 120), str(b.nextPort, 120),
+        routing.loadingCountry ? SHIP_COUNTRIES[routing.loadingCountry] : str(b.portCountry, 80), routing.loadingPort ? portsForCountry(routing.loadingCountry || '').find(([code]) => code === routing.loadingPort)![1] : str(b.portName, 120), str(b.terminal, 120), str(b.berth, 60), str(b.eta, 30), str(b.etd, 30), str(b.prevPort, 120), str(b.nextPort, 120),
         str(b.cargoDesc, 1000), str(b.commodity, 120), str(b.hsCode, 30), num(b.quantity), str(b.unit, 20), num(b.weight), num(b.volume), str(b.packageType, 60),
         b.dangerousGoods ? 'yes' : 'no', str(b.imoClass, 20), str(b.specialHandling, 500),
-        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now, requestDate, containerType, containerCount, JSON.stringify(containerFeatures));
+        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now, requestDate, containerType, containerCount, JSON.stringify(containerFeatures), ...SHIP_RFQ_ROUTE_FIELDS.map(([key]) => routing[key]));
     for (const sv of servicesIn) {
       if (!sv || !SHIP_SERVICE_KEYS.has(String(sv.serviceKey))) continue;
       await db.db.prepare('INSERT INTO ship_rfq_services(id,rfq_id,service_key,description,quantity,unit,required) VALUES(?,?,?,?,?,?,?)')
@@ -540,6 +582,7 @@ const RFQ_EDIT_FIELDS: [string, string, number][] = [
   ['cargoDesc','cargo_desc',1000], ['commodity','commodity',120], ['hsCode','hs_code',30], ['quantity','quantity',0], ['unit','unit',20],
   ['weight','weight',0], ['volume','volume',0], ['packageType','package_type',60], ['dangerousGoods','dangerous_goods',0],
   ['imoClass','imo_class',20], ['specialHandling','special_handling',500], ['attachmentsNote','attachments_note',300], ['customer','customer',200],
+  ...SHIP_RFQ_ROUTE_FIELDS,
 ];
 shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
   const db = getShipStore();
@@ -575,6 +618,8 @@ shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
     new Date(`${b.deadline}T00:00:00.000Z`).toISOString().slice(0, 10) !== b.deadline)) {
     res.status(400).json({ error: 'Son teklif tarihi geçerli bir tarih olmalıdır (YYYY-AA-GG).' }); return;
   }
+  const routing = parseRfqRouting(b, res, current);
+  if (!routing) return;
   const merged: Record<string, unknown> = Object.fromEntries(RFQ_EDIT_FIELDS.map(([key, column]) => [key, current[column]]));
   merged.containerFeatures = mapRfqContainers(current).containerFeatures;
   Object.assign(merged, b);
@@ -611,8 +656,16 @@ shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
     else if (key === 'priority') value = values.priority;
     else if (key === 'direction') value = values.direction;
     else if (key === 'dangerousGoods') value = b[key] ? 'yes' : 'no';
+    else if (SHIP_RFQ_ROUTE_FIELDS.some(([routeKey]) => routeKey === key)) value = routing[key];
     else value = max ? str(b[key], max) : num(b[key]);
     assignments.push(`${column}=?`); params.push(value);
+  }
+  // Keep downstream legacy operation/dashboard loading-port columns aligned only
+  // when the caller explicitly edits the new loading country/port fields.
+  if (Object.hasOwn(b, 'loadingCountry') || Object.hasOwn(b, 'loadingPort')) {
+    assignments.push('port_country=?', 'port_name=?');
+    params.push(routing.loadingCountry ? SHIP_COUNTRIES[routing.loadingCountry] : null,
+      routing.loadingPort ? portsForCountry(routing.loadingCountry || '').find(([code]) => code === routing.loadingPort)![1] : null);
   }
   const now = new Date(Math.max(Date.now(), (Date.parse(version) || 0) + 1)).toISOString();
   const actor = (res.locals.shipUser as ShipSession).username;
@@ -701,6 +754,7 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     ...mapRfqContainers(rfq),
     currency: rfq.currency, requestDate: rfq.request_date ?? null, deadline: rfq.deadline, description: rfq.description, status: rfq.status,
     vessel: { name: rfq.vessel_name, imo: rfq.imo, mmsi: rfq.mmsi, type: rfq.vessel_type, flag: rfq.flag, loa: rfq.loa, beam: rfq.beam, draft: rfq.draft, gt: rfq.gt, dwt: rfq.dwt, callSign: rfq.call_sign },
+    routing: mapRfqRouting(rfq),
     port: { country: rfq.port_country, name: rfq.port_name, terminal: rfq.terminal, berth: rfq.berth, eta: rfq.eta, etd: rfq.etd, prevPort: rfq.prev_port, nextPort: rfq.next_port },
     cargo: { description: rfq.cargo_desc, commodity: rfq.commodity, hsCode: rfq.hs_code, quantity: rfq.quantity, unit: rfq.unit, weight: rfq.weight, volume: rfq.volume, packageType: rfq.package_type, dangerousGoods: rfq.dangerous_goods === 'yes', imoClass: rfq.imo_class, specialHandling: rfq.special_handling },
     services: services.map(x => ({ serviceKey: x.service_key, description: x.description, quantity: x.quantity, unit: x.unit, required: !!x.required })),

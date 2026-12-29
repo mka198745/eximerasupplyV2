@@ -17,6 +17,7 @@ import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
 import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
+import { SHIP_COUNTRIES, SHIP_INCOTERMS, portsForCountry } from '../../shared/shipRfqRouting';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
@@ -453,7 +454,7 @@ interface RfqEditData {
   requestDate: string | null; deadline: string | null; description: string | null;
   containerType: string | null; containerCount: number | null; containerFeatures: string[];
   customer?: string | null; attachmentsNote: string | null;
-  vessel: Record<string, unknown>; port: Record<string, unknown>; cargo: Record<string, unknown>;
+  vessel: Record<string, unknown>; port: Record<string, unknown>; cargo: Record<string, unknown>; routing?: Record<string, unknown>;
   services: { serviceKey: string; quantity: number | null; unit: string | null; description: string | null; required: boolean }[];
 }
 const newRfqValues = () => ({
@@ -461,6 +462,7 @@ const newRfqValues = () => ({
   containerType: '', containerCount: '', containerFeatures: [] as string[],
   vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
   portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
+  loadingCountry: '', incoterm: '', loadingAddress: '', loadingPort: '', transshipmentPort: '', deliveryCountry: '', dischargePort: '', vesselVoyage: '', freeStorageEntry: '', instructionsCutOff: '', customsCutOff: '',
   cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
   attachmentsNote: '', customer: '',
 });
@@ -477,6 +479,10 @@ function rfqEditValues(record: RfqEditData) {
     (values as unknown as Record<string, unknown>)[key] = text(record.port[source]);
   for (const [key, source] of Object.entries({ cargoDesc:'description', commodity:'commodity', hsCode:'hsCode', quantity:'quantity', unit:'unit', weight:'weight', packageType:'packageType', imoClass:'imoClass', specialHandling:'specialHandling' }))
     (values as unknown as Record<string, unknown>)[key] = text(record.cargo[source]);
+  for (const key of ['loadingCountry','incoterm','loadingAddress','loadingPort','transshipmentPort','deliveryCountry','dischargePort','vesselVoyage','freeStorageEntry','instructionsCutOff','customsCutOff'] as const) values[key] = text(record.routing?.[key]);
+  // Preserve original persisted strings through partial PATCH; inputs display the
+  // stored local wall-clock component without timezone conversion.
+  for (const key of ['eta','etd'] as const) values[key] = values[key].slice(0, 16);
   values.dangerousGoods = record.cargo.dangerousGoods === true;
   return values;
 }
@@ -541,6 +547,8 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
     } catch (e) { setError(e instanceof Error ? e.message : record ? 'RFQ güncellenemedi.' : 'RFQ oluşturulamadı.'); }
     finally { setBusy(false); }
   };
+  const countryOptions = Object.entries(SHIP_COUNTRIES).sort((a, b) => a[1].localeCompare(b[1], 'tr'));
+  const loadingPorts = portsForCountry(form.loadingCountry), dischargePorts = portsForCountry(form.deliveryCountry);
   const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
   const lbl = 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1';
   return (
@@ -597,17 +605,24 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         </div>
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-          <label><span className={lbl}>Ülke</span><input value={form.portCountry} onChange={e => setForm({ ...form, portCountry: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Liman</span><input value={form.portName} onChange={e => setForm({ ...form, portName: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Terminal</span><input value={form.terminal} onChange={e => setForm({ ...form, terminal: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Berth</span><input value={form.berth} onChange={e => setForm({ ...form, berth: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>ETA</span><input value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp} placeholder="2026-01-20T08:00" /></label>
-          <label><span className={lbl}>ETD</span><input value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Previous Port</span><input value={form.prevPort} onChange={e => setForm({ ...form, prevPort: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Next Port</span><input value={form.nextPort} onChange={e => setForm({ ...form, nextPort: e.target.value })} className={inp} /></label>
+        <div id="ship-rfq-routing-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
+        <div role="group" aria-labelledby="ship-rfq-routing-heading" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="min-w-0"><span className={lbl}>Yükleme Ülkesi</span><select value={form.loadingCountry} onChange={e => setForm({ ...form, loadingCountry: e.target.value, loadingPort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Teslim Şekli</span><select value={form.incoterm} onChange={e => setForm({ ...form, incoterm: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_INCOTERMS.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="sm:col-span-2"><span className={lbl}>Yükleme Adresi</span><textarea value={form.loadingAddress} maxLength={2000} onChange={e => setForm({ ...form, loadingAddress: e.target.value })} rows={2} className={inp} /></label>
+          <label className="min-w-0"><span className={lbl}>Yükleme Limanı</span><select value={form.loadingPort} onChange={e => setForm({ ...form, loadingPort: e.target.value })} disabled={!form.loadingCountry || !loadingPorts.length} className={inp}><option value="">{!form.loadingCountry ? 'Önce yükleme ülkesi seçin' : !loadingPorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{loadingPorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
+          <label><span className={lbl}>Aktarma Limanı</span><input value={form.transshipmentPort} maxLength={120} onChange={e => setForm({ ...form, transshipmentPort: e.target.value })} className={inp} /></label>
+          <label className="min-w-0"><span className={lbl}>Teslim Ülkesi</span><select value={form.deliveryCountry} onChange={e => setForm({ ...form, deliveryCountry: e.target.value, dischargePort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Tahliye Limanı</span><select value={form.dischargePort} onChange={e => setForm({ ...form, dischargePort: e.target.value })} disabled={!form.deliveryCountry || !dischargePorts.length} className={inp}><option value="">{!form.deliveryCountry ? 'Önce teslim ülkesi seçin' : !dischargePorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{dischargePorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
+          <label className="sm:col-span-2"><span className={lbl}>Gemi Adı / Seferi</span><input value={form.vesselVoyage} maxLength={200} onChange={e => setForm({ ...form, vesselVoyage: e.target.value })} className={inp} /></label>
+          <label className="min-w-0"><span className={lbl}>Ardiyesiz Giriş</span><input type="datetime-local" value={form.freeStorageEntry} onChange={e => setForm({ ...form, freeStorageEntry: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="min-w-0"><span className={lbl}>Talimat Cut Off</span><input type="datetime-local" value={form.instructionsCutOff} onChange={e => setForm({ ...form, instructionsCutOff: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="min-w-0"><span className={lbl}>Beyanname Cut Off</span><input type="datetime-local" value={form.customsCutOff} onChange={e => setForm({ ...form, customsCutOff: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="min-w-0"><span className={lbl}>ETD</span><input type="datetime-local" value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="min-w-0"><span className={lbl}>ETA</span><input type="datetime-local" value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp + ' min-w-0'} /></label>
         </div>
+        <p className="mt-2 text-xs text-slate-500">Liman seçenekleri sabit referans katalogdan gelir; sefer veya hizmet uygunluğu garantisi değildir. Tarih ve saatler girildiği yerel değerle saklanır; saat dilimi dönüşümü yapılmaz.</p>
+        {record && !record.routing?.loadingCountry && Boolean(record.port.country || record.port.name) && <p className="mt-2 text-xs text-slate-500">Önceki liman kaydı: {String(record.port.country || '—')} / {String(record.port.name || '—')}. Eski terminal, rıhtım ve önceki/sonraki liman bilgileri kayıtta korunur.</p>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>

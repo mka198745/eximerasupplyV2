@@ -1,4 +1,4 @@
-/** Local-only, read-only admin navigation smoke. No RFQ/quote/operation or
+/** Local-only, read-only nested ship admin navigation smoke. No RFQ/quote/operation or
  * notification mutations; credentials are supplied through the environment. */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -67,7 +67,12 @@ try {
         ),
       )
     ).slice(0, 4),
-    ["Özet", "Bildirimler", "Fiyat Teklifi Yönetimi", "Acenteler"],
+    [
+      "Özet",
+      "Bildirimler",
+      "Fiyat Teklifi Yönetimi",
+      "Operasyon ve Dokümantasyon",
+    ],
   );
   const toggle = submenu.getByRole("button", {
       name: "Fiyat Teklifi Yönetimi",
@@ -145,6 +150,80 @@ try {
       .getAttribute("aria-current"),
     "page",
   );
+  const operationsToggle = submenu.getByRole("button", {
+    name: "Operasyon ve Dokümantasyon",
+    exact: true,
+  });
+  const operationsChildren = page.locator("#wxm-ship-operations-submenu");
+  assert.equal(await operationsToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await operationsChildren.isVisible(), false);
+  await operationsToggle.focus();
+  await page.keyboard.press("Enter");
+  assert.deepEqual(
+    await operationsChildren.getByRole("button").allInnerTexts(),
+    ["Operasyonlar", "Belgeler"],
+  );
+  for (const label of ["Operasyonlar", "Belgeler"])
+    assert.equal(
+      await submenu.getByRole("button", { name: label, exact: true }).count(),
+      1,
+    );
+  assert.equal(
+    await toggle.getAttribute("aria-expanded"),
+    "true",
+    "Pricing group must stay independently open",
+  );
+  await operationsChildren
+    .getByRole("button", { name: "Operasyonlar", exact: true })
+    .click();
+  await page
+    .getByPlaceholder("Operasyon no / gemi / liman ara…", { exact: true })
+    .waitFor();
+  assert.equal(
+    await operationsChildren
+      .getByRole("button", { name: "Operasyonlar", exact: true })
+      .getAttribute("aria-current"),
+    "page",
+  );
+  await operationsToggle.focus();
+  await page.keyboard.press("Space");
+  assert.equal(await operationsChildren.isVisible(), false);
+  await page
+    .getByPlaceholder("Operasyon no / gemi / liman ara…", { exact: true })
+    .waitFor();
+  await page.keyboard.press("Space");
+  await operationsChildren
+    .getByRole("button", { name: "Belgeler", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Doküman Yönetimi", exact: true })
+    .waitFor();
+  assert.equal(
+    await operationsChildren
+      .getByRole("button", { name: "Belgeler", exact: true })
+      .getAttribute("aria-current"),
+    "page",
+  );
+  assert.equal(await children.locator('[aria-current="page"]').count(), 0);
+  await toggle.click();
+  assert.equal(await operationsChildren.isVisible(), true);
+  await page
+    .getByRole("heading", { name: "Doküman Yönetimi", exact: true })
+    .waitFor();
+  await toggle.click();
+  await parent.click();
+  await parent.click();
+  assert.equal(await operationsToggle.getAttribute("aria-expanded"), "true");
+  // Returning to the active document screen from another module reveals its group.
+  await operationsToggle.click();
+  await page
+    .getByRole("button", { name: "Panel Kontrolü", exact: true })
+    .click();
+  await parent.click();
+  assert.equal(await operationsToggle.getAttribute("aria-expanded"), "true");
+  await page
+    .getByRole("heading", { name: "Doküman Yönetimi", exact: true })
+    .waitFor();
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await toggle.scrollIntoViewIfNeeded();
@@ -152,21 +231,24 @@ try {
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     await toggle.click();
     assert.equal(await children.isVisible(), true);
+    await operationsToggle.scrollIntoViewIfNeeded();
+    await operationsToggle.click();
+    assert.equal(await operationsToggle.getAttribute("aria-expanded"), "false");
+    await operationsToggle.click();
+    assert.equal(await operationsChildren.isVisible(), true);
   }
   if (process.env.SMOKE_SCREENSHOT_DIR) {
     fs.mkdirSync(process.env.SMOKE_SCREENSHOT_DIR, { recursive: true });
     await page.setViewportSize({ width: 1440, height: 1000 });
     await toggle.scrollIntoViewIfNeeded();
-    await page
-      .locator("aside")
-      .screenshot({
-        path: process.env.SMOKE_SCREENSHOT_DIR + "/ship-pricing-menu.png",
-      });
+    await page.locator("aside").screenshot({
+      path: process.env.SMOKE_SCREENSHOT_DIR + "/ship-pricing-menu.png",
+    });
   }
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS ship pricing navigation: immediately after Notifications; exactly two nested existing tabs; Enter/Space and aria-expanded/current; RFQ and comparison content preserved; internal shortcut auto-expands; manual/parent collapse preserves content; other ship items unchanged; 1440/768/390 toggles, 0 JS errors, 0 ship mutation requests. No new RFQ/quotes or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; 0 JS errors and 0 ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

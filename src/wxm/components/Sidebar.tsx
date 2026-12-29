@@ -98,6 +98,7 @@ export function Sidebar({
   const [isBuyerExpanded, setIsBuyerExpanded] = useState(false);
   const [isShipExpanded, setIsShipExpanded] = useState(false);
   const [isShipPricingExpanded, setIsShipPricingExpanded] = useState(false);
+  const [isShipOperationsExpanded, setIsShipOperationsExpanded] = useState(false);
   const [isInsuranceExpanded, setIsInsuranceExpanded] = useState(false);
   const [isInspectionExpanded, setIsInspectionExpanded] = useState(false);
 
@@ -150,12 +151,16 @@ export function Sidebar({
     if (activeView === 'blog') setIsBlogExpanded(true);
   }, [activeView]);
 
-  // Keep nested quotation navigation discoverable when the existing view
-  // opens RFQ/comparison programmatically; manual collapse stays possible.
+  // Reveal the relevant nested group for existing programmatic tab changes.
+  // Each group can still be opened/collapsed independently by the user.
   useEffect(() => {
     if (activeView === 'shipagency_portal' && ['rfq', 'teklifler'].includes(activeShipTab)) {
       setIsShipExpanded(true);
       setIsShipPricingExpanded(true);
+    }
+    if (activeView === 'shipagency_portal' && ['operasyonlar', 'belgeler'].includes(activeShipTab)) {
+      setIsShipExpanded(true);
+      setIsShipOperationsExpanded(true);
     }
   }, [activeView, activeShipTab]);
 
@@ -241,15 +246,14 @@ export function Sidebar({
     }
   };
 
-  /* Gemi Acentesi: fiyat teklifi grubu yalnız navigasyon içindir;
+  /* Gemi Acentesi: açılır gruplar yalnız navigasyon içindir;
    * yaprak id'ler mevcut ShipAgencyView sekmelerine bağlı kalır. */
   const shipSubItems = [
     { id: 'ozet', label: 'Özet', icon: Activity },
     { id: 'bildirimler', label: 'Bildirimler', icon: Bell },
     { id: 'fiyat_teklifi_yonetimi', label: 'Fiyat Teklifi Yönetimi', icon: ReceiptText },
+    { id: 'operasyon_dokumantasyon', label: 'Operasyon ve Dokümantasyon', icon: FolderTree },
     { id: 'acenteler', label: 'Acenteler', icon: Building2 },
-    { id: 'operasyonlar', label: 'Operasyonlar', icon: Ship },
-    { id: 'belgeler', label: 'Belgeler', icon: Files },
     { id: 'finans', label: 'Finans (PDA/FDA)', icon: Wallet },
     { id: 'zeka', label: 'Maritime Intelligence', icon: Radar },
     { id: 'faaliyetler', label: 'Faaliyetler', icon: ClipboardList }
@@ -258,6 +262,11 @@ export function Sidebar({
   const shipPricingSubItems = [
     { id: 'rfq', label: 'RFQ Talepleri', icon: FileText },
     { id: 'teklifler', label: 'Teklif Karşılaştırma', icon: Trophy },
+  ];
+
+  const shipOperationsSubItems = [
+    { id: 'operasyonlar', label: 'Operasyonlar', icon: Ship },
+    { id: 'belgeler', label: 'Belgeler', icon: Files },
   ];
 
   const handleParentShipClick = () => {
@@ -662,27 +671,32 @@ export function Sidebar({
                     {shipSubItems.map((sub) => {
                       const SubIcon = sub.icon;
                       const isSubActive = isMainActive && activeShipTab === sub.id;
-                      if (sub.id === 'fiyat_teklifi_yonetimi') {
-                        const pricingActive = isMainActive && ['rfq', 'teklifler'].includes(activeShipTab);
+                      if (sub.id === 'fiyat_teklifi_yonetimi' || sub.id === 'operasyon_dokumantasyon') {
+                        const isPricing = sub.id === 'fiyat_teklifi_yonetimi';
+                        const children = isPricing ? shipPricingSubItems : shipOperationsSubItems;
+                        const expanded = isPricing ? isShipPricingExpanded : isShipOperationsExpanded;
+                        const setExpanded = isPricing ? setIsShipPricingExpanded : setIsShipOperationsExpanded;
+                        const submenuId = isPricing ? 'wxm-ship-pricing-submenu' : 'wxm-ship-operations-submenu';
+                        const groupActive = isMainActive && children.some(child => child.id === activeShipTab);
                         return (
                           <div key={sub.id} className="space-y-1">
                             <button
                               type="button"
-                              aria-expanded={isShipPricingExpanded}
-                              aria-controls="wxm-ship-pricing-submenu"
-                              onClick={() => setIsShipPricingExpanded(open => !open)}
+                              aria-expanded={expanded}
+                              aria-controls={submenuId}
+                              onClick={() => setExpanded(open => !open)}
                               className={cn(
                                 "w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-left text-xs font-medium transition-colors cursor-pointer border",
-                                pricingActive
+                                groupActive
                                   ? "bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border-blue-200 dark:border-blue-800/60"
                                   : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900 border-transparent"
                               )}
                             >
                               <span className="flex min-w-0 items-center gap-2"><SubIcon size={14} className="shrink-0" /><span>{sub.label}</span></span>
-                              {isShipPricingExpanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
+                              {expanded ? <ChevronDown size={14} className="shrink-0" /> : <ChevronRight size={14} className="shrink-0" />}
                             </button>
-                            <div id="wxm-ship-pricing-submenu" role="group" aria-label="Fiyat Teklifi Yönetimi alt sekmeleri" hidden={!isShipPricingExpanded} className="pl-3 ml-3 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
-                              {shipPricingSubItems.map(child => {
+                            <div id={submenuId} role="group" aria-label={`${sub.label} alt sekmeleri`} hidden={!expanded} className="pl-3 ml-3 space-y-1 border-l-2 border-slate-200 dark:border-slate-800/80">
+                              {children.map(child => {
                                 const ChildIcon = child.icon;
                                 const childActive = isMainActive && activeShipTab === child.id;
                                 return <button key={child.id} type="button" onClick={() => handleSubShipClick(child.id)} aria-current={childActive ? 'page' : undefined} className={cn(

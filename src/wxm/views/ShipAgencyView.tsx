@@ -446,7 +446,7 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
 
 function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
   const [form, setForm] = useState({
-    title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', deadline: '', description: '',
+    title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', requestDate: '', deadline: '', description: '',
     vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
     portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
     cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
@@ -484,6 +484,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
             <label><span className={lbl}>Yön</span><select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} className={inp}><option value="export">İhracat</option><option value="import">İthalat</option><option value="transit">Transit</option></select></label>
             <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+            <label className="min-w-0"><span className={lbl}>Fiyat Talep Tarihi</span><input type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} className={inp + ' min-w-0'} /></label>
             <label><span className={lbl}>Son Teklif Tarihi</span><input value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp} placeholder="2026-01-25" /></label>
             <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
             <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>

@@ -446,7 +446,7 @@ shipRouter.get('/rfqs', async (req, res) => {
 function mapRfqRow(r: Record<string, unknown>, internal: boolean) {
   return {
     id: r.id, rfqNo: r.rfq_no, title: r.title, priority: r.priority, opType: r.op_type, direction: r.direction,
-    currency: r.currency, deadline: r.deadline, status: r.status,
+    currency: r.currency, requestDate: r.request_date ?? null, deadline: r.deadline, status: r.status,
     vesselName: r.vessel_name, imo: r.imo, portName: r.port_name, portCountry: r.port_country,
     quantity: r.quantity, unit: r.unit, eta: r.eta, etd: r.etd,
     createdAt: r.created_at, updatedAt: r.updated_at,
@@ -458,6 +458,15 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
   const b = req.body || {};
   const title = str(b.title, 200);
   if (!title) { res.status(400).json({ error: 'Talep başlığı zorunludur.' }); return; }
+  // Date-only business value, independent of the immutable creation timestamp.
+  // Keep old API callers compatible: omitted/empty values remain NULL.
+  const requestDate = b.requestDate == null || b.requestDate === '' ? null : b.requestDate;
+  if (requestDate !== null && (typeof requestDate !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(requestDate) || requestDate < '0001-01-01' ||
+    !Number.isFinite(Date.parse(`${requestDate}T00:00:00.000Z`)) ||
+    new Date(`${requestDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== requestDate)) {
+    res.status(400).json({ error: 'Fiyat talep tarihi geçerli bir tarih olmalıdır (YYYY-AA-GG).' }); return;
+  }
   const direction = ['import', 'export', 'transit'].includes(String(b.direction)) ? String(b.direction) : 'export';
   const priority = RFQ_PRIORITIES.some(([k]) => k === b.priority) ? String(b.priority) : 'normal';
   const db = getShipStore();
@@ -472,22 +481,22 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
       vessel_name,imo,mmsi,vessel_type,flag,loa,beam,draft,gt,dwt,call_sign,
       port_country,port_name,terminal,berth,eta,etd,prev_port,next_port,
       cargo_desc,commodity,hs_code,quantity,unit,weight,volume,package_type,dangerous_goods,imo_class,special_handling,
-      attachments_note,customer,created_by,created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      attachments_note,customer,created_by,created_at,request_date)
+      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, rfqNo, title, priority, str(b.opType, 40), direction, str(b.currency, 10) || 'USD', str(b.deadline, 30), str(b.description, 3000),
         str(b.vesselName, 120), str(b.imo, 20), str(b.mmsi, 20), str(b.vesselType, 60), str(b.flag, 60),
         money2(num(b.loa)), money2(num(b.beam)), money2(num(b.draft)), money2(num(b.gt)), money2(num(b.dwt)), str(b.callSign, 20),
         str(b.portCountry, 80), str(b.portName, 120), str(b.terminal, 120), str(b.berth, 60), str(b.eta, 30), str(b.etd, 30), str(b.prevPort, 120), str(b.nextPort, 120),
         str(b.cargoDesc, 1000), str(b.commodity, 120), str(b.hsCode, 30), num(b.quantity), str(b.unit, 20), num(b.weight), num(b.volume), str(b.packageType, 60),
         b.dangerousGoods ? 'yes' : 'no', str(b.imoClass, 20), str(b.specialHandling, 500),
-        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now);
+        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now, requestDate);
     for (const sv of servicesIn) {
       if (!sv || !SHIP_SERVICE_KEYS.has(String(sv.serviceKey))) continue;
       await db.db.prepare('INSERT INTO ship_rfq_services(id,rfq_id,service_key,description,quantity,unit,required) VALUES(?,?,?,?,?,?,?)')
         .run(randomUUID(), id, String(sv.serviceKey), str(sv.description, 500), num(sv.quantity), str(sv.unit, 20), sv.required === false ? 0 : 1);
     }
   });
-  audit('ship.rfq.created', { rfqId: id, rfqNo, title }, { actor: s.username });
+  audit('ship.rfq.created', { rfqId: id, rfqNo, title, requestDate }, { actor: s.username });
   res.status(201).json({ id, rfqNo });
 });
 
@@ -554,7 +563,7 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
   const services = await db.db.prepare('SELECT service_key,description,quantity,unit,required FROM ship_rfq_services WHERE rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
   const payload: Record<string, unknown> = {
     id: rfq.id, rfqNo: rfq.rfq_no, title: rfq.title, priority: rfq.priority, opType: rfq.op_type, direction: rfq.direction,
-    currency: rfq.currency, deadline: rfq.deadline, description: rfq.description, status: rfq.status,
+    currency: rfq.currency, requestDate: rfq.request_date ?? null, deadline: rfq.deadline, description: rfq.description, status: rfq.status,
     vessel: { name: rfq.vessel_name, imo: rfq.imo, mmsi: rfq.mmsi, type: rfq.vessel_type, flag: rfq.flag, loa: rfq.loa, beam: rfq.beam, draft: rfq.draft, gt: rfq.gt, dwt: rfq.dwt, callSign: rfq.call_sign },
     port: { country: rfq.port_country, name: rfq.port_name, terminal: rfq.terminal, berth: rfq.berth, eta: rfq.eta, etd: rfq.etd, prevPort: rfq.prev_port, nextPort: rfq.next_port },
     cargo: { description: rfq.cargo_desc, commodity: rfq.commodity, hsCode: rfq.hs_code, quantity: rfq.quantity, unit: rfq.unit, weight: rfq.weight, volume: rfq.volume, packageType: rfq.package_type, dangerousGoods: rfq.dangerous_goods === 'yes', imoClass: rfq.imo_class, specialHandling: rfq.special_handling },

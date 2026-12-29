@@ -104,6 +104,45 @@ try {
       .getAttribute("aria-current"),
     "page",
   );
+  // The new date is optional, editable and placed in General Information.
+  // Do not submit this form: real persistence is tested in an isolated DB script.
+  await page.getByRole("button", { name: "Yeni RFQ", exact: true }).click();
+  const dateField = page.getByLabel("Fiyat Talep Tarihi", { exact: true });
+  await dateField.waitFor();
+  assert.equal(await dateField.getAttribute("type"), "date");
+  assert.equal(await dateField.inputValue(), "");
+  assert.equal(await dateField.evaluate((e) => e.required), false);
+  assert.match(
+    await dateField.locator("xpath=../../..").textContent(),
+    /A\. Genel Bilgiler/,
+  );
+  await dateField.fill("2024-02-29");
+  await page
+    .getByLabel("Talep Başlığı *", { exact: true })
+    .fill("TEST ONLY unsaved date form");
+  await page
+    .getByLabel("Son Teklif Tarihi", { exact: true })
+    .fill("2024-03-15");
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await dateField.scrollIntoViewIfNeeded();
+    assert.equal(await dateField.inputValue(), "2024-02-29");
+    const box = await dateField.boundingBox();
+    assert(
+      box && box.x >= 0 && box.x + box.width <= width,
+      "Date input fits viewport",
+    );
+  }
+  await page.getByRole("button", { name: "İptal", exact: true }).click();
+  assert.equal(await dateField.count(), 0);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole("button", { name: "Yeni RFQ", exact: true }).click();
+  assert.equal(
+    await dateField.inputValue(),
+    "",
+    "A new form must not inherit cancelled values",
+  );
+  await page.getByRole("button", { name: "İptal", exact: true }).click();
   await toggle.click();
   assert.equal(await children.isVisible(), false);
   await page.getByRole("button", { name: "Yeni RFQ", exact: true }).waitFor();
@@ -248,7 +287,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; 0 JS errors and 0 ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, leap-date entry, cancellation reset and responsive date input; 0 JS errors and 0 ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

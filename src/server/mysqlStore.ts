@@ -120,7 +120,7 @@ export class MySQLStore {
         rfq_no VARCHAR(40) NOT NULL UNIQUE,
         title VARCHAR(200) NULL, priority VARCHAR(20) NOT NULL DEFAULT 'normal',
         op_type VARCHAR(40) NULL, direction VARCHAR(20) NOT NULL DEFAULT 'export',
-        currency VARCHAR(10) NOT NULL DEFAULT 'USD', deadline VARCHAR(30) NULL, description TEXT NULL,
+        currency VARCHAR(10) NOT NULL DEFAULT 'USD', request_date VARCHAR(10) NULL, deadline VARCHAR(30) NULL, description TEXT NULL,
         status VARCHAR(30) NOT NULL DEFAULT 'draft',
         vessel_name VARCHAR(120) NULL, imo VARCHAR(20) NULL, mmsi VARCHAR(20) NULL, vessel_type VARCHAR(60) NULL, flag VARCHAR(60) NULL,
         loa DOUBLE NULL, beam DOUBLE NULL, draft DOUBLE NULL, gt DOUBLE NULL, dwt DOUBLE NULL, call_sign VARCHAR(20) NULL,
@@ -424,6 +424,7 @@ export class MySQLStore {
       INSERT IGNORE INTO schema_migrations VALUES(5, UTC_TIMESTAMP());
       INSERT IGNORE INTO schema_migrations VALUES(6, UTC_TIMESTAMP());
     `);
+    await this.ensureColumn('ship_rfqs', 'request_date', 'request_date VARCHAR(10) NULL');
   }
 
   /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */

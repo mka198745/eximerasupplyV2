@@ -7,7 +7,7 @@
  * ve faaliyet günlüğü. Acente izolasyonu backend'de zorlanır — bu yüzey tüm
  * acenteleri görür; acente yüzeyi (ShipAgencyPortal) yalnız kendi verisini.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
@@ -97,7 +97,7 @@ function Pager({ page, totalPages, onPage }: { page: number; totalPages: number;
 }
 
 export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: string; onTabChange?: (t: string) => void } = {}) {
-  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
+  const [tab, setTab] = useState<'ozet' | 'bildirimler' | 'acenteler' | 'rfq' | 'rfq_olustur' | 'teklifler' | 'operasyonlar' | 'belgeler' | 'finans' | 'zeka' | 'faaliyetler'>('ozet');
   const [notifOpen, setNotifOpen] = useState(false);
   const [error, setError] = useState('');
   const [flashMsg, setFlashMsg] = useState('');
@@ -107,7 +107,7 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
 
   // Sidebar açılır listesinden gelen alt sekme seçimi
   useEffect(() => {
-    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
+    if (initialTab && ['ozet', 'bildirimler', 'acenteler', 'rfq', 'rfq_olustur', 'teklifler', 'operasyonlar', 'belgeler', 'finans', 'zeka', 'faaliyetler'].includes(initialTab)) setTab(initialTab as typeof tab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialTab]);
 
@@ -162,7 +162,8 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
       )}
 
       {tab === 'acenteler' && <AgenciesTab flash={flash} />}
-      {tab === 'rfq' && <RfqTab flash={flash} onGoCompare={() => switchTab('teklifler')} />}
+      {tab === 'rfq' && <RfqTab flash={flash} onCreate={() => switchTab('rfq_olustur')} onGoCompare={() => switchTab('teklifler')} />}
+      {tab === 'rfq_olustur' && <NewRfqForm onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
       {tab === 'teklifler' && <CompareTab flash={flash} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
       {tab === 'belgeler' && <DocsTab flash={flash} />}
@@ -368,12 +369,11 @@ function AgencyUsersModal({ agency, onClose, flash }: { agency: AgencyRow; onClo
 }
 
 /* ── RFQ ── */
-function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => void; onGoCompare: () => void }) {
+function RfqTab({ flash, onCreate, onGoCompare }: { flash: (m: string, err?: boolean) => void; onCreate: () => void; onGoCompare: () => void }) {
   const [rows, setRows] = useState<RfqRow[]>([]);
   const [page, setPage] = useState(1); const [totalPages, setTotalPages] = useState(1);
   const [query, setQuery] = useState('');
   const [statusF, setStatusF] = useState('');
-  const [showNew, setShowNew] = useState(false);
   const [sendTo, setSendTo] = useState<RfqRow | null>(null);
   const [extraOp, setExtraOp] = useState<RfqRow | null>(null);
   const load = useCallback(async (p = page, q = query, st = statusF) => {
@@ -399,7 +399,7 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
           {Object.entries(RFQ_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </select>
         <button onClick={() => load(1, query, statusF)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
-        <button onClick={() => setShowNew(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni RFQ</button>
+        <button onClick={onCreate} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold shadow-md shadow-blue-500/20"><Plus size={15} /> Yeni RFQ</button>
       </div>
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
         <table className="w-full text-sm">
@@ -438,14 +438,15 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
         <Pager page={page} totalPages={totalPages} onPage={p => load(p, query, statusF)} />
         <button onClick={onGoCompare} className="text-xs font-bold text-blue-600 hover:text-blue-700">Teklif karşılaştırma ekranı →</button>
       </div>
-      {showNew && <NewRfqModal onClose={() => setShowNew(false)} onDone={() => load(1, query, statusF)} flash={flash} />}
       {sendTo && <SendRfqModal rfq={sendTo} onClose={() => setSendTo(null)} onDone={() => load(1, query, statusF)} flash={flash} />}
       {extraOp && <ExtraOpModal rfq={extraOp} onClose={() => setExtraOp(null)} onDone={() => load(1, query, statusF)} flash={flash} />}
     </div>
   );
 }
 
-function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+function NewRfqForm({ onCancel, onDone, flash }: { onCancel: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { headingRef.current?.focus(); }, []);
   const [form, setForm] = useState({
     title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', requestDate: '', deadline: '', description: '',
     containerType: '', containerCount: '', containerFeatures: [] as string[],
@@ -470,110 +471,111 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
         services: Object.entries(services).filter(([, v]) => v.on).map(([serviceKey, v]) => ({ serviceKey, description: v.description || undefined, quantity: v.quantity || undefined, unit: v.unit || undefined })),
       }) });
       flash(`RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
-      onDone(); onClose();
+      onDone();
     } catch (e) { setError(e instanceof Error ? e.message : 'RFQ oluşturulamadı.'); }
     finally { setBusy(false); }
   };
   const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
   const lbl = 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1';
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><FileText size={16} className="text-blue-500" /> Yeni Fiyat Talebi (RFQ)</h3>
-        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">A. Genel Bilgiler</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <label className="sm:col-span-2"><span className={lbl}>Talep Başlığı *</span><input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={inp} placeholder="HCMC port agency — MV.…" /></label>
-            <label><span className={lbl}>Öncelik</span><select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={inp}><option value="low">Düşük</option><option value="normal">Normal</option><option value="high">Yüksek</option><option value="urgent">Acil</option></select></label>
-            <label><span className={lbl}>Yön</span><select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} className={inp}><option value="export">İhracat</option><option value="import">İthalat</option><option value="transit">Transit</option></select></label>
-            <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-            <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
-            <label className="min-w-0"><span className={lbl}>Fiyat Talep Tarihi</span><input type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} className={inp + ' min-w-0'} /></label>
-            <label className="min-w-0"><span className={lbl}>Son Teklif Tarihi</span><input type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp + ' min-w-0'} /></label>
-            <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
-            <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>
-          </div>
-        </div>
-        <section aria-labelledby="ship-rfq-containers-heading" className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-3">
-          <h4 id="ship-rfq-containers-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500">B. Konteyner Bilgileri</h4>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <label className="min-w-0"><span className={lbl}>Konteyner Türü</span><select value={form.containerType} onChange={e => setForm({ ...form, containerType: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_CONTAINER_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
-            <label className="min-w-0"><span className={lbl}>Konteyner Adedi</span><input type="number" inputMode="numeric" min={1} max={2147483647} step={1} value={form.containerCount} onChange={e => setForm({ ...form, containerCount: e.target.value })} className={inp} /></label>
-          </div>
-          <fieldset aria-describedby="ship-rfq-container-features-help">
-            <legend className={lbl}>Konteyner Özellikleri</legend>
-            <p id="ship-rfq-container-features-help" className="text-xs text-slate-500 mb-2">Birden fazla özellik seçebilirsiniz. Seçimler talep edilen özellikleri belirtir; uygunluk veya sertifika onayı değildir.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {SHIP_CONTAINER_FEATURES.map(([key, label]) => <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer"><input type="checkbox" checked={form.containerFeatures.includes(key)} onChange={e => { const checked = e.target.checked; setForm(prev => ({ ...prev, containerFeatures: checked ? [...prev.containerFeatures, key] : prev.containerFeatures.filter(value => value !== key) })); }} className="shrink-0" /><span>{label}</span></label>)}
-            </div>
-          </fieldset>
-        </section>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <label className="sm:col-span-2"><span className={lbl}>Vessel Name</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>IMO</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Vessel Type</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Flag</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>LOA</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Beam</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Draft</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>GT</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>DWT</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <label><span className={lbl}>Ülke</span><input value={form.portCountry} onChange={e => setForm({ ...form, portCountry: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Liman</span><input value={form.portName} onChange={e => setForm({ ...form, portName: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Terminal</span><input value={form.terminal} onChange={e => setForm({ ...form, terminal: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Berth</span><input value={form.berth} onChange={e => setForm({ ...form, berth: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>ETA</span><input value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp} placeholder="2026-01-20T08:00" /></label>
-            <label><span className={lbl}>ETD</span><input value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Previous Port</span><input value={form.prevPort} onChange={e => setForm({ ...form, prevPort: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Next Port</span><input value={form.nextPort} onChange={e => setForm({ ...form, nextPort: e.target.value })} className={inp} /></label>
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <label className="sm:col-span-2"><span className={lbl}>Cargo Description</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Commodity</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>HS Code</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Quantity</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Unit</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Weight</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
-            <label><span className={lbl}>Package Type</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
-            <label className="flex items-center gap-2 pt-5"><input type="checkbox" checked={form.dangerousGoods} onChange={e => setForm({ ...form, dangerousGoods: e.target.checked })} /> <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Tehlikeli Yük (DG)</span></label>
-            {form.dangerousGoods && <label><span className={lbl}>IMO Class</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}
-            <label className="sm:col-span-4"><span className={lbl}>Special Handling Requirements</span><textarea value={form.specialHandling} onChange={e => setForm({ ...form, specialHandling: e.target.value })} rows={2} className={inp} /></label>
-          </div>
-        </div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {SHIP_SERVICES.map(([k, v]) => (
-              <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
-                <input type="checkbox" checked={services[k].on} onChange={e => setServices({ ...services, [k]: { ...services[k], on: e.target.checked } })} />
-                <span className="text-xs font-bold text-slate-700 dark:text-slate-200 w-40 flex-shrink-0">{v}</span>
-                <input value={services[k].quantity} onChange={e => setServices({ ...services, [k]: { ...services[k], quantity: e.target.value } })} placeholder="miktar" className="w-16 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-                <input value={services[k].unit} onChange={e => setServices({ ...services, [k]: { ...services[k], unit: e.target.value } })} placeholder="birim" className="w-16 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-                <input value={services[k].description} onChange={e => setServices({ ...services, [k]: { ...services[k], description: e.target.value } })} placeholder="açıklama" className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-              </div>
-            ))}
-          </div>
-        </div>
-        <label className="block"><span className={lbl}>Ek Dosya Notu (dosya yükleme S1 P2'de; şimdilik dosya adlarını not edin)</span><input value={form.attachmentsNote} onChange={e => setForm({ ...form, attachmentsNote: e.target.value })} className={inp} placeholder="cargo manifest, vessel particulars…" /></label>
-        <div className="flex gap-2 justify-end">
-          <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
-          <button onClick={submit} disabled={busy || !form.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'RFQ Oluştur (Taslak)'}</button>
+    <section aria-labelledby="ship-rfq-create-heading" className="w-full max-w-4xl rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 sm:p-5 space-y-4">
+      <button type="button" onClick={onCancel} disabled={busy} className="inline-flex items-center gap-1 text-sm font-bold text-blue-600 dark:text-blue-400 disabled:opacity-50"><ChevronLeft size={16} /> RFQ Taleplerine Dön</button>
+      <h2 id="ship-rfq-create-heading" ref={headingRef} tabIndex={-1} className="text-lg font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2"><FileText size={18} className="text-blue-500" /> Fiyat Teklifi Oluştur</h2>
+      <p className="text-sm text-slate-500 dark:text-slate-400">Yeni Fiyat Talebi (RFQ) taslak olarak kaydedilir. Acentelere gönderim RFQ Talepleri ekranından ayrıca yapılır.</p>
+      {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">A. Genel Bilgiler</div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <label className="sm:col-span-2"><span className={lbl}>Talep Başlığı *</span><input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} className={inp} placeholder="HCMC port agency — MV.…" /></label>
+          <label><span className={lbl}>Öncelik</span><select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className={inp}><option value="low">Düşük</option><option value="normal">Normal</option><option value="high">Yüksek</option><option value="urgent">Acil</option></select></label>
+          <label><span className={lbl}>Yön</span><select value={form.direction} onChange={e => setForm({ ...form, direction: e.target.value })} className={inp}><option value="export">İhracat</option><option value="import">İthalat</option><option value="transit">Transit</option></select></label>
+          <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
+          <label className="min-w-0"><span className={lbl}>Fiyat Talep Tarihi</span><input type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="min-w-0"><span className={lbl}>Son Teklif Tarihi</span><input type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
+          <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>
         </div>
       </div>
-    </div>
+      <section aria-labelledby="ship-rfq-containers-heading" className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+        <h4 id="ship-rfq-containers-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500">B. Konteyner Bilgileri</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label className="min-w-0"><span className={lbl}>Konteyner Türü</span><select value={form.containerType} onChange={e => setForm({ ...form, containerType: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_CONTAINER_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Konteyner Adedi</span><input type="number" inputMode="numeric" min={1} max={2147483647} step={1} value={form.containerCount} onChange={e => setForm({ ...form, containerCount: e.target.value })} className={inp} /></label>
+        </div>
+        <fieldset aria-describedby="ship-rfq-container-features-help">
+          <legend className={lbl}>Konteyner Özellikleri</legend>
+          <p id="ship-rfq-container-features-help" className="text-xs text-slate-500 mb-2">Birden fazla özellik seçebilirsiniz. Seçimler talep edilen özellikleri belirtir; uygunluk veya sertifika onayı değildir.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            {SHIP_CONTAINER_FEATURES.map(([key, label]) => <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer"><input type="checkbox" checked={form.containerFeatures.includes(key)} onChange={e => { const checked = e.target.checked; setForm(prev => ({ ...prev, containerFeatures: checked ? [...prev.containerFeatures, key] : prev.containerFeatures.filter(value => value !== key) })); }} className="shrink-0" /><span>{label}</span></label>)}
+          </div>
+        </fieldset>
+      </section>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <label className="sm:col-span-2"><span className={lbl}>Vessel Name</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>IMO</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Vessel Type</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Flag</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>LOA</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Beam</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Draft</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>GT</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>DWT</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
+        </div>
+      </div>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <label><span className={lbl}>Ülke</span><input value={form.portCountry} onChange={e => setForm({ ...form, portCountry: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Liman</span><input value={form.portName} onChange={e => setForm({ ...form, portName: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Terminal</span><input value={form.terminal} onChange={e => setForm({ ...form, terminal: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Berth</span><input value={form.berth} onChange={e => setForm({ ...form, berth: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>ETA</span><input value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp} placeholder="2026-01-20T08:00" /></label>
+          <label><span className={lbl}>ETD</span><input value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Previous Port</span><input value={form.prevPort} onChange={e => setForm({ ...form, prevPort: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Next Port</span><input value={form.nextPort} onChange={e => setForm({ ...form, nextPort: e.target.value })} className={inp} /></label>
+        </div>
+      </div>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <label className="sm:col-span-2"><span className={lbl}>Cargo Description</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Commodity</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>HS Code</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Quantity</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Unit</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Weight</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Package Type</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
+          <label className="flex items-center gap-2 pt-5"><input type="checkbox" checked={form.dangerousGoods} onChange={e => setForm({ ...form, dangerousGoods: e.target.checked })} /> <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Tehlikeli Yük (DG)</span></label>
+          {form.dangerousGoods && <label><span className={lbl}>IMO Class</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}
+          <label className="sm:col-span-4"><span className={lbl}>Special Handling Requirements</span><textarea value={form.specialHandling} onChange={e => setForm({ ...form, specialHandling: e.target.value })} rows={2} className={inp} /></label>
+        </div>
+      </div>
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
+        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {SHIP_SERVICES.map(([k, v]) => (
+            <div key={k} className={cn('grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
+              <input type="checkbox" aria-label={v} checked={services[k].on} onChange={e => setServices({ ...services, [k]: { ...services[k], on: e.target.checked } })} />
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 col-span-2 min-w-0">{v}</span>
+              <input value={services[k].quantity} onChange={e => setServices({ ...services, [k]: { ...services[k], quantity: e.target.value } })} placeholder="miktar" aria-label={`${v} miktar`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <input value={services[k].unit} onChange={e => setServices({ ...services, [k]: { ...services[k], unit: e.target.value } })} placeholder="birim" aria-label={`${v} birim`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+              <input value={services[k].description} onChange={e => setServices({ ...services, [k]: { ...services[k], description: e.target.value } })} placeholder="açıklama" aria-label={`${v} açıklama`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
+            </div>
+          ))}
+        </div>
+      </div>
+      <label className="block"><span className={lbl}>Ek Dosya Notu (dosya yükleme S1 P2'de; şimdilik dosya adlarını not edin)</span><input value={form.attachmentsNote} onChange={e => setForm({ ...form, attachmentsNote: e.target.value })} className={inp} placeholder="cargo manifest, vessel particulars…" /></label>
+      <div className="flex gap-2 justify-end">
+        <button type="button" onClick={onCancel} disabled={busy} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
+        <button onClick={submit} disabled={busy || !form.title.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'RFQ Oluştur (Taslak)'}</button>
+      </div>
+    </section>
   );
 }
+
 
 function SendRfqModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
   const [agencies, setAgencies] = useState<AgencyRow[]>([]);

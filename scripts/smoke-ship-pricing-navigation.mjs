@@ -87,6 +87,7 @@ try {
   assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   assert.deepEqual(await children.getByRole("button").allInnerTexts(), [
     "RFQ Talepleri",
+    "Fiyat Teklifi Oluştur",
     "Teklif Karşılaştırma",
   ]);
   assert.equal(
@@ -95,8 +96,51 @@ try {
       .count(),
     1,
   );
-  await children
-    .getByRole("button", { name: "RFQ Talepleri", exact: true })
+  const createNav = children.getByRole("button", {
+    name: "Fiyat Teklifi Oluştur",
+    exact: true,
+  });
+  const createSection = page.getByRole("region", {
+    name: "Fiyat Teklifi Oluştur",
+    exact: true,
+  });
+  const createHeading = page.getByRole("heading", {
+    name: "Fiyat Teklifi Oluştur",
+    exact: true,
+  });
+  await createNav.focus();
+  await page.keyboard.press("Enter");
+  await createSection.waitFor();
+  assert.equal(await createNav.getAttribute("aria-current"), "page");
+  assert.equal(
+    await createHeading.evaluate((e) => e === document.activeElement),
+    true,
+    "New page heading receives focus",
+  );
+  assert.equal(
+    await createSection.evaluate((e) => getComputedStyle(e).position),
+    "static",
+    "Creation must be an inline screen, not a modal",
+  );
+  const fieldSignature = () =>
+    createSection.locator("input,select,textarea").evaluateAll((elements) =>
+      elements.map((e) => ({
+        tag: e.tagName,
+        type: e.getAttribute("type"),
+        placeholder: e.getAttribute("placeholder"),
+        options:
+          e.tagName === "SELECT"
+            ? Array.from(e.options).map((o) => o.value)
+            : undefined,
+      })),
+    );
+  const directSignature = await fieldSignature();
+  assert(
+    directSignature.length > 40,
+    "The full existing RFQ form must be present",
+  );
+  await page
+    .getByRole("button", { name: "RFQ Taleplerine Dön", exact: true })
     .click();
   await page.getByRole("button", { name: "Yeni RFQ", exact: true }).waitFor();
   assert.equal(
@@ -105,9 +149,47 @@ try {
       .getAttribute("aria-current"),
     "page",
   );
+
+  assert.equal(
+    await children
+      .getByRole("button", { name: "RFQ Talepleri", exact: true })
+      .getAttribute("aria-current"),
+    "page",
+  );
   // The new date is optional, editable and placed in General Information.
-  // Do not submit this form: real persistence is tested in an isolated DB script.
+  // Submissions are intercepted; real persistence is tested in an isolated DB script.
+  await toggle.click();
+  assert.equal(await children.isVisible(), false);
   await page.getByRole("button", { name: "Yeni RFQ", exact: true }).click();
+  await createSection.waitFor();
+  assert.equal(
+    await toggle.getAttribute("aria-expanded"),
+    "true",
+    "New RFQ shortcut reveals pricing group",
+  );
+  assert.equal(await createNav.getAttribute("aria-current"), "page");
+  assert.equal(
+    await children
+      .getByRole("button", { name: "RFQ Talepleri", exact: true })
+      .getAttribute("aria-current"),
+    null,
+  );
+  assert.deepEqual(
+    await fieldSignature(),
+    directSignature,
+    "Sidebar and New RFQ open the exact same form",
+  );
+  await page
+    .getByRole("heading", {
+      name: "Acente Ağı · RFQ · Operasyonlar",
+      exact: true,
+    })
+    .click();
+  assert.equal(
+    await createSection.count(),
+    1,
+    "Clicking outside inline form does not close it",
+  );
   const dateField = page.getByLabel("Fiyat Talep Tarihi", { exact: true });
   await dateField.waitFor();
   assert.equal(await dateField.getAttribute("type"), "date");
@@ -187,6 +269,19 @@ try {
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await dateField.scrollIntoViewIfNeeded();
+    const formMetrics = await createSection.evaluate((e) => ({
+      client: e.clientWidth,
+      scroll: e.scrollWidth,
+    }));
+    assert(
+      formMetrics.scroll <= formMetrics.client + 1,
+      "Whole inline form has no horizontal overflow",
+    );
+    assert.equal(
+      await page.locator("aside").isVisible(),
+      width >= 768,
+      "Only the mobile create screen hides sidebar for full-width editing",
+    );
     assert.equal(await dateField.inputValue(), "2024-02-29");
     assert.equal(await deadlineField.inputValue(), "2024-03-15");
     assert.equal(await containerType.inputValue(), "40_hc");
@@ -269,7 +364,47 @@ try {
     0,
     "Cancelled container selections are reset",
   );
-  await page.getByRole("button", { name: "İptal", exact: true }).click();
+  // Simulated 201 verifies success navigation/refresh without writing preview data.
+  const mockSuccess = async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    mockedWrites.push("POST " + new URL(route.request().url()).pathname);
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "TEST_ONLY_INTERCEPTED",
+        rfqNo: "TEST-ONLY-NOT-SAVED",
+      }),
+    });
+  };
+  await page.route("**/api/shipagency/rfqs", mockSuccess);
+  await page
+    .getByLabel("Talep Başlığı *", { exact: true })
+    .fill("TEST ONLY intercepted success");
+  const refreshed = page.waitForResponse(
+    (r) =>
+      r.request().method() === "GET" &&
+      new URL(r.url()).pathname === "/api/shipagency/rfqs",
+  );
+  await page
+    .getByRole("button", { name: "RFQ Oluştur (Taslak)", exact: true })
+    .click();
+  await refreshed;
+  await page.getByRole("button", { name: "Yeni RFQ", exact: true }).waitFor();
+  assert.equal(await createSection.count(), 0);
+  assert.equal(
+    await children
+      .getByRole("button", { name: "RFQ Talepleri", exact: true })
+      .getAttribute("aria-current"),
+    "page",
+  );
+  await page
+    .getByText(
+      "RFQ oluşturuldu: TEST-ONLY-NOT-SAVED — şimdi acentelere gönderin.",
+      { exact: true },
+    )
+    .waitFor();
+  await page.unroute("**/api/shipagency/rfqs", mockSuccess);
   await toggle.click();
   assert.equal(await children.isVisible(), false);
   await page.getByRole("button", { name: "Yeni RFQ", exact: true }).waitFor();
@@ -417,9 +552,9 @@ try {
     mockedWrites,
     "Only the intercepted test submission may occur",
   );
-  assert.equal(mockedWrites.length, 1);
+  assert.equal(mockedWrites.length, 2);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; invalid counts blocked, exact form payload verified via 1 intercepted POST, API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has two; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

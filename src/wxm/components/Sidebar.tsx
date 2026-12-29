@@ -154,7 +154,7 @@ export function Sidebar({
   // Reveal the relevant nested group for existing programmatic tab changes.
   // Each group can still be opened/collapsed independently by the user.
   useEffect(() => {
-    if (activeView === 'shipagency_portal' && ['rfq', 'teklifler'].includes(activeShipTab)) {
+    if (activeView === 'shipagency_portal' && ['rfq', 'rfq_olustur', 'teklifler'].includes(activeShipTab)) {
       setIsShipExpanded(true);
       setIsShipPricingExpanded(true);
     }
@@ -261,6 +261,7 @@ export function Sidebar({
 
   const shipPricingSubItems = [
     { id: 'rfq', label: 'RFQ Talepleri', icon: FileText },
+    { id: 'rfq_olustur', label: 'Fiyat Teklifi Oluştur', icon: PlusCircle },
     { id: 'teklifler', label: 'Teklif Karşılaştırma', icon: Trophy },
   ];
 

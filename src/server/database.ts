@@ -133,7 +133,7 @@ export class SQLiteStore {
         CREATE TABLE IF NOT EXISTS ship_rfqs(
           id TEXT PRIMARY KEY, rfq_no TEXT UNIQUE NOT NULL, title TEXT, priority TEXT NOT NULL DEFAULT 'normal',
           op_type TEXT, direction TEXT NOT NULL DEFAULT 'export', currency TEXT NOT NULL DEFAULT 'USD',
-          request_date TEXT, deadline TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'draft',
+          request_date TEXT, container_type TEXT, container_count INTEGER, container_features TEXT, deadline TEXT, description TEXT, status TEXT NOT NULL DEFAULT 'draft',
           vessel_name TEXT, imo TEXT, mmsi TEXT, vessel_type TEXT, flag TEXT,
           loa REAL, beam REAL, draft REAL, gt REAL, dwt REAL, call_sign TEXT,
           port_country TEXT, port_name TEXT, terminal TEXT, berth TEXT, eta TEXT, etd TEXT, prev_port TEXT, next_port TEXT,
@@ -358,6 +358,9 @@ export class SQLiteStore {
       this.ensureColumn('ship_rfqs', 'customer', 'customer TEXT');
       // Optional business date; do not infer/backfill it from created_at.
       this.ensureColumn('ship_rfqs', 'request_date', 'request_date TEXT');
+      this.ensureColumn('ship_rfqs', 'container_type', 'container_type TEXT');
+      this.ensureColumn('ship_rfqs', 'container_count', 'container_count INTEGER');
+      this.ensureColumn('ship_rfqs', 'container_features', 'container_features TEXT');
       this.ensureColumn('ship_operations', 'customer', 'customer TEXT');
       // S4: mevcut v4 ship DB'lerine (migration'lı kurulum) para toplamı bayrak kolonları
       this.ensureColumn('ship_pdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');

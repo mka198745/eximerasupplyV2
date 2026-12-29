@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
+import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
@@ -447,6 +448,7 @@ function RfqTab({ flash, onGoCompare }: { flash: (m: string, err?: boolean) => v
 function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
   const [form, setForm] = useState({
     title: '', priority: 'normal', opType: 'export_port_agency', direction: 'export', currency: 'USD', requestDate: '', deadline: '', description: '',
+    containerType: '', containerCount: '', containerFeatures: [] as string[],
     vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
     portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
     cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
@@ -456,6 +458,9 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
+    if (form.containerCount && (!/^\d+$/.test(form.containerCount) || Number(form.containerCount) < 1 || Number(form.containerCount) > 2147483647)) {
+      setError('Konteyner adedi pozitif bir tam sayı olmalıdır (en fazla 2147483647).'); return;
+    }
     setBusy(true); setError('');
     try {
       const r = await apiRequest('/api/shipagency/rfqs', { method: 'POST', body: JSON.stringify({
@@ -485,13 +490,27 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
             <label className="sm:col-span-2"><span className={lbl}>Operasyon Tipi</span><select value={form.opType} onChange={e => setForm({ ...form, opType: e.target.value })} className={inp}>{OP_TYPES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
             <label><span className={lbl}>Para Birimi</span><select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inp}><option>USD</option><option>EUR</option><option>TRY</option></select></label>
             <label className="min-w-0"><span className={lbl}>Fiyat Talep Tarihi</span><input type="date" value={form.requestDate} onChange={e => setForm({ ...form, requestDate: e.target.value })} className={inp + ' min-w-0'} /></label>
-            <label><span className={lbl}>Son Teklif Tarihi</span><input value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp} placeholder="2026-01-25" /></label>
+            <label className="min-w-0"><span className={lbl}>Son Teklif Tarihi</span><input type="date" value={form.deadline} onChange={e => setForm({ ...form, deadline: e.target.value })} className={inp + ' min-w-0'} /></label>
             <label className="sm:col-span-2"><span className={lbl}>Müşteri (yalnız iç birim — acente görmez)</span><input value={form.customer} onChange={e => setForm({ ...form, customer: e.target.value })} className={inp} placeholder="EXIMERA müşteri adı (opsiyonel)" /></label>
             <label className="sm:col-span-4"><span className={lbl}>Açıklama (acente görür)</span><textarea value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} rows={2} className={inp} /></label>
           </div>
         </div>
+        <section aria-labelledby="ship-rfq-containers-heading" className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-3">
+          <h4 id="ship-rfq-containers-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500">B. Konteyner Bilgileri</h4>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label className="min-w-0"><span className={lbl}>Konteyner Türü</span><select value={form.containerType} onChange={e => setForm({ ...form, containerType: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_CONTAINER_TYPES.map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+            <label className="min-w-0"><span className={lbl}>Konteyner Adedi</span><input type="number" inputMode="numeric" min={1} max={2147483647} step={1} value={form.containerCount} onChange={e => setForm({ ...form, containerCount: e.target.value })} className={inp} /></label>
+          </div>
+          <fieldset aria-describedby="ship-rfq-container-features-help">
+            <legend className={lbl}>Konteyner Özellikleri</legend>
+            <p id="ship-rfq-container-features-help" className="text-xs text-slate-500 mb-2">Birden fazla özellik seçebilirsiniz. Seçimler talep edilen özellikleri belirtir; uygunluk veya sertifika onayı değildir.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {SHIP_CONTAINER_FEATURES.map(([key, label]) => <label key={key} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300 cursor-pointer"><input type="checkbox" checked={form.containerFeatures.includes(key)} onChange={e => { const checked = e.target.checked; setForm(prev => ({ ...prev, containerFeatures: checked ? [...prev.containerFeatures, key] : prev.containerFeatures.filter(value => value !== key) })); }} className="shrink-0" /><span>{label}</span></label>)}
+            </div>
+          </fieldset>
+        </section>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">B. Gemi Bilgileri</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <label className="sm:col-span-2"><span className={lbl}>Vessel Name</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
             <label><span className={lbl}>IMO</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
@@ -505,7 +524,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Liman Bilgileri</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <label><span className={lbl}>Ülke</span><input value={form.portCountry} onChange={e => setForm({ ...form, portCountry: e.target.value })} className={inp} /></label>
             <label><span className={lbl}>Liman</span><input value={form.portName} onChange={e => setForm({ ...form, portName: e.target.value })} className={inp} /></label>
@@ -518,7 +537,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Yük Bilgileri</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <label className="sm:col-span-2"><span className={lbl}>Cargo Description</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
             <label><span className={lbl}>Commodity</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
@@ -533,7 +552,7 @@ function NewRfqModal({ onClose, onDone, flash }: { onClose: () => void; onDone: 
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Talep Edilen Hizmetler</div>
+          <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
             {SHIP_SERVICES.map(([k, v]) => (
               <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>

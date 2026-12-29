@@ -16,7 +16,14 @@ try {
   const stores = await import("../src/server/database.ts");
   // Simulate a pre-change DB with an existing record; migration must preserve it.
   let legacy = new stores.SQLiteStore(process.env.SQLITE_SHIP_PATH, "ship");
-  legacy.db.exec("ALTER TABLE ship_rfqs DROP COLUMN request_date");
+  for (const column of [
+    "request_date",
+    "container_type",
+    "container_count",
+    "container_features",
+  ]) {
+    legacy.db.exec(`ALTER TABLE ship_rfqs DROP COLUMN ${column}`);
+  }
   legacy.db
     .prepare(
       "INSERT INTO ship_rfqs(id,rfq_no,title,created_at) VALUES(?,?,?,?)",
@@ -173,6 +180,126 @@ try {
     assert.equal(JSON.parse(audit.payload).requestDate, expected);
     await request("/rfqs/" + created.id, "GET", undefined, "agency", 404);
   }
+  const { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } = await import(
+    "../src/shared/shipRfqContainers.ts"
+  );
+  const beforeContainers = count();
+  for (const invalid of [
+    { containerType: "not-a-container" },
+    { containerType: {} },
+    ...[0, -1, 1.5, "1.5", "1e2", "-1", " ", true, {}, 2147483648].map(
+      (containerCount) => ({ containerCount }),
+    ),
+    ...["ventilation", {}, [{}], ["unknown"], Array(8).fill("ventilation")].map(
+      (containerFeatures) => ({ containerFeatures }),
+    ),
+  ])
+    await request(
+      "/rfqs",
+      "POST",
+      { title: "TEST ONLY invalid container", ...invalid },
+      "admin",
+      400,
+    );
+  await request(
+    "/rfqs",
+    "POST",
+    {
+      title: "TEST ONLY forbidden containers",
+      containerType: "20_dry",
+      containerCount: 2,
+      containerFeatures: ["ventilation"],
+    },
+    "agency",
+    403,
+  );
+  assert.equal(
+    count(),
+    beforeContainers,
+    "Invalid containers and forbidden writes leave no records",
+  );
+  for (const [containerType] of SHIP_CONTAINER_TYPES) {
+    const containerFeatures = SHIP_CONTAINER_FEATURES.map(([key]) => key);
+    const created = await request(
+      "/rfqs",
+      "POST",
+      {
+        title: "TEST ONLY container persistence",
+        containerType,
+        containerCount: "2",
+        containerFeatures,
+        deadline: "2027-03-15",
+      },
+      "admin",
+      201,
+    );
+    const row = ship.db
+      .prepare("SELECT * FROM ship_rfqs WHERE id=?")
+      .get(created.id);
+    assert.equal(row.container_type, containerType);
+    assert.equal(row.container_count, 2);
+    assert.deepEqual(JSON.parse(row.container_features), containerFeatures);
+    assert.equal(row.deadline, "2027-03-15");
+    assert.equal(row.status, "draft");
+    const detail = await request("/rfqs/" + created.id);
+    assert.equal(detail.containerType, containerType);
+    assert.equal(detail.containerCount, 2);
+    assert.deepEqual(detail.containerFeatures, containerFeatures);
+    const list = await request("/rfqs?pageSize=100");
+    const item = list.rfqs.find((r) => r.id === created.id);
+    assert.equal(item.containerType, containerType);
+    assert.equal(item.containerCount, 2);
+    assert.deepEqual(item.containerFeatures, containerFeatures);
+    const audit = ship.db
+      .prepare(
+        "SELECT payload FROM ship_audit WHERE action='ship.rfq.created' ORDER BY rowid DESC LIMIT 1",
+      )
+      .get();
+    assert.deepEqual(
+      JSON.parse(audit.payload).containerFeatures,
+      containerFeatures,
+    );
+    assert.equal(JSON.parse(audit.payload).containerType, containerType);
+    assert.equal(JSON.parse(audit.payload).containerCount, 2);
+    await request("/rfqs/" + created.id, "GET", undefined, "agency", 404);
+  }
+  for (const containerCount of [1, 2147483647]) {
+    const created = await request(
+      "/rfqs",
+      "POST",
+      {
+        title: "TEST ONLY count boundary",
+        containerCount,
+        containerFeatures: ["ventilation", "ventilation"],
+      },
+      "admin",
+      201,
+    );
+    const detail = await request("/rfqs/" + created.id);
+    assert.equal(detail.containerCount, containerCount);
+    assert.deepEqual(detail.containerFeatures, ["ventilation"]);
+  }
+  for (const empty of [
+    {},
+    { containerType: "", containerCount: "", containerFeatures: [] },
+    { containerType: null, containerCount: null, containerFeatures: null },
+  ]) {
+    const created = await request(
+      "/rfqs",
+      "POST",
+      { title: "TEST ONLY optional containers", ...empty },
+      "admin",
+      201,
+    );
+    const detail = await request("/rfqs/" + created.id);
+    assert.equal(detail.containerType, null);
+    assert.equal(detail.containerCount, null);
+    assert.deepEqual(detail.containerFeatures, []);
+  }
+  const legacyDetail = await request("/rfqs/legacy-test");
+  assert.equal(legacyDetail.containerType, null);
+  assert.equal(legacyDetail.containerCount, null);
+  assert.deepEqual(legacyDetail.containerFeatures, []);
   assert.equal((await request("/rfqs/legacy-test")).requestDate, null);
   assert.equal(
     ship.db
@@ -186,7 +313,7 @@ try {
     "No automatic dispatch",
   );
   console.log(
-    "PASS RFQ request date: isolated real router/store; fresh + legacy idempotent migration; valid/leap/boundary date persistence/list/detail/audit; invalid dates 400; optional/old clients compatible; created_at and draft flow unchanged; anonymous 401, agency creation 403, unassigned read 404; no dispatch. MySQL runtime not tested.",
+    "PASS RFQ request date + container fields: optional calendar deadline preserved; all container options and multiple features persist in DB/list/detail/audit; invalid types/counts/features rejected without writes; optional legacy fields and count boundaries passed; isolated real router/store; fresh + legacy idempotent migration; valid/leap/boundary date persistence/list/detail/audit; invalid dates 400; optional/old clients compatible; created_at and draft flow unchanged; anonymous 401, agency creation 403, unassigned read 404; no dispatch. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

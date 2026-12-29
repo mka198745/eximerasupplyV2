@@ -1,5 +1,5 @@
-/** Local-only, read-only nested ship admin navigation smoke. No RFQ/quote/operation or
- * notification mutations; credentials are supplied through the environment. */
+/** Local-only nested ship admin/form smoke. Form POST is intercepted in-browser;
+ * no real RFQ/quote/operation/notification mutations. Credentials come from env. */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import fs from "node:fs";
@@ -39,7 +39,8 @@ try {
   );
   const page = await context.newPage(),
     errors = [],
-    writes = [];
+    writes = [],
+    mockedWrites = [];
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => {
     if (
@@ -123,16 +124,134 @@ try {
   await page
     .getByLabel("Son Teklif Tarihi", { exact: true })
     .fill("2024-03-15");
+  const deadlineField = page.getByLabel("Son Teklif Tarihi", { exact: true });
+  assert.equal(await deadlineField.getAttribute("type"), "date");
+  const containerSection = page.getByRole("region", {
+    name: "B. Konteyner Bilgileri",
+    exact: true,
+  });
+  const containerType = containerSection.getByRole("combobox", {
+    name: "Konteyner Türü",
+    exact: true,
+  });
+  const containerCount = containerSection.getByLabel("Konteyner Adedi", {
+    exact: true,
+  });
+  const featureGroup = containerSection.getByRole("group", {
+    name: "Konteyner Özellikleri",
+    exact: true,
+  });
+  assert.equal(await containerType.inputValue(), "");
+  assert.equal(await containerCount.inputValue(), "");
+  assert.equal(
+    await featureGroup.getByRole("checkbox", { checked: true }).count(),
+    0,
+  );
+  assert.deepEqual(
+    await containerSection.locator("xpath=..").evaluate((el) =>
+      Array.from(el.children)
+        .map(
+          (node) =>
+            node.querySelector("h4")?.textContent ||
+            node.firstElementChild?.textContent,
+        )
+        .filter((text) => /^[A-F]\. /.test(text || "")),
+    ),
+    [
+      "A. Genel Bilgiler",
+      "B. Konteyner Bilgileri",
+      "C. Gemi Bilgileri",
+      "D. Liman Bilgileri",
+      "E. Yük Bilgileri",
+      "F. Talep Edilen Hizmetler",
+    ],
+  );
+  await containerType.selectOption("40_hc");
+  await containerCount.fill("3");
+  await featureGroup.getByLabel("Havalandırma", { exact: true }).check();
+  const foodFeature = featureGroup.getByLabel("Gıda taşımacılığına uygunluk", {
+    exact: true,
+  });
+  await foodFeature.focus();
+  await page.keyboard.press("Space");
+  assert.equal(
+    await featureGroup.getByRole("checkbox", { checked: true }).count(),
+    2,
+  );
+  await featureGroup.getByLabel("Havalandırma", { exact: true }).uncheck();
+  assert.equal(
+    await foodFeature.isChecked(),
+    true,
+    "Deselecting one feature preserves others",
+  );
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await dateField.scrollIntoViewIfNeeded();
     assert.equal(await dateField.inputValue(), "2024-02-29");
+    assert.equal(await deadlineField.inputValue(), "2024-03-15");
+    assert.equal(await containerType.inputValue(), "40_hc");
+    assert.equal(await containerCount.inputValue(), "3");
+    for (const field of [deadlineField, containerType, containerCount]) {
+      await field.scrollIntoViewIfNeeded();
+      const fieldBox = await field.boundingBox();
+      assert(
+        fieldBox && fieldBox.x >= 0 && fieldBox.x + fieldBox.width <= width,
+        "Container/date control fits viewport",
+      );
+    }
     const box = await dateField.boundingBox();
     assert(
       box && box.x >= 0 && box.x + box.width <= width,
       "Date input fits viewport",
     );
   }
+  // Validate the real frontend payload without creating a record in the preview DB.
+  const captured = [];
+  const mockRfqPost = async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    captured.push(route.request().postDataJSON());
+    mockedWrites.push("POST " + new URL(route.request().url()).pathname);
+    return route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "TEST ONLY: intercepted submission; no RFQ created.",
+      }),
+    });
+  };
+  await page.route("**/api/shipagency/rfqs", mockRfqPost);
+  await containerCount.fill("1.5");
+  await page
+    .getByRole("button", { name: "RFQ Oluştur (Taslak)", exact: true })
+    .click();
+  await page
+    .getByText(
+      "Konteyner adedi pozitif bir tam sayı olmalıdır (en fazla 2147483647).",
+      { exact: true },
+    )
+    .waitFor();
+  assert.equal(captured.length, 0, "Invalid counts must not reach the API");
+  await containerCount.fill("3");
+  await page
+    .getByRole("button", { name: "RFQ Oluştur (Taslak)", exact: true })
+    .click();
+  await page
+    .getByText("TEST ONLY: intercepted submission; no RFQ created.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].deadline, "2024-03-15");
+  assert.equal(captured[0].requestDate, "2024-02-29");
+  assert.equal(captured[0].containerType, "40_hc");
+  assert.equal(captured[0].containerCount, "3");
+  assert.deepEqual(captured[0].containerFeatures, ["food_grade"]);
+  assert.equal(
+    await containerCount.inputValue(),
+    "3",
+    "API errors preserve form values",
+  );
+  await page.unroute("**/api/shipagency/rfqs", mockRfqPost);
   await page.getByRole("button", { name: "İptal", exact: true }).click();
   assert.equal(await dateField.count(), 0);
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -141,6 +260,14 @@ try {
     await dateField.inputValue(),
     "",
     "A new form must not inherit cancelled values",
+  );
+  assert.equal(await deadlineField.inputValue(), "");
+  assert.equal(await containerType.inputValue(), "");
+  assert.equal(await containerCount.inputValue(), "");
+  assert.equal(
+    await featureGroup.getByRole("checkbox", { checked: true }).count(),
+    0,
+    "Cancelled container selections are reset",
   );
   await page.getByRole("button", { name: "İptal", exact: true }).click();
   await toggle.click();
@@ -285,9 +412,14 @@ try {
     });
   }
   assert.deepEqual(errors, []);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(
+    writes,
+    mockedWrites,
+    "Only the intercepted test submission may occur",
+  );
+  assert.equal(mockedWrites.length, 1);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, leap-date entry, cancellation reset and responsive date input; 0 JS errors and 0 ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; each has exactly two unique existing tabs and independent expanded state; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; invalid counts blocked, exact form payload verified via 1 intercepted POST, API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

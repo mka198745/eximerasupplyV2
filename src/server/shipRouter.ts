@@ -23,6 +23,7 @@ import multer from 'multer';
 import { getMainStore, getShipStore } from './database';
 import { sendToEmails, smtpStatus } from './mailer';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
+import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../shared/shipRfqContainers';
 
 export const SHIP_ROLES = new Set([
   'ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing',
@@ -443,9 +444,20 @@ shipRouter.get('/rfqs', async (req, res) => {
   });
 });
 
+function mapRfqContainers(r: Record<string, unknown>) {
+  let containerFeatures: string[] = [];
+  try {
+    const parsed: unknown = JSON.parse(String(r.container_features || '[]'));
+    if (Array.isArray(parsed)) containerFeatures = parsed.filter((value): value is string =>
+      typeof value === 'string' && SHIP_CONTAINER_FEATURES.some(([key]) => key === value));
+  } catch { /* Legacy empty values have no selected features. */ }
+  return { containerType: r.container_type ?? null, containerCount: r.container_count ?? null, containerFeatures };
+}
+
 function mapRfqRow(r: Record<string, unknown>, internal: boolean) {
   return {
     id: r.id, rfqNo: r.rfq_no, title: r.title, priority: r.priority, opType: r.op_type, direction: r.direction,
+    ...mapRfqContainers(r),
     currency: r.currency, requestDate: r.request_date ?? null, deadline: r.deadline, status: r.status,
     vesselName: r.vessel_name, imo: r.imo, portName: r.port_name, portCountry: r.port_country,
     quantity: r.quantity, unit: r.unit, eta: r.eta, etd: r.etd,
@@ -467,6 +479,22 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
     new Date(`${requestDate}T00:00:00.000Z`).toISOString().slice(0, 10) !== requestDate)) {
     res.status(400).json({ error: 'Fiyat talep tarihi geçerli bir tarih olmalıdır (YYYY-AA-GG).' }); return;
   }
+  const containerType = b.containerType == null || b.containerType === '' ? null : b.containerType;
+  if (containerType !== null && !SHIP_CONTAINER_TYPES.some(([key]) => key === containerType)) {
+    res.status(400).json({ error: 'Geçerli bir konteyner türü seçin.' }); return;
+  }
+  const countIn = b.containerCount;
+  const containerCount = countIn == null || countIn === '' ? null :
+    (typeof countIn === 'number' || (typeof countIn === 'string' && /^\d+$/.test(countIn))) ? Number(countIn) : NaN;
+  if (containerCount !== null && (!Number.isInteger(containerCount) || containerCount < 1 || containerCount > 2147483647)) {
+    res.status(400).json({ error: 'Konteyner adedi pozitif bir tam sayı olmalıdır (en fazla 2147483647).' }); return;
+  }
+  const featuresIn = b.containerFeatures ?? [];
+  if (!Array.isArray(featuresIn) || featuresIn.length > SHIP_CONTAINER_FEATURES.length ||
+    featuresIn.some(value => !SHIP_CONTAINER_FEATURES.some(([key]) => key === value))) {
+    res.status(400).json({ error: 'Geçerli konteyner özellikleri seçin.' }); return;
+  }
+  const containerFeatures = [...new Set(featuresIn)] as string[];
   const direction = ['import', 'export', 'transit'].includes(String(b.direction)) ? String(b.direction) : 'export';
   const priority = RFQ_PRIORITIES.some(([k]) => k === b.priority) ? String(b.priority) : 'normal';
   const db = getShipStore();
@@ -481,22 +509,22 @@ shipRouter.post('/rfqs', requireInternal, async (req, res) => {
       vessel_name,imo,mmsi,vessel_type,flag,loa,beam,draft,gt,dwt,call_sign,
       port_country,port_name,terminal,berth,eta,etd,prev_port,next_port,
       cargo_desc,commodity,hs_code,quantity,unit,weight,volume,package_type,dangerous_goods,imo_class,special_handling,
-      attachments_note,customer,created_by,created_at,request_date)
-      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      attachments_note,customer,created_by,created_at,request_date,container_type,container_count,container_features)
+      VALUES(?,?,?,?,?,?,?,?,?,'draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(id, rfqNo, title, priority, str(b.opType, 40), direction, str(b.currency, 10) || 'USD', str(b.deadline, 30), str(b.description, 3000),
         str(b.vesselName, 120), str(b.imo, 20), str(b.mmsi, 20), str(b.vesselType, 60), str(b.flag, 60),
         money2(num(b.loa)), money2(num(b.beam)), money2(num(b.draft)), money2(num(b.gt)), money2(num(b.dwt)), str(b.callSign, 20),
         str(b.portCountry, 80), str(b.portName, 120), str(b.terminal, 120), str(b.berth, 60), str(b.eta, 30), str(b.etd, 30), str(b.prevPort, 120), str(b.nextPort, 120),
         str(b.cargoDesc, 1000), str(b.commodity, 120), str(b.hsCode, 30), num(b.quantity), str(b.unit, 20), num(b.weight), num(b.volume), str(b.packageType, 60),
         b.dangerousGoods ? 'yes' : 'no', str(b.imoClass, 20), str(b.specialHandling, 500),
-        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now, requestDate);
+        str(b.attachmentsNote, 300), str(b.customer, 200), s.username, now, requestDate, containerType, containerCount, JSON.stringify(containerFeatures));
     for (const sv of servicesIn) {
       if (!sv || !SHIP_SERVICE_KEYS.has(String(sv.serviceKey))) continue;
       await db.db.prepare('INSERT INTO ship_rfq_services(id,rfq_id,service_key,description,quantity,unit,required) VALUES(?,?,?,?,?,?,?)')
         .run(randomUUID(), id, String(sv.serviceKey), str(sv.description, 500), num(sv.quantity), str(sv.unit, 20), sv.required === false ? 0 : 1);
     }
   });
-  audit('ship.rfq.created', { rfqId: id, rfqNo, title, requestDate }, { actor: s.username });
+  audit('ship.rfq.created', { rfqId: id, rfqNo, title, requestDate, containerType, containerCount, containerFeatures }, { actor: s.username });
   res.status(201).json({ id, rfqNo });
 });
 
@@ -563,6 +591,7 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
   const services = await db.db.prepare('SELECT service_key,description,quantity,unit,required FROM ship_rfq_services WHERE rfq_id=?').all(String(rfq.id)) as Record<string, unknown>[];
   const payload: Record<string, unknown> = {
     id: rfq.id, rfqNo: rfq.rfq_no, title: rfq.title, priority: rfq.priority, opType: rfq.op_type, direction: rfq.direction,
+    ...mapRfqContainers(rfq),
     currency: rfq.currency, requestDate: rfq.request_date ?? null, deadline: rfq.deadline, description: rfq.description, status: rfq.status,
     vessel: { name: rfq.vessel_name, imo: rfq.imo, mmsi: rfq.mmsi, type: rfq.vessel_type, flag: rfq.flag, loa: rfq.loa, beam: rfq.beam, draft: rfq.draft, gt: rfq.gt, dwt: rfq.dwt, callSign: rfq.call_sign },
     port: { country: rfq.port_country, name: rfq.port_name, terminal: rfq.terminal, berth: rfq.berth, eta: rfq.eta, etd: rfq.etd, prevPort: rfq.prev_port, nextPort: rfq.next_port },

@@ -16,6 +16,7 @@ import {
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
+import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
@@ -34,7 +35,6 @@ const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
   ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
 ];
-const SHIP_SERVICES: [string, string][] = [['port_agency', 'Port Agency'], ['husbandry', 'Husbandry Services'], ['berthing_assist', 'Berthing Assistance'], ['pilotage', 'Pilotage Coordination'], ['tugboat', 'Tugboat Coordination'], ['mooring', 'Mooring / Unmooring'], ['loading_super', 'Loading Supervision'], ['discharging_super', 'Discharging Supervision'], ['cargo_survey', 'Cargo Survey'], ['customs', 'Customs Coordination'], ['crew_change', 'Crew Change'], ['crew_transport', 'Crew Transportation'], ['crew_medical', 'Crew Medical Assistance'], ['fresh_water', 'Fresh Water Supply'], ['bunkering', 'Bunkering Coordination'], ['ship_chandler', 'Ship Chandler'], ['waste_disposal', 'Waste Disposal'], ['launch_boat', 'Launch Boat'], ['security', 'Security Services'], ['transportation', 'Transportation'], ['warehousing', 'Warehousing'], ['stevedoring', 'Stevedoring'], ['other', 'Other Services']];
 const OP_TYPES: [string, string][] = [['import_port_agency', 'Import Port Agency'], ['export_port_agency', 'Export Port Agency'], ['transit_port_agency', 'Transit Port Agency'], ['vessel_husbandry', 'Vessel Husbandry'], ['loading_operation', 'Loading Operation'], ['discharging_operation', 'Discharging Operation'], ['project_cargo', 'Project Cargo'], ['bulk_cargo', 'Bulk Cargo'], ['container_cargo', 'Container Cargo'], ['breakbulk_cargo', 'Breakbulk Cargo'], ['general_cargo', 'General Cargo'], ['ro_ro', 'Ro-Ro'], ['tanker_operations', 'Tanker Operations']];
 const PORT_CALL_EVENTS: [string, string][] = [
   ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
@@ -507,9 +507,15 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
   const initialForm = record ? rfqEditValues(record) : null;
   const [editing, setEditing] = useState(!record);
   const readOnly = !!record && !editing;
-  const initialServices = () => Object.fromEntries(SHIP_SERVICES.map(([key]) => {
+  // New forms offer only the current eight services. Existing records also show
+  // their stored legacy services so editing cannot silently discard history.
+  const serviceOptions: [string, string][] = [...RFQ_REQUEST_SERVICES,
+    ...(record?.services.filter(service => !RFQ_REQUEST_SERVICES.some(([key]) => key === service.serviceKey))
+      .map(service => [service.serviceKey, SHIP_SERVICE_LABELS[service.serviceKey] || service.serviceKey] as [string, string]) || []),
+  ];
+  const initialServices = () => Object.fromEntries(serviceOptions.map(([key]) => {
     const stored = record?.services.find(service => service.serviceKey === key);
-    return [key, { on: record ? !!stored : key === 'port_agency', quantity: stored?.quantity == null ? '' : String(stored.quantity), unit: stored?.unit || '', description: stored?.description || '', required: stored?.required !== false }];
+    return [key, { on: !!stored, quantity: stored?.quantity == null ? '' : String(stored.quantity), unit: stored?.unit || '', description: stored?.description || '', required: stored?.required !== false }];
   }));
   const [services, setServices] = useState<Record<string, { on: boolean; quantity: string; unit: string; description: string; required: boolean }>>(initialServices);
   const [error, setError] = useState('');
@@ -619,9 +625,9 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         </div>
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
-        <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-          {SHIP_SERVICES.map(([k, v]) => (
+        <div id="ship-rfq-services-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
+        <div role="group" aria-labelledby="ship-rfq-services-heading" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+          {serviceOptions.map(([k, v]) => (
             <div key={k} className={cn('grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
               <input type="checkbox" aria-label={v} checked={services[k].on} onChange={e => setServices({ ...services, [k]: { ...services[k], on: e.target.checked } })} />
               <span className="text-xs font-bold text-slate-700 dark:text-slate-200 col-span-2 min-w-0">{v}</span>

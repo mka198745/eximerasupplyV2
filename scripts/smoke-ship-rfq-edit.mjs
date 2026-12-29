@@ -274,6 +274,16 @@ try {
     .getByLabel("Gıda taşımacılığına uygunluk", { exact: true })
     .check();
   await page.getByLabel("Port Agency miktar", { exact: true }).fill("3");
+  await page
+    .getByRole("checkbox", { name: "İç Nakliye (Pre-Carriage)", exact: true })
+    .check();
+  assert.equal(
+    await page
+      .getByRole("checkbox", { name: "Port Agency", exact: true })
+      .isChecked(),
+    true,
+    "Stored legacy service is retained when selecting a new service",
+  );
   const section = page.getByRole("region", {
     name: "Talep Detayı · " + original.rfqNo,
     exact: true,
@@ -307,7 +317,8 @@ try {
   assert.equal(patches[0].containerCount, "3");
   assert.deepEqual(patches[0].containerFeatures, ["ventilation", "food_grade"]);
   assert.equal(
-    patches[0].services[0].required,
+    patches[0].services.find((service) => service.serviceKey === "port_agency")
+      .required,
     false,
     "Existing optional service requirement must be preserved",
   );
@@ -388,7 +399,7 @@ try {
   assert.deepEqual(writes, intercepted);
   assert.equal(intercepted.length, 2);
   console.log(
-    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
+    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; new services and stored legacy services coexist without loss; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
   );
 } finally {
   await browser.close();

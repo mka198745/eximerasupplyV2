@@ -134,6 +134,31 @@ try {
             : undefined,
       })),
     );
+  const requestedServiceLabels = [
+    "İç Nakliye (Pre-Carriage)",
+    "Konteyner Temini",
+    "Liman ve Terminal Hizmetleri (Origin THC)",
+    "Çıkış Gümrükleme (Export Customs Clearance)",
+    "Tartım Hizmeti",
+    "Temel Deniz Navlunu (Base Freight)",
+    "All in One Navlun",
+    "All in One Navlun (Gümrükleme Hariç)",
+  ];
+  const serviceGroup = page.getByRole("group", {
+    name: "F. Talep Edilen Hizmetler",
+    exact: true,
+  });
+  assert.deepEqual(
+    await serviceGroup
+      .getByRole("checkbox")
+      .evaluateAll((inputs) => inputs.map((e) => e.getAttribute("aria-label"))),
+    requestedServiceLabels,
+  );
+  assert.equal(
+    await serviceGroup.getByRole("checkbox", { checked: true }).count(),
+    0,
+    "No removed/default legacy services in a new request",
+  );
   const directSignature = await fieldSignature();
   assert(
     directSignature.length > 40,
@@ -266,6 +291,43 @@ try {
     true,
     "Deselecting one feature preserves others",
   );
+  for (const label of requestedServiceLabels)
+    await serviceGroup
+      .getByRole("checkbox", { name: label, exact: true })
+      .check();
+  assert.equal(
+    await serviceGroup.getByRole("checkbox", { checked: true }).count(),
+    8,
+  );
+  const allInOne = serviceGroup.getByRole("checkbox", {
+    name: "All in One Navlun",
+    exact: true,
+  });
+  await allInOne.focus();
+  await page.keyboard.press("Space");
+  assert.equal(
+    await serviceGroup.getByRole("checkbox", { checked: true }).count(),
+    7,
+  );
+  assert.equal(
+    await serviceGroup
+      .getByRole("checkbox", {
+        name: "All in One Navlun (Gümrükleme Hariç)",
+        exact: true,
+      })
+      .isChecked(),
+    true,
+  );
+  await page.keyboard.press("Space");
+  await page
+    .getByLabel("İç Nakliye (Pre-Carriage) miktar", { exact: true })
+    .fill("3");
+  await page
+    .getByLabel("İç Nakliye (Pre-Carriage) birim", { exact: true })
+    .fill("TEST");
+  await page
+    .getByLabel("İç Nakliye (Pre-Carriage) açıklama", { exact: true })
+    .fill("TEST ONLY service");
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await dateField.scrollIntoViewIfNeeded();
@@ -341,6 +403,22 @@ try {
   assert.equal(captured[0].containerType, "40_hc");
   assert.equal(captured[0].containerCount, "3");
   assert.deepEqual(captured[0].containerFeatures, ["food_grade"]);
+  assert.deepEqual(
+    captured[0].services.map((s) => s.serviceKey),
+    [
+      "pre_carriage",
+      "container_supply",
+      "origin_thc",
+      "export_customs_clearance",
+      "weighing",
+      "base_freight",
+      "all_in_one_freight",
+      "all_in_one_freight_excl_customs",
+    ],
+  );
+  assert.equal(captured[0].services[0].quantity, "3");
+  assert.equal(captured[0].services[0].unit, "TEST");
+  assert.equal(captured[0].services[0].description, "TEST ONLY service");
   assert.equal(
     await containerCount.inputValue(),
     "3",
@@ -363,6 +441,11 @@ try {
     await featureGroup.getByRole("checkbox", { checked: true }).count(),
     0,
     "Cancelled container selections are reset",
+  );
+  assert.equal(
+    await serviceGroup.getByRole("checkbox", { checked: true }).count(),
+    0,
+    "Cancel resets selected services",
   );
   // Simulated 201 verifies success navigation/refresh without writing preview data.
   const mockSuccess = async (route) => {
@@ -554,7 +637,7 @@ try {
   );
   assert.equal(mockedWrites.length, 2);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has two; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has two; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

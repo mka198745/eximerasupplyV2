@@ -596,6 +596,96 @@ try {
   console.log(
     "PASS RFQ view/edit: GET read-only for admin, draft-only PATCH, allowed fields + services persist, immutable identity/created_at + untouched fields preserved; 401/403/404, stale version and concurrent update 409; sent/awarded/cancelled/expired/assigned blocked; rollback and audit atomic; agency data isolation. TEST ONLY temporary DB.",
   );
+  const { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } = await import(
+    "../src/shared/shipRfqServices.ts"
+  );
+  assert.equal(RFQ_REQUEST_SERVICES.length, 8);
+  assert.equal(new Set(RFQ_REQUEST_SERVICES.map(([key]) => key)).size, 8);
+  const newServices = RFQ_REQUEST_SERVICES.map(([serviceKey], index) => ({
+    serviceKey,
+    quantity: index + 1,
+    unit: "TEST",
+    description: "TEST ONLY service " + index,
+    required: index % 2 === 0,
+  }));
+  const serviceRfq = await request(
+    "/rfqs",
+    "POST",
+    { title: "TEST ONLY eight new services", services: newServices },
+    "admin",
+    201,
+  );
+  let serviceDetail = await request("/rfqs/" + serviceRfq.id);
+  const normalizeServices = (rows) =>
+    rows.slice().sort((a, b) => a.serviceKey.localeCompare(b.serviceKey));
+  assert.deepEqual(
+    normalizeServices(serviceDetail.services),
+    normalizeServices(newServices),
+  );
+  await request("/rfqs/" + serviceRfq.id, "PATCH", {
+    expectedVersion: serviceDetail.editVersion,
+    services: [
+      ...newServices,
+      {
+        serviceKey: "port_agency",
+        quantity: 2,
+        unit: "TEST",
+        description: "TEST ONLY legacy preserved",
+        required: false,
+      },
+    ],
+  });
+  serviceDetail = await request("/rfqs/" + serviceRfq.id);
+  assert.equal(serviceDetail.services.length, 9);
+  assert(
+    serviceDetail.services.some(
+      (s) => s.serviceKey === "port_agency" && s.required === false,
+    ),
+  );
+  assert(
+    RFQ_REQUEST_SERVICES.every(
+      ([key, label]) => SHIP_SERVICE_LABELS[key] === label,
+    ),
+  );
+  // Local fixture assignment only, not a dispatch call or real commercial quote.
+  ship.db
+    .prepare(
+      "INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)",
+    )
+    .run("TEST SERVICES ASSIGNMENT", serviceRfq.id, "agency-test", now);
+  const serviceQuote = await request(
+    "/quotations",
+    "POST",
+    {
+      rfqId: serviceRfq.id,
+      status: "draft",
+      items: RFQ_REQUEST_SERVICES.map(([serviceKey, label]) => ({
+        serviceKey,
+        description: "TEST ONLY " + label,
+        quantity: 1,
+        unitPrice: 1,
+      })),
+    },
+    "agency",
+    201,
+  );
+  assert.deepEqual(
+    ship.db
+      .prepare(
+        "SELECT service_key FROM ship_quotation_items WHERE quotation_id=?",
+      )
+      .all(serviceQuote.id)
+      .map((row) => row.service_key)
+      .sort(),
+    RFQ_REQUEST_SERVICES.map(([key]) => key).sort(),
+    "New service keys survive agency quotation calculation/storage",
+  );
+  ship.db
+    .prepare("DELETE FROM ship_rfq_agencies WHERE id=?")
+    .run("TEST SERVICES ASSIGNMENT");
+  console.log(
+    "PASS eight RFQ services: all keys/quantities/units/descriptions/required flags saved and read; PATCH retains selected legacy service; agency quotation keys preserved; shared labels match. TEST ONLY temporary DB and draft quote.",
+  );
   const legacyDetail = await request("/rfqs/legacy-test");
   assert.equal(legacyDetail.containerType, null);
   assert.equal(legacyDetail.containerCount, null);

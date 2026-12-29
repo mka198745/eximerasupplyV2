@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
+import { SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 
 interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
@@ -94,7 +95,7 @@ const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tama
 const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
 const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
 const MY_STATUS_LABELS: Record<string, string> = { sent: 'Yeni', viewed: 'Görüntülendi', in_preparation: 'Hazırlanıyor', quoted: 'Teklif Verildi', awarded: 'Kazandınız', declined: 'Vazgeçtiniz' };
-const SERVICE_LABELS: Record<string, string> = { port_agency: 'Port Agency', husbandry: 'Husbandry Services', berthing_assist: 'Berthing Assistance', pilotage: 'Pilotage Coordination', tugboat: 'Tugboat Coordination', mooring: 'Mooring / Unmooring', loading_super: 'Loading Supervision', discharging_super: 'Discharging Supervision', cargo_survey: 'Cargo Survey', customs: 'Customs Coordination', crew_change: 'Crew Change', crew_transport: 'Crew Transportation', crew_medical: 'Crew Medical Assistance', fresh_water: 'Fresh Water Supply', bunkering: 'Bunkering Coordination', ship_chandler: 'Ship Chandler', waste_disposal: 'Waste Disposal', launch_boat: 'Launch Boat', security: 'Security Services', transportation: 'Transportation', warehousing: 'Warehousing', stevedoring: 'Stevedoring', other: 'Other Services' };
+const SERVICE_LABELS = SHIP_SERVICE_LABELS;
 const CAN_QUOTE = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing']);
 const CAN_OPS = new Set(['ship_agency_admin', 'ship_agency_ops']);
 

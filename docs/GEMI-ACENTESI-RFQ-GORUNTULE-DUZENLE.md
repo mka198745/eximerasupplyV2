@@ -33,3 +33,20 @@ Admin → Gemi Acentesi → Fiyat Teklifi Yönetimi → RFQ Talepleri tablosunda
 ### Bu revizyonun sonuçları
 
 TypeScript, production build ve diff-check **PASS**. İzole gerçek router/SQLite testleri **PASS**; yeni görüntüle/düzenle tarayıcı smoke testi **PASS**, mevcut gemi fiyatlandırma navigasyon/oluşturma regresyonu **PASS**. Mevcut admin navigasyonunda cookie ve header oturumlarının 401/403 regresyonu da **PASS**. Tarayıcıda JS hatası veya gerçek RFQ mutasyon isteği yok; 400/201/409 cevapları kullanılan form senaryolarında açık TEST ONLY intercept ile üretildi. Canlı dağıtım ve MySQL runtime testi yapılmadı.
+
+## Talep edilen hizmetler — güncel katalog
+
+Yeni RFQ formunun **F. Talep Edilen Hizmetler** alanında yalnızca aşağıdaki sekiz seçenek yer alır. Başlangıçta hiçbiri otomatik seçilmez; çoklu seçim ile mevcut miktar/birim/açıklama girişleri korunur:
+
+1. İç Nakliye (Pre-Carriage)
+2. Konteyner Temini
+3. Liman ve Terminal Hizmetleri (Origin THC)
+4. Çıkış Gümrükleme (Export Customs Clearance)
+5. Tartım Hizmeti
+6. Temel Deniz Navlunu (Base Freight)
+7. All in One Navlun
+8. All in One Navlun (Gümrükleme Hariç)
+
+Katalog `src/shared/shipRfqServices.ts` üzerinden admin formu, API doğrulaması ve acente hizmet etiketleriyle paylaşılır. Eski hizmetler yeni oluşturma formunda sunulmaz; eski API istemcileri ve kayıtlı RFQ/teklifler için anahtarları kabul edilmeye devam eder. Var olan talep açıldığında yalnız o kayıtta bulunan eski hizmetler de gösterilir; yeni hizmet seçmek eski hizmetleri sessizce silmez. DB şeması/veri göçü yoktur.
+
+Bu katalog revizyonunda TypeScript, production build, izole gerçek API/SQLite testi ve oluşturma/düzenleme tarayıcı regresyonları **PASS**. Testler sekiz seçeneğin tam etiket/sırasını, bağımsız çoklu ve klavye seçimini, iptal sonrası sıfırlamayı, RFQ kaydını, eski hizmetlerin korunmasını, yeni hizmet anahtarlarının acente teklif kaleminde saklanmasını ve 1440/768/390 genişliklerini kapsar. Tarayıcıda gerçek RFQ yazması ve JS hatası yoktur. MySQL çalışma ortamı ve canlı dağıtım doğrulanmadı/yapılmadı.

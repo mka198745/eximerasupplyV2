@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { NewProducerCompanyModal } from '../components/NewProducerCompanyModal';
 import { PRODUCER_COMPANY_FIELDS, type ProducerCompanyDetails } from '../../shared/producerCompany';
+import { PRODUCER_INDUSTRY_SECTORS } from '../../shared/systemSectors';
 import { apiRequest } from '../../utils/databaseState';
 import { sectorsOfGroup, GROUP_LABELS, adminTitleOf, type PortalGroup } from '../../lib/sectorProfiles';
 import {
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-interface CompanyRow extends Partial<ProducerCompanyDetails> { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
+interface CompanyRow extends Partial<ProducerCompanyDetails> { industrySectors?: string[]; id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
 interface PortalUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
 interface AuditEntry { id: string; action: string; payload: Record<string, unknown>; companyId: string; companyName: string | null; createdAt: string; }
 
@@ -962,7 +963,7 @@ export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group:
                 placeholder="Firma adı / vergi no ara…" className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm" />
             </div>
             <select value={cSector} onChange={e => { setCSector(e.target.value); }} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
-              <option value="">Tüm sektörler</option>
+              <option value="">{group === 'uretici' ? 'Tüm firma türleri' : 'Tüm sektörler'}</option>
               {sectors.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
             </select>
             <button onClick={() => loadCompanies(1)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
@@ -971,16 +972,16 @@ export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group:
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                <tr><th className="px-4 py-3">Firma</th><th className="px-4 py-3">Sektör</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Kullanıcı</th><th className="px-4 py-3">Açılış</th><th className="px-4 py-3 text-right">İşlemler</th></tr>
+                <tr><th className="px-4 py-3">Firma</th><th className="px-4 py-3">{group === 'uretici' ? 'Firma Türü' : 'Sektör'}</th><th className="px-4 py-3">Durum</th><th className="px-4 py-3">Kullanıcı</th><th className="px-4 py-3">Açılış</th><th className="px-4 py-3 text-right">İşlemler</th></tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800 bg-white dark:bg-slate-950">
                 {companies.length === 0 && !loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Firma yok — "Yeni Firma" ile açın.</td></tr>}
                 {companies.map(c => (
                   <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
                     <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div>
-                      {group === 'uretici' && PRODUCER_COMPANY_FIELDS.some(({ key }) => c[key]) && <details className="mt-1 max-w-sm text-xs text-slate-600 dark:text-slate-300">
+                      {group === 'uretici' && (PRODUCER_COMPANY_FIELDS.some(({ key }) => c[key]) || !!c.industrySectors?.length) && <details className="mt-1 max-w-sm text-xs text-slate-600 dark:text-slate-300">
                         <summary className="cursor-pointer font-semibold">Firma Bilgileri</summary>
-                        <dl className="mt-2 space-y-1 break-words">{PRODUCER_COMPANY_FIELDS.map(({key,label}) => c[key] ? <div key={key}><dt className="font-semibold">{label}</dt><dd className="whitespace-pre-wrap">{c[key]}</dd></div> : null)}</dl>
+                        <dl className="mt-2 space-y-1 break-words">{!!c.industrySectors?.length && <div><dt className="font-semibold">Sektör</dt><dd>{c.industrySectors.map(id => PRODUCER_INDUSTRY_SECTORS.find(item => item.id === id)?.label || id).join(', ')}</dd></div>}{PRODUCER_COMPANY_FIELDS.map(({key,label}) => c[key] ? <div key={key}><dt className="font-semibold">{label}</dt><dd className="whitespace-pre-wrap">{c[key]}</dd></div> : null)}</dl>
                       </details>}
                     </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{sectorLabel(c.sector)}</td>

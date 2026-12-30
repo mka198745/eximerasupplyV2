@@ -802,6 +802,7 @@ export class MySQLStore {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
     if (this.config.role === 'uretici') {
+      await this.ensureColumn('companies', 'industry_sectors', 'industry_sectors TEXT NULL');
       await this.ensureColumn('companies', 'legal_name', 'legal_name TEXT NULL');
       await this.ensureColumn('companies', 'city', 'city TEXT NULL');
       await this.ensureColumn('companies', 'product_groups', 'product_groups TEXT NULL');

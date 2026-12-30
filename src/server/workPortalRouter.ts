@@ -15,6 +15,7 @@
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { parseProducerCompanyDetails } from '../shared/producerCompany';
+import { parseProducerIndustrySectors, readProducerIndustrySectors } from '../shared/systemSectors';
 import { normalizeEmail } from './mailer';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
@@ -268,14 +269,14 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const total = Number((await workDb.db.prepare(`SELECT COUNT(*) c FROM companies c ${where}`).get(...params) as { c: number }).c) || 0;
     // users ANA DB'de (çapraz-DB join yok) — ayrı sorgu + harita ile birleştirilir
-    const rows = await workDb.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.sector,c.created_at,c.deleted_at${kind === 'uretici' ? ',c.legal_name,c.city,c.product_groups,c.contact_person,c.email,c.phone,c.swift,c.bank_info,c.certificates' : ''}
+    const rows = await workDb.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.sector,c.created_at,c.deleted_at${kind === 'uretici' ? ',c.legal_name,c.city,c.product_groups,c.contact_person,c.email,c.phone,c.swift,c.bank_info,c.certificates,c.industry_sectors' : ''}
       FROM companies c ${where} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
     const roleKeys = Object.keys(WORK_ROLE_LABELS[kind]);
     const userCounts = new Map<string, number>(((await getMainStore().db.prepare('SELECT company_id, COUNT(*) c FROM users WHERE company_id IS NOT NULL AND role IN (SELECT value FROM json_each(?)) GROUP BY company_id').all(JSON.stringify(roleKeys)) as { company_id: string; c: number }[]).map(r => [r.company_id, Number(r.c)])));
     res.json({
       companies: rows.map(r => ({
         id: r.id, name: r.name, taxId: r.tax_id, country: r.country, currency: r.currency, sector: r.sector, createdAt: r.created_at,
-        ...(kind === 'uretici' ? { legalName: r.legal_name, city: r.city, productGroups: r.product_groups, contactPerson: r.contact_person, email: r.email, phone: r.phone, swift: r.swift, bankInfo: r.bank_info, certificates: r.certificates } : {}),
+        ...(kind === 'uretici' ? { legalName: r.legal_name, city: r.city, productGroups: r.product_groups, contactPerson: r.contact_person, email: r.email, phone: r.phone, swift: r.swift, bankInfo: r.bank_info, certificates: r.certificates, industrySectors: readProducerIndustrySectors(r.industry_sectors) } : {}),
         active: r.deleted_at === null, users: userCounts.get(String(r.id)) || 0,
       })),
       total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
@@ -288,9 +289,10 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     try {
       const name = str(req.body?.name, 200, true)!;
       const details = kind === 'uretici' ? parseProducerCompanyDetails(req.body || {}) : null;
+      const industrySectors = details ? parseProducerIndustrySectors(req.body?.industrySectors) : [];
       if (details && !name.trim()) throw new Error('Firma adı zorunludur.');
       const sector = str(req.body?.sector, 40, true)!;
-      if (!WORK_SECTORS[kind].has(sector)) throw new Error('Geçersiz sektör.');
+      if (!WORK_SECTORS[kind].has(sector)) throw new Error(kind === 'uretici' ? 'Geçersiz firma türü.' : 'Geçersiz sektör.');
       const taxId = str(req.body?.taxId, 100);
       const country = str(req.body?.country, 100);
       const currency = (str(req.body?.currency, 10) || 'USD').toUpperCase();
@@ -316,8 +318,8 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       const ownerRole = Object.keys(WORK_ROLE_LABELS[kind])[0]; // *_owner
       const db = getWorkStore(kind).db;
       if (details) {
-        await db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at,legal_name,city,product_groups,contact_person,email,phone,swift,bank_info,certificates) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
-          .run(companyId, name.trim(), taxId, country, currency, sector, now, now, details.legalName, details.city, details.productGroups, details.contactPerson, details.email, details.phone, details.swift, details.bankInfo, details.certificates);
+        await db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at,legal_name,city,product_groups,contact_person,email,phone,swift,bank_info,certificates,industry_sectors) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(companyId, name.trim(), taxId, country, currency, sector, now, now, details.legalName, details.city, details.productGroups, details.contactPerson, details.email, details.phone, details.swift, details.bankInfo, details.certificates, JSON.stringify(industrySectors));
       } else {
         await db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(companyId, name, taxId, country, currency, sector, now, now);
       }

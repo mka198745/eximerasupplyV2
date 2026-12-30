@@ -15,6 +15,20 @@ try {
   const stores = await import("../src/server/database.ts");
   const { PRODUCER_COMPANY_FIELDS } =
     await import("../src/shared/producerCompany.ts");
+  const {
+    PRODUCER_INDUSTRY_SECTORS,
+    SYSTEM_PRODUCT_SUBMENU_ITEMS,
+    parseProducerIndustrySectors,
+  } = await import("../src/shared/systemSectors.ts");
+  const { DEFAULT_PRODUCT_SUBMENU_ITEMS } =
+    await import("../src/wxm/data/defaultConfig.ts");
+  assert.equal(DEFAULT_PRODUCT_SUBMENU_ITEMS, SYSTEM_PRODUCT_SUBMENU_ITEMS);
+  assert.equal(PRODUCER_INDUSTRY_SECTORS.length, 13);
+  assert(!PRODUCER_INDUSTRY_SECTORS.some((item) => item.id === "sec-all"));
+  assert.deepEqual(
+    parseProducerIndustrySectors(["sec-metal", "sec-metal", "sec-textile"]),
+    ["sec-metal", "sec-textile"],
+  );
   const columns = [
     "legal_name",
     "city",
@@ -25,6 +39,7 @@ try {
     "swift",
     "bank_info",
     "certificates",
+    "industry_sectors",
   ];
   let legacy = new stores.SQLiteStore(
     process.env.SQLITE_URETICI_PATH,
@@ -53,7 +68,7 @@ try {
     !service.db
       .prepare("PRAGMA table_info(companies)")
       .all()
-      .some((col) => col.name === "legal_name"),
+      .some((col) => ["legal_name", "industry_sectors"].includes(col.name)),
   );
   main = stores.getMainStore();
   const tokens = {
@@ -119,6 +134,7 @@ try {
   const full = {
     name: "TEST ONLY producer",
     sector: "fabrika",
+    industrySectors: ["sec-metal", "sec-textile"],
     taxId: "TEST ONLY tax",
     country: "Türkiye",
     currency: "EUR",
@@ -169,6 +185,13 @@ try {
     { sector: "forwarder" },
     { sector: "" },
     { ownerEmail: "invalid" },
+    { industrySectors: "sec-metal" },
+    { industrySectors: {} },
+    { industrySectors: [null] },
+    { industrySectors: ["TEST_ONLY_UNKNOWN"] },
+    { industrySectors: ["fabrika"] },
+    { industrySectors: ["sec-all"] },
+    { industrySectors: Array(14).fill("sec-metal") },
     ...PRODUCER_COMPANY_FIELDS.map(({ key, maxLength }) => ({
       [key]: "x".repeat(maxLength + 1),
     })),
@@ -198,6 +221,21 @@ try {
   assert.notEqual(owner.password_hash, created.ownerPassword);
   const list = await request("/companies");
   const saved = list.companies.find((c) => c.id === created.companyId);
+  assert.equal(saved.sector, "fabrika");
+  assert.deepEqual(saved.industrySectors, full.industrySectors);
+  assert.deepEqual(
+    JSON.parse(
+      portal.db
+        .prepare("SELECT industry_sectors FROM companies WHERE id=?")
+        .get(created.companyId).industry_sectors,
+    ),
+    full.industrySectors,
+  );
+  assert.deepEqual(
+    list.companies.find((c) => c.id === "legacy").industrySectors,
+    [],
+  );
+
   for (const { key } of PRODUCER_COMPANY_FIELDS)
     assert.equal(
       saved[key],
@@ -238,6 +276,13 @@ try {
     201,
   );
   assert.equal(minimal.generated, false);
+  assert.deepEqual(
+    (await request("/companies")).companies.find(
+      (c) => c.id === minimal.companyId,
+    ).industrySectors,
+    [],
+  );
+
   assert(!minimal.ownerPassword);
   assert.equal(
     portal.db
@@ -311,6 +356,7 @@ try {
   );
   assert.equal(services.companies.length, 1);
   assert(!("legalName" in services.companies[0]));
+  assert(!("industrySectors" in services.companies[0]));
   assert(!list.companies.some((c) => c.id === serviceCompany.companyId));
   const auditText = JSON.stringify(
     portal.db
@@ -340,7 +386,7 @@ try {
     count,
   );
   console.log(
-    "PASS producer company: legacy/idempotent migration, full-field persistence/readback, old clients, generated/custom password, validation, duplicates, RBAC, tenant-safe draft profile, no automatic approval/documents, service schema/API separation, safe audit, owner-failure compensation.",
+    "PASS producer company: shared 13-sector catalog, multi-select JSON readback, invalid sector IDs/types rejected, firm type unchanged, legacy/idempotent migration, full-field persistence/readback, old clients, generated/custom password, validation, duplicates, RBAC, tenant-safe draft profile, no automatic approval/documents, service schema/API separation, safe audit, owner-failure compensation.",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));

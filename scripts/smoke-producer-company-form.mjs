@@ -130,7 +130,10 @@ try {
     ownerUsername: "TEST_ONLY_producer",
     ownerEmail: "test.only.owner@example.test",
   };
-  assert.equal(await dialog.locator("input").count(), 15);
+  assert.equal(
+    await dialog.locator('input:not([type="checkbox"])').count(),
+    15,
+  );
   assert.equal(
     await dialog
       .locator("input[name=name]")
@@ -146,6 +149,32 @@ try {
     await dialog.locator(`[name=${key}]`).fill(value);
   await dialog.locator("[name=currency]").selectOption("EUR");
   await dialog.locator("[name=sector]").selectOption("fabrika");
+  assert.equal(await dialog.getByLabel(/^Firma Türü/).inputValue(), "fabrika");
+  const industries = dialog.getByRole("group", { name: "Sektör", exact: true });
+  assert.equal(await industries.getByRole("checkbox").count(), 13);
+  assert.equal(
+    await industries
+      .getByRole("checkbox", { name: "Tüm Sektörler", exact: true })
+      .count(),
+    0,
+  );
+  await industries
+    .getByRole("checkbox", { name: "Metal ve Metalurji", exact: true })
+    .check();
+  await industries
+    .getByRole("checkbox", { name: "Tekstil", exact: true })
+    .check();
+  await industries
+    .getByRole("checkbox", { name: "Kahve", exact: true })
+    .check();
+  await industries
+    .getByRole("checkbox", { name: "Kahve", exact: true })
+    .uncheck();
+  assert.equal(
+    await industries.getByRole("checkbox", { checked: true }).count(),
+    2,
+  );
+
   // 2-column firm grid + 3-column owner grid, exactly like agency counterpart.
   const desktop = await dialog.locator("[name=name]").boundingBox(),
     legal = await dialog.locator("[name=legalName]").boundingBox();
@@ -170,6 +199,11 @@ try {
     .waitFor();
   assert.equal(writes.length, 1);
   assert.equal(
+    await industries.getByRole("checkbox", { checked: true }).count(),
+    2,
+  );
+
+  assert.equal(
     await dialog.locator("[name=legalName]").inputValue(),
     values.legalName,
   );
@@ -185,6 +219,20 @@ try {
   );
   await page.screenshot({
     path: "/tmp/producer-company-mobile.png",
+    fullPage: true,
+  });
+  await industries.scrollIntoViewIfNeeded();
+  assert.equal(
+    await industries.getByRole("checkbox", { checked: true }).count(),
+    2,
+  );
+  assert(
+    await industries.evaluate(
+      (node) => node.scrollWidth <= node.clientWidth + 1,
+    ),
+  );
+  await page.screenshot({
+    path: "/tmp/producer-company-mobile-sectors.png",
     fullPage: true,
   });
   await page.setViewportSize({ width: 1440, height: 1100 });
@@ -223,9 +271,16 @@ try {
     assert.equal(writes[1][key], value);
   assert.equal(writes[1].currency, "EUR");
   assert.equal(writes[1].sector, "fabrika");
+  assert.deepEqual(writes[1].industrySectors, ["sec-metal", "sec-textile"]);
+
   await dialog.getByRole("button", { name: "Tamam", exact: true }).click();
   const row = page.getByRole("row").filter({ hasText: "TEST ONLY producer" });
   await row.locator("summary").click();
+  await row.getByText("Metal ve Metalurji, Tekstil", { exact: true }).waitFor();
+  await page
+    .getByRole("columnheader", { name: "Firma Türü", exact: true })
+    .waitFor();
+
   for (const key of [
     "legalName",
     "city",
@@ -242,13 +297,18 @@ try {
   await page.getByRole("button", { name: "Yeni Firma", exact: true }).click();
   dialog = page.getByRole("dialog");
   assert.equal(await dialog.locator("[name=name]").inputValue(), "");
+  assert.equal(
+    await dialog.getByRole("checkbox", { checked: true }).count(),
+    0,
+  );
+
   assert.equal(await dialog.locator("[name=ownerPassword]").inputValue(), "");
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS producer form: desktop/mobile layout, 15 inputs + currency/sector, labels/password masking, validation, API error preserves inputs, busy duplicate/close protection, full payload, generated-password success, list readback, focus/reset/Escape; all producer writes mocked.",
+    "PASS producer form: desktop/mobile layout, 15 inputs + currency/firm type + 13 industry checkboxes, labels/password masking, validation, API error preserves inputs, busy duplicate/close protection, full payload, generated-password success, list readback, focus/reset/Escape; all producer writes mocked.",
   );
   await context.close();
 } finally {

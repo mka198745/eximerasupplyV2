@@ -1297,6 +1297,7 @@ export class SQLiteStore {
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
       `);
       if (this.role === 'uretici') {
+        this.ensureColumn('companies', 'industry_sectors', 'industry_sectors TEXT');
         this.ensureColumn('companies', 'legal_name', 'legal_name TEXT');
         this.ensureColumn('companies', 'city', 'city TEXT');
         this.ensureColumn('companies', 'product_groups', 'product_groups TEXT');

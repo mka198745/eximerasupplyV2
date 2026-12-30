@@ -1,3 +1,7 @@
+import {
+  PRODUCER_INDUSTRY_SECTORS,
+  parseProducerIndustrySectors,
+} from "../../shared/systemSectors";
 import { useEffect, useId, useRef, useState } from "react";
 import { Building2 } from "lucide-react";
 import { apiRequest } from "../../utils/databaseState";
@@ -10,6 +14,7 @@ import {
 const initialForm = () => ({
   name: "",
   sector: "",
+  industrySectors: [] as string[],
   legalName: "",
   country: "",
   city: "",
@@ -26,7 +31,7 @@ const initialForm = () => ({
   ownerPassword: "",
   ownerEmail: "",
 });
-type Field = keyof ReturnType<typeof initialForm>;
+type Field = Exclude<keyof ReturnType<typeof initialForm>, "industrySectors">;
 const inputClass =
   "w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100";
 
@@ -71,7 +76,8 @@ export function NewProducerCompanyModal({
     try {
       parseProducerCompanyDetails(form);
       if (!sectors.some(({ id }) => id === form.sector))
-        throw new Error("Geçerli bir sektör seçin.");
+        throw new Error("Geçerli bir firma türü seçin.");
+      parseProducerIndustrySectors(form.industrySectors);
       if (!form.name.trim()) throw new Error("Firma adı zorunludur.");
       if (!/^[a-zA-Z0-9_@.\-]{3,100}$/.test(form.ownerUsername))
         throw new Error(
@@ -293,7 +299,7 @@ export function NewProducerCompanyModal({
                 {optional("bankInfo")}
                 <label className="block min-w-0 sm:col-span-2">
                   <span className="mb-1 block text-xs font-bold text-slate-600 dark:text-slate-300">
-                    Sektör *
+                    Firma Türü *
                   </span>
                   <select
                     name="sector"
@@ -311,6 +317,48 @@ export function NewProducerCompanyModal({
                     ))}
                   </select>
                 </label>
+                <fieldset
+                  className="min-w-0 rounded-lg border border-slate-200 p-3 sm:col-span-2 dark:border-slate-800"
+                  aria-describedby={`${titleId}-sectors-help`}
+                >
+                  <legend className="px-1 text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Sektör
+                  </legend>
+                  <p
+                    id={`${titleId}-sectors-help`}
+                    className="mb-2 text-xs text-slate-500 dark:text-slate-400"
+                  >
+                    Birden fazla sektör seçebilirsiniz. Seçilen:{" "}
+                    {form.industrySectors.length}
+                  </p>
+                  <div className="grid max-h-48 grid-cols-1 gap-1 overflow-y-auto sm:grid-cols-2">
+                    {PRODUCER_INDUSTRY_SECTORS.map((industry) => (
+                      <label
+                        key={industry.id}
+                        className="flex min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-900"
+                      >
+                        <input
+                          type="checkbox"
+                          name="industrySectors"
+                          value={industry.id}
+                          checked={form.industrySectors.includes(industry.id)}
+                          onChange={(e) =>
+                            setForm((current) => ({
+                              ...current,
+                              industrySectors: e.target.checked
+                                ? [...current.industrySectors, industry.id]
+                                : current.industrySectors.filter(
+                                    (id) => id !== industry.id,
+                                  ),
+                            }))
+                          }
+                          className="h-4 w-4 shrink-0 accent-blue-600"
+                        />
+                        <span>{industry.label}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
                 {field("taxId", "Vergi No", 60)}
                 {optional("certificates", false, "Varsa firma sertifikaları")}
               </div>

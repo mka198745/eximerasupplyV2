@@ -45,8 +45,8 @@ export function ShipQuotationTransportSummary({
       ))}
     </dl>
   );
-  // Agency summary follows the current form; full historical snapshots remain
-  // available to the existing admin comparison/reservations and legacy RFQ view.
+  // Agency and comparison summaries follow the current form; full historical
+  // snapshots remain available to reservations and the legacy RFQ view.
   if (variant === "current")
     return (
       <div

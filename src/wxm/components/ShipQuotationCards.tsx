@@ -345,9 +345,13 @@ function QuotationCard({
           <div className="space-y-3 border-t border-slate-100 p-4 dark:border-slate-800">
             <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
               Acente teklifindeki plan önerisidir; kesinleşmiş rezervasyon
-              değildir. Tarihî kayıt alanları korunur.
+              değildir. Acente portalında girilen güncel teklif bilgileri
+              gösterilir.
             </p>
-            <ShipQuotationTransportSummary value={q.transportPlan} />
+            <ShipQuotationTransportSummary
+              value={q.transportPlan}
+              variant="current"
+            />
           </div>
         </details>
       </div>

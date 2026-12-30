@@ -253,32 +253,26 @@ try {
     name: "Güncel teklif gemi ve liman planı",
     exact: true,
   });
-  const assertSummary = async (expected) => {
-    await summary.waitFor();
+  const assertSummary = async (expected, target = summary) => {
+    await target.waitFor();
     assert.deepEqual(
-      await summary.locator("dt").allTextContents(),
+      await target.locator("dt").allTextContents(),
       FORM_FIELDS.map(([, label]) => label),
       "Summary uses exactly the current form labels/order",
     );
-    await summary
+    await target
       .getByRole("region", { name: "C. Gemi Bilgileri", exact: true })
       .waitFor();
-    await summary
+    await target
       .getByRole("region", { name: "D. Liman Bilgileri", exact: true })
       .waitFor();
-    for (const [key, label] of FORM_FIELDS) {
-      const field = summary
-        .locator("dl > div")
-        .filter({ has: page.locator("dt").getByText(label, { exact: true }) })
-        .locator("dd");
-      assert.equal(
-        await field.textContent(),
-        expected[key] || "—",
-        "Persisted summary value: " + label,
-      );
-    }
+    assert.deepEqual(
+      await target.locator("dd").allTextContents(),
+      FORM_FIELDS.map(([key]) => expected[key] || "—"),
+      "Summary shows this quote’s persisted values",
+    );
     assert.equal(
-      await summary.locator("input,select,textarea,button,img,script").count(),
+      await target.locator("input,select,textarea,button,img,script").count(),
       0,
       "Summary is read-only and safe text",
     );
@@ -667,19 +661,36 @@ try {
   for (const card of await row.getByRole("article").all()) {
     await card.getByText("Acente gemi / liman planı", { exact: true }).click();
   }
-  await row.getByText(plan.vesselName, { exact: true }).waitFor();
-  await row.getByText("TEST ONLY RIVAL VESSEL", { exact: true }).waitFor();
-  await row.getByText(plan.loadingAddress, { exact: true }).first().waitFor();
-  await row.getByText(plan.voyageNumber, { exact: true }).first().waitFor();
-  await row.getByText(plan.buildYear, { exact: true }).first().waitFor();
-  await row
-    .getByText("TEST_ONLY_LEGACY_TYPE", { exact: true })
-    .first()
-    .waitFor();
-  await row
-    .getByText("TEST_ONLY_OLD_COMBINED", { exact: true })
-    .first()
-    .waitFor();
+  const ownCard = row.getByRole("article", {
+    name: "TEST ONLY agency",
+    exact: true,
+  });
+  const rivalCard = row.getByRole("article", {
+    name: "TEST ONLY rival agency",
+    exact: true,
+  });
+  const currentPlan = (card) =>
+    card.getByRole("group", {
+      name: "Güncel teklif gemi ve liman planı",
+      exact: true,
+    });
+  await assertSummary(plan, currentPlan(ownCard));
+  await assertSummary(rival.transportPlan, currentPlan(rivalCard));
+  assert.deepEqual(
+    await currentPlan(ownCard).locator("dd").allTextContents(),
+    await summary.locator("dd").allTextContents(),
+    "Admin card matches the agency portal saved summary exactly",
+  );
+  for (const text of [
+    "TEST_ONLY_LEGACY_TYPE",
+    "TEST_ONLY_OLD_COMBINED",
+    plan.loadingAddress,
+  ])
+    assert.equal(
+      await row.getByText(text, { exact: true }).count(),
+      0,
+      "Historical/duplicate routing is not shown in current comparison",
+    );
 
   const beforeReservations = mutations.length;
   await admin
@@ -698,6 +709,8 @@ try {
   await admin.getByText(plan.vesselName, { exact: true }).waitFor();
   await admin.getByText(plan.voyageNumber, { exact: true }).waitFor();
   await admin.getByText(plan.buildYear, { exact: true }).waitFor();
+  await admin.getByText("TEST_ONLY_LEGACY_TYPE", { exact: true }).waitFor();
+  await admin.getByText("TEST_ONLY_OLD_COMBINED", { exact: true }).waitFor();
   await admin
     .getByText("Acente rezervasyon bilgisi bekleniyor", { exact: true })
     .waitFor();
@@ -784,7 +797,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden only in agency summary; null/blank/XSS/long-word/responsive cases; full admin historical snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin card exactly matches agency current summary; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

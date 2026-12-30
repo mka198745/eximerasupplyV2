@@ -13,7 +13,7 @@ Admin → Gemi Acentesi → Fiyat Teklifi Yönetimi → **Teklif Karşılaştır
 - Klavyeyle açılabilen üç bağımsız bölüm:
   1. **Hizmet ve fiyat dökümü:** tüm kalemlerin açıklaması, hizmeti, miktar/birimi, birim fiyatı ve satır toplamı; ara toplam, vergi, ek masraf ve genel toplam.
   2. **Kapsam ve teklif notları:** dahil/hariç hizmetler ve acente notu.
-  3. **Acente gemi / liman planı:** mevcut tam tarihî teklif planı. Kesinleşmiş rezervasyon olmadığı açıkça belirtilir; eski alanlar kaybolmaz.
+  3. **Acente gemi / liman planı:** acente portalının güncel C/D form alanları ve o teklifte kayıtlı değerleri. Kesinleşmiş rezervasyon olmadığı açıkça belirtilir; tarihî alanlar depoda ve rezervasyonun tam görünümünde korunur.
 - Kart sonunda **Bu Teklifi Seç**; seçilen kartta yeşil vurgu ve **Operasyon açıldı** durumu.
 
 Masaüstü/tablet mevcut proje kırılımlarına uygun iki sütun, mobil tek sütundur. Kart içerikleri uzun kesintisiz metinleri sarar; yatay karşılaştırma tablosu yoktur. Açık/koyu tema stilleri korunur. Fiyat blokları, hızlı taramayı kolaylaştırmak için aynı asgari yüksekliktedir.
@@ -75,3 +75,15 @@ Canlı dağıtım ve MySQL runtime testi yapılmadı. Mevcut runtime DB dosyalar
 Kullanıcı talebiyle yalnız **Teklif Karşılaştırma** ekranındaki **Dağıtım Durumu** ve sayfa içi **Mesajlar** panelleri kaldırıldı. RFQ/acente dağıtım kayıtları ve mesaj geçmişi silinmedi; API ve DB değişmedi. Üst bölümdeki mesaj merkezi, teklif kartları/seçim akışı ve operasyon detayındaki `MessagesCard` korundu.
 
 Doğrulama: TypeScript, diff ve production build başarılı. `smoke-ship-quote-cards.mjs` artık dağıtım acenteleri dolu bir RFQ ile iki panelin/mesaj yazma alanının bulunmadığını, sayfa içi mesaj GET isteği yapılmadığını ve header mesaj düğmesinin korunduğunu kontrol eder; mevcut kart/seçim ve 1440/768/390 testleri geçti. `smoke-ship-quote-cards-real-api.mjs` gerçek izole API → kart testi ve `smoke-ship-admin-messenger.mjs` admin/acente mesajlaşma regresyonu geçti. Gerçek gemi kaydı oluşturulmadı; canlı dağıtım yapılmadı.
+
+
+## Admin kartının acente güncel planıyla eşitlenmesi
+
+Kullanıcı talebiyle karşılaştırma kartındaki `ShipQuotationTransportSummary` artık acente portalıyla aynı `variant="current"` görünümünü kullanır. İki portal aynı bileşen ve güncel form alanı kaynaklarını paylaşır; yeni bir alan listesi veya veri kopyası oluşturulmadı.
+
+- **C. Gemi Bilgileri:** Gemi Adı, IMO Numarası, Bayrak, Sefer No, Gemi Yapım Yılı.
+- **D. Liman Bilgileri:** Ardiyesiz Giriş, Talimat Cut Off, Beyanname Cut Off, ETD, ETA.
+- Değerler kartın kendi `q.transportPlan` kaydından gelir; ortak RFQ veya başka acentenin planıyla değiştirilmez. Boş alanlar `—`, plan bulunmayan teklif mevcut açıklamayla gösterilir.
+- Formdan kaldırılmış eski gemi boyutları/tipi, birleşik gemi/sefer ve tekrar eden rota alanları artık bu kartta gösterilmez. Saklanan tarihî veri, varsayılan tam özet ve rezervasyon görünümü silinmedi/değişmedi. API, yetki, fiyatlar ve teklif seçimi değişmedi. Dağıtım ve sayfa içi mesaj panelleri kapalı kalır.
+
+Doğrulama başarılı: TypeScript, diff, production build; güncellenmiş `smoke-ship-quotation-transport.mjs` ile acente formu → kaydet/gönder/revizyon → admin kartı alan/ad/sıra/değer eşitliği ve iki acentenin birbirinden bağımsız planları; rezervasyonda tam tarihî alanların korunması. `smoke-ship-quote-cards.mjs` güncel alan/değerler, kaldırılan tarihî alanların yokluğu ve mevcut kart/seçim/mobil regresyonları; `smoke-ship-quote-cards-real-api.mjs` izole gerçek API'den gelen on güncel alanın birebir görünmesi ve eski verinin depoda korunup kartta gizlenmesi testlerini geçti. Gerçek RFQ/teklif/operasyon oluşturulmadı. Canlı dağıtım yapılmadı.

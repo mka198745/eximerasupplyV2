@@ -2,7 +2,15 @@
  * No real RFQ, quote, award or operation is created. */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { newShipQuotationTransport } from "../src/shared/shipQuotationTransport.ts";
+import {
+  newShipQuotationTransport,
+  SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  SHIP_QUOTE_ROUTE_FORM_FIELDS,
+} from "../src/shared/shipQuotationTransport.ts";
+const FORM_FIELDS = [
+  ...SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  ...SHIP_QUOTE_ROUTE_FORM_FIELDS,
+];
 const base = process.env.SMOKE_BASE_URL || "http://localhost:3000";
 assert(
   ["localhost", "127.0.0.1"].includes(new URL(base).hostname),
@@ -316,12 +324,26 @@ try {
     .waitFor();
   assert.equal(await cardA.locator("img,script").count(), 0);
   await cardA.getByText("Acente gemi / liman planı", { exact: true }).click();
-  for (const text of [
-    "TEST ONLY TARİHİ TİP",
-    "TEST ONLY ESKİ SEFER",
-    "TEST ONLY GEMİ A",
-  ])
-    await cardA.getByText(text, { exact: true }).waitFor();
+  const currentPlan = cardA.getByRole("group", {
+    name: "Güncel teklif gemi ve liman planı",
+    exact: true,
+  });
+  assert.deepEqual(
+    await currentPlan.locator("dt").allTextContents(),
+    FORM_FIELDS.map(([, label]) => label),
+    "Comparison uses the same current form fields",
+  );
+  assert.deepEqual(
+    await currentPlan.locator("dd").allTextContents(),
+    FORM_FIELDS.map(([key]) => originals[0].transportPlan[key] || "—"),
+    "Comparison values belong to this agency quotation",
+  );
+  for (const text of ["TEST ONLY TARİHİ TİP", "TEST ONLY ESKİ SEFER"])
+    assert.equal(
+      await cardA.getByText(text, { exact: true }).count(),
+      0,
+      "Removed historical fields stay hidden",
+    );
   assert.equal(writes.length, 0, "Inspecting details is read-only");
   const multi = structuredClone(originals[1]);
   quotes[1].items = [
@@ -598,7 +620,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope/legacy plan retained; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

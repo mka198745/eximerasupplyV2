@@ -8,6 +8,15 @@ import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import express from "express";
+import {
+  newShipQuotationTransport,
+  SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  SHIP_QUOTE_ROUTE_FORM_FIELDS,
+} from "../src/shared/shipQuotationTransport.ts";
+const FORM_FIELDS = [
+  ...SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  ...SHIP_QUOTE_ROUTE_FORM_FIELDS,
+];
 const preview = process.env.SMOKE_BASE_URL || "http://localhost:3000";
 assert(
   ["localhost", "127.0.0.1"].includes(new URL(preview).hostname),
@@ -74,6 +83,24 @@ try {
   addQuote("TEST_ONLY_QUOTE", "TEST_ONLY_RFQ", 240, 255);
   addQuote("TEST_ONLY_EMPTY_QUOTE", "TEST_ONLY_RFQ", 0, 15);
   addQuote("TEST_ONLY_OTHER_QUOTE", "TEST_ONLY_OTHER_RFQ", 900, 915);
+  const plan = {
+    ...newShipQuotationTransport(),
+    vesselName: "TEST ONLY ACENTE GEMİ",
+    imo: "1234567",
+    flag: "TR",
+    voyageNumber: "TEST ONLY ACENTE SEFER",
+    buildYear: "2022",
+    freeStorageEntry: "2028-06-01T10:00",
+    instructionsCutOff: "2028-06-02T11:00",
+    customsCutOff: "2028-06-03T12:00",
+    etd: "2028-06-04T13:00",
+    eta: "2028-06-05T14:00",
+    vesselType: "TEST ONLY ESKİ GEMİ TİPİ",
+    loadingAddress: "TEST ONLY ESKİ ADRES",
+  };
+  ship.db
+    .prepare("UPDATE ship_quotations SET transport_plan=? WHERE id=?")
+    .run(JSON.stringify(plan), "TEST_ONLY_QUOTE");
   const addItem = (
     id,
     quotationId,
@@ -244,6 +271,27 @@ try {
   ])
     await card.getByText(text, { exact: true }).waitFor();
   await card.getByText("255,00 USD", { exact: true }).first().waitFor();
+  assert.deepEqual(
+    quote.transportPlan,
+    plan,
+    "Real API returns this quote’s stored plan unchanged",
+  );
+  await card.getByText("Acente gemi / liman planı", { exact: true }).click();
+  const currentPlan = card.getByRole("group", {
+    name: "Güncel teklif gemi ve liman planı",
+    exact: true,
+  });
+  assert.deepEqual(
+    await currentPlan.locator("dt").allTextContents(),
+    FORM_FIELDS.map(([, label]) => label),
+  );
+  assert.deepEqual(
+    await currentPlan.locator("dd").allTextContents(),
+    FORM_FIELDS.map(([key]) => plan[key] || "—"),
+  );
+  for (const text of ["TEST ONLY ESKİ GEMİ TİPİ", "TEST ONLY ESKİ ADRES"])
+    assert.equal(await card.getByText(text, { exact: true }).count(), 0);
+
   const empty = list
     .getByRole("article")
     .filter({ hasText: "TEST_ONLY_EMPTY_QUOTE ·" });
@@ -272,7 +320,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices, read-only with no JS errors or real ship writes. Isolated SQLite only.",
+    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden, read-only with no JS errors or real ship writes. Isolated SQLite only.",
   );
 } catch (error) {
   console.error("TEST ONLY browser errors:", errors);

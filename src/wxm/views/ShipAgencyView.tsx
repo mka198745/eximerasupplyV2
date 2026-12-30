@@ -22,6 +22,7 @@ import { SHIP_COUNTRIES, SHIP_INCOTERMS, portsForCountry, supportsShipDeliveryAd
 import { ShipReservationsView } from './ShipReservationsView';
 import { SHIP_QUOTE_TRANSPORT_FIELDS, newShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportSummary } from '../../components/portal/ShipQuotationTransport';
+import { ShipAgencyMessenger } from '../../components/portal/ShipAgencyMessenger';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
@@ -128,12 +129,13 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
     <div className="space-y-6 select-none">
       <div className="relative overflow-hidden p-8 rounded-3xl bg-gradient-to-br from-[#0B1F3A] via-slate-900 to-blue-950 border border-slate-800 text-white shadow-xl shadow-black/30">
         <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl" />
-        <div className="relative z-10 space-y-2 max-w-xl">
+        <div className="relative z-10 space-y-2 max-w-xl pt-12">
           <span className="text-xs font-bold text-blue-400 tracking-[0.2em] uppercase flex items-center gap-2"><Anchor size={14} /> Ship Agency Portal Yönetimi</span>
           <h1 className="text-2xl font-extrabold tracking-tight">Acente Ağı · RFQ · Operasyonlar</h1>
           <p className="text-sm text-slate-300">Uluslararası gemi acentelerini açın, fiyat taleplerini dağıtın, teklifleri karşılaştırın, operasyonları merkezi panelinden izleyin.</p>
         </div>
-        <div className="absolute top-5 right-5 z-20">
+        <div className="fixed right-2 top-[4.5rem] z-30 flex max-w-[calc(100vw-1rem)] items-center gap-2 rounded-2xl border border-white/10 bg-[#0B1F3A] p-1.5 shadow-lg sm:absolute sm:top-5 sm:right-5 sm:z-20 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none">
+          <ShipAgencyMessenger currentRfq={null} internal />
           <NotificationsBell onOpen={() => setNotifOpen(true)} dark />
         </div>
       </div>

@@ -1,5 +1,7 @@
 # Gemi Acentesi — header RFQ mesaj kutusu ve sade liman formu
 
+> Admin tarafı da aynı sohbetlere bağlandı: [Admin Mesaj Merkezi](GEMI-ACENTESI-ADMIN-MESAJ-MERKEZI.md). Acente-only `/messages/rfq-threads` yetkisi değişmedi; admin için ayrı yetkili liste ucu eklendi.
+
 ## Kullanıcı akışı
 
 - Gemi Acentesi → Teklif Yönetimi → RFQ Talepleri → detay içindeki eski **Mesajlar** kartı kaldırıldı.

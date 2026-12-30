@@ -8,11 +8,14 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { apiRequest } from "../../utils/databaseState";
 
 export interface RfqChatTarget {
   contextId: string;
   refNo: string;
+  agencyId?: string;
+  agencyName?: string;
 }
 interface Thread extends RfqChatTarget {
   title: string;
@@ -25,6 +28,10 @@ interface Message {
   body: string;
   createdAt: string;
 }
+const chatKey = (target: RfqChatTarget) =>
+  JSON.stringify([target.contextId, target.agencyId || ""]);
+const chatLabel = (target: RfqChatTarget) =>
+  target.agencyName ? `${target.agencyName} · ${target.refNo}` : target.refNo;
 const POLL_MS = 10000;
 const messageError = (error: unknown) =>
   error instanceof Error ? error.message : "Mesajlar alınamadı.";
@@ -32,9 +39,13 @@ const messageError = (error: unknown) =>
 /** RFQ inbox only. Existing operation/document/finance communication is not relocated. */
 export function ShipAgencyMessenger({
   currentRfq,
+  internal = false,
 }: {
   currentRfq: RfqChatTarget | null;
+  internal?: boolean;
 }) {
+  const [portalReady, setPortalReady] = useState(false);
+  useEffect(() => setPortalReady(true), []);
   const [listOpen, setListOpen] = useState(false);
   const [active, setActive] = useState<RfqChatTarget | null>(null);
   const [minimized, setMinimized] = useState(false);
@@ -95,7 +106,11 @@ export function ShipAgencyMessenger({
         throw new Error("Ses izni gerekiyor.");
       soundOn.current = true;
       setSound(true);
-      setSoundNote("Yeni EXIMERA RFQ mesajlarında ses açık.");
+      setSoundNote(
+        internal
+          ? "Yeni acente RFQ mesajlarında ses açık."
+          : "Yeni EXIMERA RFQ mesajlarında ses açık.",
+      );
     } catch {
       setSoundNote(
         "Ses etkinleştirilemedi. Tarayıcı ses izinlerini kontrol edip yeniden deneyin.",
@@ -118,7 +133,7 @@ export function ShipAgencyMessenger({
       busy = true;
       try {
         const result = await apiRequest(
-          `/api/shipagency/messages/rfq-threads?page=${page}&pageSize=10&q=${encodeURIComponent(query)}`,
+          `/api/shipagency/messages/${internal ? "internal-rfq-threads" : "rfq-threads"}?page=${page}&pageSize=10&q=${encodeURIComponent(query)}`,
           { signal: controller.signal },
         );
         if (cancelled) return;
@@ -166,7 +181,7 @@ export function ShipAgencyMessenger({
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visible);
     };
-  }, [page, query, refresh, play]);
+  }, [page, query, refresh, play, internal]);
   const close = () => {
     setListOpen(false);
     setActive(null);
@@ -214,9 +229,14 @@ export function ShipAgencyMessenger({
           setListOpen((open) => !open);
           refreshInbox();
         }}
-        className="relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-blue-600"
+        className={
+          internal
+            ? "relative flex items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2 text-sm font-bold text-white hover:bg-white/20"
+            : "relative rounded-lg p-2 text-slate-600 hover:bg-slate-100 hover:text-blue-600"
+        }
       >
         <MessageSquare size={19} aria-hidden="true" />
+        {internal && "Mesajlar"}
         {unread > 0 && (
           <span
             aria-label={`${unread} okunmamış mesaj`}
@@ -226,170 +246,193 @@ export function ShipAgencyMessenger({
           </span>
         )}
       </button>
-      {listOpen && (
-        <section
-          id="ship-rfq-messenger"
-          role="dialog"
-          aria-modal="false"
-          aria-label="RFQ mesaj kutusu"
-          className="fixed right-2 top-20 z-50 flex max-h-[calc(100dvh-6rem)] w-[360px] max-w-[calc(100vw-1rem)] flex-col rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
-        >
-          <div className="flex items-center justify-between border-b p-3">
-            <h2 className="font-bold">RFQ Mesajları</h2>
-            <button
-              aria-label="Mesaj kutusunu kapat"
-              onClick={() => {
-                setListOpen(false);
-                button.current?.focus();
-              }}
-              className="rounded p-2"
-            >
-              <X size={18} />
-            </button>
-          </div>
-          <p className="px-3 pt-2 text-xs text-slate-500">
-            EXIMERA ile özel yazışmalarınız. Diğer acenteler göremez.
-          </p>
-          <div className="flex items-center gap-2 px-3 pt-2">
-            <button
-              type="button"
-              aria-pressed={sound}
-              onClick={() => void toggleSound()}
-              className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"
-            >
-              {sound ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              {sound ? "Sesi kapat" : "Sesi aç"}
-            </button>
-            <span role="status" className="min-w-0 text-[11px] text-slate-500">
-              {soundNote}
-            </span>
-          </div>
-          {currentRfq && (
-            <button
-              onClick={() => openThread(currentRfq)}
-              className="mx-3 mt-3 rounded-lg bg-blue-50 p-2 text-left text-sm font-bold text-blue-700 [overflow-wrap:anywhere]"
-            >
-              Bu RFQ için yaz: {currentRfq.refNo}
-            </button>
-          )}
-          <label className="m-3 text-xs font-semibold">
-            Sohbet ara
-            <input
-              autoFocus
-              value={query}
-              maxLength={200}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setPage(1);
-                setThreads(null);
-              }}
-              placeholder="RFQ no / talep başlığı"
-              className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
-            />
-          </label>
-          <div className="min-h-0 overflow-y-auto p-2">
-            {error ? (
-              <div role="alert" className="p-2 text-sm text-red-600">
-                {error}
-                <button onClick={refreshInbox} className="ml-2 underline">
-                  Yeniden dene
-                </button>
-              </div>
-            ) : threads === null ? (
-              <p className="p-3 text-sm">Yükleniyor…</p>
-            ) : !threads.length ? (
-              <p className="p-3 text-sm text-slate-500">
-                Atanmış RFQ sohbeti bulunamadı.
-              </p>
-            ) : (
-              threads.map((thread) => (
-                <button
-                  key={thread.contextId}
-                  onClick={() => openThread(thread)}
-                  className="mb-1 flex w-full items-center gap-2 rounded-xl p-3 text-left hover:bg-blue-50"
-                >
-                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    <span className="block text-sm font-bold">
-                      {thread.refNo}
-                    </span>
-                    <span className="block text-xs text-slate-500">
-                      {thread.title}
-                    </span>
+      {portalReady &&
+        createPortal(
+          <>
+            {listOpen && (
+              <section
+                id="ship-rfq-messenger"
+                role="dialog"
+                aria-modal="false"
+                aria-label="RFQ mesaj kutusu"
+                className="fixed right-2 top-20 z-50 flex max-h-[calc(100dvh-6rem)] w-[360px] max-w-[calc(100vw-1rem)] flex-col rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
+              >
+                <div className="flex items-center justify-between border-b p-3">
+                  <h2 className="font-bold">RFQ Mesajları</h2>
+                  <button
+                    aria-label="Mesaj kutusunu kapat"
+                    onClick={() => {
+                      setListOpen(false);
+                      button.current?.focus();
+                    }}
+                    className="rounded p-2"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+                <p className="px-3 pt-2 text-xs text-slate-500">
+                  {internal
+                    ? "Acente + RFQ seçerek yazışın. Her acentenin konuşması ayrıdır."
+                    : "EXIMERA ile özel yazışmalarınız. Diğer acenteler göremez."}
+                </p>
+                <div className="flex items-center gap-2 px-3 pt-2">
+                  <button
+                    type="button"
+                    aria-pressed={sound}
+                    onClick={() => void toggleSound()}
+                    className="flex items-center gap-1 rounded-lg border px-2 py-1 text-xs"
+                  >
+                    {sound ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                    {sound ? "Sesi kapat" : "Sesi aç"}
+                  </button>
+                  <span
+                    role="status"
+                    className="min-w-0 text-[11px] text-slate-500"
+                  >
+                    {soundNote}
                   </span>
-                  {thread.unread > 0 && (
-                    <span className="rounded-full bg-blue-600 px-2 text-xs text-white">
-                      {thread.unread}
-                    </span>
+                </div>
+                {currentRfq && !internal && (
+                  <button
+                    onClick={() => openThread(currentRfq)}
+                    className="mx-3 mt-3 rounded-lg bg-blue-50 p-2 text-left text-sm font-bold text-blue-700 [overflow-wrap:anywhere]"
+                  >
+                    Bu RFQ için yaz: {currentRfq.refNo}
+                  </button>
+                )}
+                <label className="m-3 text-xs font-semibold">
+                  Sohbet ara
+                  <input
+                    autoFocus
+                    value={query}
+                    maxLength={200}
+                    onChange={(e) => {
+                      setQuery(e.target.value);
+                      setPage(1);
+                      setThreads(null);
+                    }}
+                    placeholder={
+                      internal
+                        ? "Acente / RFQ no / talep başlığı"
+                        : "RFQ no / talep başlığı"
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-300 p-2 text-sm"
+                  />
+                </label>
+                <div className="min-h-0 overflow-y-auto p-2">
+                  {error ? (
+                    <div role="alert" className="p-2 text-sm text-red-600">
+                      {error}
+                      <button onClick={refreshInbox} className="ml-2 underline">
+                        Yeniden dene
+                      </button>
+                    </div>
+                  ) : threads === null ? (
+                    <p className="p-3 text-sm">Yükleniyor…</p>
+                  ) : !threads.length ? (
+                    <p className="p-3 text-sm text-slate-500">
+                      Atanmış RFQ sohbeti bulunamadı.
+                    </p>
+                  ) : (
+                    threads.map((thread) => (
+                      <button
+                        key={chatKey(thread)}
+                        onClick={() => openThread(thread)}
+                        className="mb-1 flex w-full items-center gap-2 rounded-xl p-3 text-left hover:bg-blue-50"
+                      >
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                          <span className="block text-sm font-bold">
+                            {thread.agencyName && (
+                              <span className="block">{thread.agencyName}</span>
+                            )}
+                            {thread.refNo}
+                          </span>
+                          <span className="block text-xs text-slate-500">
+                            {thread.title}
+                          </span>
+                        </span>
+                        {thread.unread > 0 && (
+                          <span className="rounded-full bg-blue-600 px-2 text-xs text-white">
+                            {thread.unread}
+                          </span>
+                        )}
+                      </button>
+                    ))
                   )}
-                </button>
-              ))
+                </div>
+                <div className="flex items-center justify-between border-t p-3 text-xs">
+                  <button
+                    disabled={page <= 1}
+                    onClick={() => {
+                      setPage((value) => value - 1);
+                      setThreads(null);
+                    }}
+                    className="disabled:opacity-40"
+                  >
+                    Önceki
+                  </button>
+                  <span>
+                    {page} / {totalPages}
+                  </span>
+                  <button
+                    disabled={page >= totalPages}
+                    onClick={() => {
+                      setPage((value) => value + 1);
+                      setThreads(null);
+                    }}
+                    className="disabled:opacity-40"
+                  >
+                    Sonraki
+                  </button>
+                </div>
+              </section>
             )}
-          </div>
-          <div className="flex items-center justify-between border-t p-3 text-xs">
-            <button
-              disabled={page <= 1}
-              onClick={() => {
-                setPage((value) => value - 1);
-                setThreads(null);
-              }}
-              className="disabled:opacity-40"
-            >
-              Önceki
-            </button>
-            <span>
-              {page} / {totalPages}
-            </span>
-            <button
-              disabled={page >= totalPages}
-              onClick={() => {
-                setPage((value) => value + 1);
-                setThreads(null);
-              }}
-              className="disabled:opacity-40"
-            >
-              Sonraki
-            </button>
-          </div>
-        </section>
-      )}
-      {active && !minimized && (
-        <RfqChat
-          key={active.contextId}
-          target={active}
-          draft={drafts[active.contextId] || ""}
-          onDraft={(text) =>
-            setDrafts((values) => ({ ...values, [active.contextId]: text }))
-          }
-          onRefresh={refreshInbox}
-          onClose={close}
-          onMinimize={() => {
-            setMinimized(true);
-            button.current?.focus();
-          }}
-          onList={() => {
-            setListOpen(true);
-            setMinimized(true);
-          }}
-        />
-      )}
-      {active && minimized && (
-        <button
-          onClick={() => {
-            setMinimized(false);
-            setListOpen(false);
-          }}
-          className="fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)] truncate rounded-full bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-xl"
-          aria-label={`Sohbeti aç: ${active.refNo}`}
-        >
-          Sohbet: {active.refNo}
-        </button>
-      )}
+            {active && !minimized && (
+              <RfqChat
+                key={chatKey(active)}
+                target={active}
+                internal={internal}
+                draft={drafts[chatKey(active)] || ""}
+                onDraft={(text) =>
+                  setDrafts((values) => ({
+                    ...values,
+                    [chatKey(active)]: text,
+                  }))
+                }
+                onRefresh={refreshInbox}
+                onClose={close}
+                onMinimize={() => {
+                  setMinimized(true);
+                  button.current?.focus();
+                }}
+                onList={() => {
+                  setListOpen(true);
+                  setMinimized(true);
+                }}
+              />
+            )}
+            {active && minimized && (
+              <button
+                onClick={() => {
+                  setMinimized(false);
+                  setListOpen(false);
+                }}
+                className="fixed bottom-3 right-3 z-40 max-w-[calc(100vw-1.5rem)] truncate rounded-full bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-xl"
+                aria-label={`Sohbeti aç: ${chatLabel(active)}`}
+              >
+                Sohbet: {chatLabel(active)}
+              </button>
+            )}
+          </>,
+          document.body,
+        )}
     </div>
   );
 }
 
 function RfqChat({
   target,
+  internal,
   draft,
   onDraft,
   onRefresh,
@@ -398,6 +441,7 @@ function RfqChat({
   onList,
 }: {
   target: RfqChatTarget;
+  internal: boolean;
   draft: string;
   onDraft: (text: string) => void;
   onRefresh: () => void;
@@ -428,13 +472,17 @@ function RfqChat({
   const load = useCallback(
     async (beforeId?: string) => {
       if (loading.current) return;
+      if (internal && !target.agencyId) {
+        setError("Sohbet için acente seçin.");
+        return;
+      }
       loading.current = true;
       const request = controller.current;
       const current = () => alive.current && request === controller.current;
       if (beforeId) setOlderBusy(true);
       try {
         const result = await apiRequest(
-          `/api/shipagency/messages?context=rfq&contextId=${encodeURIComponent(target.contextId)}&view=chat${beforeId ? `&beforeId=${encodeURIComponent(beforeId)}` : ""}`,
+          `/api/shipagency/messages?context=rfq&contextId=${encodeURIComponent(target.contextId)}&view=chat${internal ? `&agencyId=${encodeURIComponent(target.agencyId || "")}` : ""}${beforeId ? `&beforeId=${encodeURIComponent(beforeId)}` : ""}`,
           { signal: request?.signal },
         );
         if (!current()) return;
@@ -486,7 +534,7 @@ function RfqChat({
         if (current()) setOlderBusy(false);
       }
     },
-    [target.contextId, onRefresh],
+    [target.contextId, target.agencyId, internal, onRefresh],
   );
   useEffect(() => {
     alive.current = true;
@@ -531,6 +579,7 @@ function RfqChat({
         body: JSON.stringify({
           context: "rfq",
           contextId: target.contextId,
+          ...(internal ? { agencyId: target.agencyId } : {}),
           body: draft.trim(),
         }),
       });
@@ -551,7 +600,7 @@ function RfqChat({
       id="ship-rfq-chat"
       role="dialog"
       aria-modal="false"
-      aria-label={`RFQ sohbeti: ${target.refNo}`}
+      aria-label={`RFQ sohbeti: ${chatLabel(target)}`}
       className="fixed bottom-2 right-2 z-40 flex h-[520px] max-h-[calc(100dvh-5rem)] w-[380px] max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-2xl"
     >
       <div className="flex items-center gap-1 bg-blue-600 p-2 text-white">
@@ -563,7 +612,7 @@ function RfqChat({
           <ArrowLeft size={17} />
         </button>
         <h2 className="min-w-0 flex-1 truncate text-sm font-bold">
-          EXIMERA · {target.refNo}
+          {internal ? chatLabel(target) : `EXIMERA · ${target.refNo}`}
         </h2>
         <button
           aria-label="Sohbeti küçült"
@@ -614,17 +663,23 @@ function RfqChat({
           <p className="text-xs text-slate-500">Yükleniyor…</p>
         ) : !messages.length ? (
           <p className="text-xs text-slate-500">
-            Henüz mesaj yok. EXIMERA'ya yazabilirsiniz.
+            {internal
+              ? "Henüz mesaj yok. Acenteye yazabilirsiniz."
+              : "Henüz mesaj yok. EXIMERA'ya yazabilirsiniz."}
           </p>
         ) : (
           messages.map((message) => (
             <div
               key={message.id}
-              className={`max-w-[88%] rounded-2xl px-3 py-2 [overflow-wrap:anywhere] ${message.fromSide === "agency" ? "ml-auto bg-blue-600 text-white" : "bg-slate-100 text-slate-900"}`}
+              className={`max-w-[88%] rounded-2xl px-3 py-2 [overflow-wrap:anywhere] ${message.fromSide === (internal ? "internal" : "agency") ? "ml-auto bg-blue-600 text-white" : "bg-slate-100 text-slate-900"}`}
             >
               <div className="text-[10px] opacity-75">
-                {message.fromSide === "agency" ? "Siz" : "EXIMERA"} ·{" "}
-                {message.author}
+                {message.fromSide === (internal ? "internal" : "agency")
+                  ? "Siz"
+                  : internal
+                    ? "Acente"
+                    : "EXIMERA"}{" "}
+                · {message.author}
               </div>
               <p className="whitespace-pre-wrap text-sm">{message.body}</p>
               <time className="mt-1 block text-[10px] opacity-75">
@@ -665,7 +720,9 @@ function RfqChat({
                 void send();
               }
             }}
-            placeholder="EXIMERA'ya mesaj yazın…"
+            placeholder={
+              internal ? "Acenteye mesaj yazın…" : "EXIMERA'ya mesaj yazın…"
+            }
             className="min-w-0 flex-1 resize-none rounded-xl border border-slate-300 p-2 text-sm disabled:bg-slate-100"
           />
           <button

@@ -160,6 +160,43 @@ try {
     "internal",
     "2028-01-01T06:00:00.000Z",
   );
+  insert(
+    "TEST_ONLY_B_SELF",
+    rfqs[0].id,
+    "agency-b",
+    "agency",
+    "2028-01-01T02:30:00.000Z",
+  );
+  insert(
+    "TEST_ONLY_UNASSIGNED_OUTGOING",
+    rfqs[12].id,
+    "agency-test",
+    "agency",
+    "2028-01-01T08:00:00.000Z",
+  );
+  insert(
+    "TEST_ONLY_DELETED_OUTGOING",
+    rfqs[0].id,
+    "agency-test",
+    "agency",
+    "2028-01-01T09:00:00.000Z",
+    now,
+  );
+  await request(
+    "/messages/internal-rfq-threads",
+    "GET",
+    undefined,
+    "anonymous",
+    401,
+  );
+  for (const role of ["agency", "agencyB", "docs"])
+    await request(
+      "/messages/internal-rfq-threads",
+      "GET",
+      undefined,
+      role,
+      403,
+    );
   await request("/messages/rfq-threads", "GET", undefined, "anonymous", 401);
   await request("/messages/rfq-threads", "GET", undefined, "admin", 403);
   const fingerprint = () =>
@@ -167,6 +204,97 @@ try {
       ship.db.prepare("SELECT * FROM ship_messages ORDER BY id").all(),
     );
   const before = fingerprint();
+  let internalInbox = await request(
+    "/messages/internal-rfq-threads?pageSize=50",
+  );
+  assert.equal(internalInbox.total, 14);
+  assert.equal(internalInbox.unread, 2);
+  assert.equal(internalInbox.latestIncoming.id, "TEST_ONLY_B_SELF");
+  const pairs = internalInbox.threads.filter(
+    (row) => row.contextId === rfqs[0].id,
+  );
+  assert.equal(pairs.length, 2);
+  assert.equal(new Set(pairs.map((row) => row.agencyId)).size, 2);
+  assert(pairs.every((row) => row.agencyName && row.unread === 1));
+  assert(!JSON.stringify(internalInbox).includes("TEST ONLY BODY"));
+  assert.equal(
+    (
+      await request(
+        "/messages/internal-rfq-threads?q=" + encodeURIComponent("%_"),
+      )
+    ).total,
+    2,
+  );
+  assert.equal(
+    (
+      await request(
+        "/messages/internal-rfq-threads?q=" + encodeURIComponent("agency B"),
+      )
+    ).total,
+    2,
+  );
+  assert.equal(
+    (await request("/messages/internal-rfq-threads?pageSize=5&page=3")).threads
+      .length,
+    4,
+  );
+  assert.equal(
+    (await request("/messages/internal-rfq-threads?page=Infinity&pageSize=2.5"))
+      .page,
+    1,
+  );
+  assert.equal(
+    fingerprint(),
+    before,
+    "Admin listing does not mark any agency as read",
+  );
+  const adminChat =
+    "/messages?context=rfq&contextId=" +
+    rfqs[0].id +
+    "&view=chat&agencyId=agency-test";
+  const adminHistory = await request(adminChat);
+  assert.equal(adminHistory.messages.length, 2);
+  assert(!JSON.stringify(adminHistory).includes("TEST_ONLY_B_SELF"));
+  internalInbox = await request("/messages/internal-rfq-threads");
+  assert.equal(
+    internalInbox.unread,
+    1,
+    "Only selected agency conversation is read",
+  );
+  assert.equal(
+    ship.db
+      .prepare("SELECT read_at FROM ship_messages WHERE id=?")
+      .get("TEST_ONLY_B_SELF").read_at,
+    null,
+  );
+  await request(
+    adminChat + "&beforeId=TEST_ONLY_B_SELF",
+    "GET",
+    undefined,
+    "admin",
+    404,
+  );
+  await request(
+    "/messages?context=rfq&contextId=" + rfqs[0].id + "&view=chat",
+    "GET",
+    undefined,
+    "admin",
+    404,
+  );
+  await request(
+    "/messages",
+    "POST",
+    {
+      context: "rfq",
+      contextId: rfqs[1].id,
+      agencyId: "agency-b",
+      body: "TEST ONLY invalid pair",
+    },
+    "admin",
+    403,
+  );
+  const afterAdminRead = fingerprint();
+
   let inbox = await request(
     "/messages/rfq-threads?pageSize=5",
     "GET",
@@ -217,7 +345,11 @@ try {
     ).threads.length,
     2,
   );
-  assert.equal(fingerprint(), before, "Listing/search/poll must not mark read");
+  assert.equal(
+    fingerprint(),
+    afterAdminRead,
+    "Listing/search/poll must not mark read",
+  );
   const docsInbox = await request(
     "/messages/rfq-threads",
     "GET",
@@ -354,6 +486,8 @@ try {
     (await request("/messages/rfq-threads", "GET", undefined, "agency")).unread,
     1,
   );
+  const internalBeforeRevoke = (await request("/messages/internal-rfq-threads"))
+    .total;
   // Assignment revocation immediately removes all associated data and access.
   ship.db
     .prepare("DELETE FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?")
@@ -362,6 +496,11 @@ try {
   assert.equal(inbox.total, 11);
   assert.equal(inbox.unread, 0);
   await request(own, "GET", undefined, "agency", 403);
+  assert.equal(
+    (await request("/messages/internal-rfq-threads")).total,
+    internalBeforeRevoke - 1,
+  );
+  await request(adminChat, "GET", undefined, "admin", 403);
   const rival = await request(
     "/messages/rfq-threads",
     "GET",
@@ -379,7 +518,7 @@ try {
     1,
   );
   console.log(
-    "PASS TEST ONLY isolated RFQ messenger: auth/agency isolation, assigned empty threads, literal search/pagination, read-only inbox/unread/latestIncoming, own/deleted/rival/unassigned exclusion, newest100/backwards cursor205 unique messages and only-visible read receipts, legacy admin thread interoperability, send/reply, revoked/deleted RFQ fail closed. No real records, external calls or SMTP. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated RFQ messenger: auth/agency isolation, assigned empty threads, literal search/pagination, read-only inbox/unread/latestIncoming, own/deleted/rival/unassigned exclusion, newest100/backwards cursor205 unique messages and only-visible read receipts, admin-only inbox, per-agency + RFQ pair identity/read isolation, admin/agency thread interoperability, send/reply, revoked/deleted RFQ fail closed. No real records, external calls or SMTP. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

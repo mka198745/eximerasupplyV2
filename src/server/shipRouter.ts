@@ -2367,6 +2367,29 @@ async function msgContextAuth(s: ShipSession, db: ReturnType<typeof getShipStore
   return { ok: true, agencyId: String(f.agency_id), refNo: f.fda_no };
 }
 
+/** Admin inbox: one distinct conversation for every assigned RFQ + agency pair. */
+shipRouter.get('/messages/internal-rfq-threads', requireInternal, async (req, res) => {
+  const db = getShipStore(), parsed = pageParams(req);
+  const page = Number.isSafeInteger(parsed.page) && parsed.page <= 1000000 ? parsed.page : 1;
+  const pageSize = Number.isSafeInteger(parsed.pageSize) ? parsed.pageSize : 10;
+  const search = parsed.q.slice(0, 200);
+  const from = `FROM ship_rfq_agencies ra JOIN ship_rfqs r ON r.id=ra.rfq_id JOIN ship_agencies a ON a.id=ra.agency_id WHERE r.deleted_at IS NULL`;
+  const filtered = from + (search ? ` AND (r.rfq_no LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR a.name LIKE ? ESCAPE '\\')` : '');
+  const params = search ? [like(search), like(search), like(search)] : [];
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c ${filtered}`).get(...params) as { c: number }).c);
+  const summaryFrom = `FROM ship_messages m JOIN ship_rfqs r ON r.id=m.context_id JOIN ship_rfq_agencies ra ON ra.rfq_id=r.id AND ra.agency_id=m.agency_id JOIN ship_agencies a ON a.id=ra.agency_id
+    WHERE m.context='rfq' AND m.deleted_at IS NULL AND r.deleted_at IS NULL AND m.from_side='agency'`;
+  const unread = Number((await db.db.prepare(`SELECT COUNT(*) c ${summaryFrom} AND m.read_at IS NULL`).get() as { c: number }).c);
+  const latest = await db.db.prepare(`SELECT m.id,m.created_at ${summaryFrom} ORDER BY m.created_at DESC,m.id DESC LIMIT 1`).get() as { id: string; created_at: string } | undefined;
+  const rows = await db.db.prepare(`SELECT r.id,r.rfq_no,r.title,a.id AS agency_id,a.name AS agency_name,
+    (SELECT COUNT(*) FROM ship_messages m WHERE m.context='rfq' AND m.context_id=r.id AND m.agency_id=a.id AND m.from_side='agency' AND m.read_at IS NULL AND m.deleted_at IS NULL) AS unread,
+    (SELECT MAX(m.created_at) FROM ship_messages m WHERE m.context='rfq' AND m.context_id=r.id AND m.agency_id=a.id AND m.deleted_at IS NULL) AS last_at
+    ${filtered} ORDER BY last_at DESC,r.created_at DESC,r.id,a.id LIMIT ? OFFSET ?`).all(...params, pageSize, (page - 1) * pageSize) as Record<string, unknown>[];
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ threads: rows.map(row => ({ contextId: row.id, refNo: row.rfq_no, title: row.title, agencyId: row.agency_id, agencyName: row.agency_name, unread: Number(row.unread), lastAt: row.last_at || null })),
+    unread, latestIncoming: latest ? { id: latest.id, createdAt: latest.created_at } : null, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
+});
+
 /** Header inbox: RFQ conversations only; listing never marks messages as read. */
 shipRouter.get('/messages/rfq-threads', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;

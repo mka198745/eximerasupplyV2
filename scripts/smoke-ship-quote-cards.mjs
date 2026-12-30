@@ -88,7 +88,18 @@ try {
     deadline: "2028-06-10",
     vessel: { name: "TEST ONLY RFQ GEMİ" },
     port: { name: "TEST ONLY LİMAN", country: "TR" },
-    agencies: [],
+    agencies: [
+      {
+        agencyId: "TEST_ONLY_AGENCY_A",
+        name: "TEST ONLY Dağıtım Acentesi A",
+        status: "quoted",
+      },
+      {
+        agencyId: "TEST_ONLY_AGENCY_B",
+        name: "TEST ONLY Dağıtım Acentesi B",
+        status: "viewed",
+      },
+    ],
   };
   let detailFail = false,
     listFail = false,
@@ -96,6 +107,7 @@ try {
     awardFail = false;
   let heldDetail, heldAward;
   let holdAward = false;
+  const inlineMessageReads = [];
   const writes = [],
     unexpected = [],
     errors = [];
@@ -108,6 +120,8 @@ try {
   await context.route("**/api/shipagency/**", async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname.replace("/api/shipagency", "");
+    if (req.method() === "GET" && path === "/messages")
+      inlineMessageReads.push(req.url());
     if (!["GET", "HEAD"].includes(req.method())) {
       writes.push(req.method() + " " + path);
       if (req.method() === "POST" && path === "/quotations/A/award") {
@@ -229,6 +243,27 @@ try {
   const selectMain = () => select.selectOption(detail.id);
   const waitCards = async () => {
     await cardA.waitFor();
+    assert.equal(
+      await screen.getByRole("heading", { name: /^Dağıtım Durumu$/i }).count(),
+      0,
+      "Distribution panel removed even with assigned agencies",
+    );
+    assert.equal(
+      await screen.getByRole("heading", { name: /^Mesajlar/i }).count(),
+      0,
+      "Inline messages panel removed",
+    );
+    assert.equal(
+      await screen.locator("textarea").count(),
+      0,
+      "No inline message composer",
+    );
+    assert(
+      await page
+        .getByRole("button", { name: "Mesajlar", exact: true })
+        .isVisible(),
+      "Header messenger remains available",
+    );
     assert.equal(
       await cards.count(),
       quotes.filter((q) => ["submitted", "awarded"].includes(q.status)).length,
@@ -555,10 +590,15 @@ try {
       .isVisible(),
     "Back restores mobile sidebar",
   );
+  assert.deepEqual(
+    inlineMessageReads,
+    [],
+    "Comparison no longer reads inline RFQ chat",
+  );
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: clear card layout, per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope/legacy plan retained; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope/legacy plan retained; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

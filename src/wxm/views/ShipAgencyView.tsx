@@ -850,18 +850,6 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
           </div>
           {submitted.length > 0 && <p className="rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3 text-[11px] leading-relaxed text-blue-800 dark:border-blue-900 dark:bg-blue-500/5 dark:text-blue-300">En düşük tutar yalnız aynı para birimindeki en az iki teklif arasında işaretlenir; kur dönüşümü yapılmaz. Fiyat tek başına seçim önerisi değildir. Son karar EXIMERA onayına bağlıdır.</p>}
           {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqStatus={detail.status} busy={busy} onAward={award} />}
-          {detail.agencies && detail.agencies.length > 0 && (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Dağıtım Durumu</h4>
-              <div className="flex flex-wrap gap-2">
-                {detail.agencies.map((a, i) => <span key={i} className="text-xs font-bold px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">{a.name} — {a.status === 'sent' ? 'gönderildi' : a.status === 'viewed' ? 'görüntüledi' : a.status === 'quoted' ? 'teklif verdi' : a.status === 'awarded' ? 'seçildi' : a.status}</span>)}
-              </div>
-              <p className="text-[11px] text-slate-400 mt-2">Acenteler yalnız kendi tekliflerini görür — karşılaştırma bu ekranda iç birime özeldir.</p>
-            </div>
-          )}
-          {detail.agencies && detail.agencies.length > 0 && (
-            <MessagesCard context="rfq" contextId={detail.id} agencies={detail.agencies.filter((a: Record<string, unknown>) => a.agencyId).map((a: Record<string, unknown>) => ({ agencyId: String(a.agencyId), name: String(a.name) }))} flash={flash} />
-          )}
         </div>
       )}
     </section>

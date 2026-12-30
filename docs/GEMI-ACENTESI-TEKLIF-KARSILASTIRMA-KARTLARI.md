@@ -69,3 +69,9 @@ Bu test geçici, izole SQLite depolarında açıkça TEST ONLY kayıtlar oluştu
 - TypeScript, diff kontrolü ve production build geçti.
 
 Canlı dağıtım ve MySQL runtime testi yapılmadı. Mevcut runtime DB dosyaları bu düzeltmenin commit kapsamına alınmadı.
+
+## Karşılaştırma alt panellerinin kaldırılması
+
+Kullanıcı talebiyle yalnız **Teklif Karşılaştırma** ekranındaki **Dağıtım Durumu** ve sayfa içi **Mesajlar** panelleri kaldırıldı. RFQ/acente dağıtım kayıtları ve mesaj geçmişi silinmedi; API ve DB değişmedi. Üst bölümdeki mesaj merkezi, teklif kartları/seçim akışı ve operasyon detayındaki `MessagesCard` korundu.
+
+Doğrulama: TypeScript, diff ve production build başarılı. `smoke-ship-quote-cards.mjs` artık dağıtım acenteleri dolu bir RFQ ile iki panelin/mesaj yazma alanının bulunmadığını, sayfa içi mesaj GET isteği yapılmadığını ve header mesaj düğmesinin korunduğunu kontrol eder; mevcut kart/seçim ve 1440/768/390 testleri geçti. `smoke-ship-quote-cards-real-api.mjs` gerçek izole API → kart testi ve `smoke-ship-admin-messenger.mjs` admin/acente mesajlaşma regresyonu geçti. Gerçek gemi kaydı oluşturulmadı; canlı dağıtım yapılmadı.

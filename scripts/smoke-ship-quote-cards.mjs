@@ -66,6 +66,13 @@ try {
       ...newShipQuotationTransport(),
       vesselName: "TEST ONLY GEMİ " + id,
       vesselType: "TEST ONLY TARİHİ TİP",
+      loadingAddress: "TEST ONLY OLD QUOTE ADDRESS " + id,
+      loadingCountry: "DE",
+      loadingPort: "DEHAM",
+      deliveryCountry: "US",
+      dischargePort: "USNYC",
+      incoterm: "FOB",
+
       vesselVoyage: "TEST ONLY ESKİ SEFER",
       voyageNumber: "TEST ONLY SEFER",
       eta: "2028-06-12T15:30",
@@ -96,6 +103,15 @@ try {
     deadline: "2028-06-10",
     vessel: { name: "TEST ONLY RFQ GEMİ" },
     port: { name: "TEST ONLY LİMAN", country: "TR" },
+    routing: {
+      loadingCountry: "TR",
+      incoterm: "DDP",
+      loadingAddress: "TEST ONLY ADMIN YÜKLEME\nİkinci satır",
+      loadingPort: "TRMER",
+      deliveryCountry: "NL",
+      dischargePort: "NLRTM",
+      deliveryAddress: "TEST ONLY ADMIN TESLİM",
+    },
     agencies: [
       {
         agencyId: "TEST_ONLY_AGENCY_A",
@@ -344,6 +360,57 @@ try {
       0,
       "Removed historical fields stay hidden",
     );
+  const requestPorts = (card) =>
+    card.getByRole("region", {
+      name: "EXIMERA Talep Liman Bilgileri",
+      exact: true,
+    });
+  const routeLabels = [
+    "Yükleme Ülkesi",
+    "Teslim Şekli",
+    "Yükleme Limanı",
+    "Yükleme Adresi",
+    "Teslim Ülkesi",
+    "Tahliye Limanı",
+    "Teslim Adresi",
+  ];
+  const assertRequestPorts = async (card, values) => {
+    assert.deepEqual(
+      await requestPorts(card).locator("dt").allTextContents(),
+      routeLabels,
+    );
+    assert.deepEqual(
+      await requestPorts(card).locator("dd").allTextContents(),
+      values,
+    );
+    assert.equal(
+      await requestPorts(card)
+        .locator("input,select,textarea,button,img,script")
+        .count(),
+      0,
+      "RFQ context is read-only safe text",
+    );
+  };
+  for (const card of [cardA, cardB, cardC]) {
+    if (card !== cardA)
+      await card
+        .getByText("Acente gemi / liman planı", { exact: true })
+        .click();
+    await assertRequestPorts(card, [
+      "Türkiye",
+      "DDP",
+      "Mersin (TRMER)",
+      detail.routing.loadingAddress,
+      "Hollanda",
+      "Rotterdam (NLRTM)",
+      detail.routing.deliveryAddress,
+    ]);
+    assert.equal(
+      await card.getByText(/TEST ONLY OLD QUOTE ADDRESS/).count(),
+      0,
+      "Never substitutes stored quote routing for admin RFQ context",
+    );
+  }
   assert.equal(writes.length, 0, "Inspecting details is read-only");
   const multi = structuredClone(originals[1]);
   quotes[1].items = [
@@ -370,6 +437,7 @@ try {
   await refresh.click();
   await waitCards();
 
+  await cardA.getByText("Acente gemi / liman planı", { exact: true }).click();
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1100 });
     await cardA.scrollIntoViewIfNeeded();
@@ -409,6 +477,84 @@ try {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: "/tmp/ship-quote-cards-dark.png" });
   await page.emulateMedia({ colorScheme: "light" });
+  const savedRouting = structuredClone(detail.routing);
+  for (const incoterm of ["DAP", "FOB"]) {
+    detail.routing = {
+      ...savedRouting,
+      incoterm,
+      deliveryAddress: "TEST ONLY CONDITIONAL DELIVERY",
+    };
+    await refresh.click();
+    await waitCards();
+    await cardA.getByText("Acente gemi / liman planı", { exact: true }).click();
+    await assertRequestPorts(cardA, [
+      "Türkiye",
+      incoterm,
+      "Mersin (TRMER)",
+      savedRouting.loadingAddress,
+      "Hollanda",
+      "Rotterdam (NLRTM)",
+      incoterm === "DAP"
+        ? "TEST ONLY CONDITIONAL DELIVERY"
+        : "Bu teslim şeklinde kullanılmaz",
+    ]);
+  }
+  detail.routing = {
+    ...savedRouting,
+    loadingAddress:
+      "TEST ONLY <img src=x onerror=alert(1)>\n" + "X".repeat(180),
+    loadingCountry: "XX",
+    loadingPort: "XXZZZ",
+  };
+  await refresh.click();
+  await waitCards();
+  await cardA.getByText("Acente gemi / liman planı", { exact: true }).click();
+  await assertRequestPorts(cardA, [
+    "XX",
+    "DDP",
+    "XXZZZ",
+    detail.routing.loadingAddress,
+    "Hollanda",
+    "Rotterdam (NLRTM)",
+    savedRouting.deliveryAddress,
+  ]);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1100 });
+    await requestPorts(cardA).scrollIntoViewIfNeeded();
+    assert.equal(
+      await requestPorts(cardA).evaluate((el) => {
+        const b = el.getBoundingClientRect();
+        return (
+          b.x >= -1 &&
+          b.right <= innerWidth + 1 &&
+          el.scrollWidth <= el.clientWidth + 1
+        );
+      }),
+      true,
+      "Open RFQ route with long safe text fits " + width,
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 1100 });
+  for (const missing of [null, undefined, {}]) {
+    detail.routing = missing;
+    await refresh.click();
+    await waitCards();
+    await cardA.getByText("Acente gemi / liman planı", { exact: true }).click();
+    await assertRequestPorts(cardA, [
+      "—",
+      "—",
+      "—",
+      "—",
+      "—",
+      "—",
+      "Bu teslim şeklinde kullanılmaz",
+    ]);
+    await requestPorts(cardA)
+      .getByText("Önceki RFQ liman kaydı:", { exact: false })
+      .waitFor();
+    await cardA.getByText("TEST ONLY GEMİ A", { exact: true }).waitFor();
+  }
+  detail.routing = savedRouting;
   // Sparse/legacy snapshots and long words stay readable; all text is escaped.
   quotes[1] = {
     ...quotes[1],
@@ -620,7 +766,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; separate current admin RFQ routing on all cards, DAP/DDP address rules, legacy/missing/unknown routing and long/XSS text responsive; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

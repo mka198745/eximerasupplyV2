@@ -87,3 +87,24 @@ Kullanıcı talebiyle karşılaştırma kartındaki `ShipQuotationTransportSumma
 - Formdan kaldırılmış eski gemi boyutları/tipi, birleşik gemi/sefer ve tekrar eden rota alanları artık bu kartta gösterilmez. Saklanan tarihî veri, varsayılan tam özet ve rezervasyon görünümü silinmedi/değişmedi. API, yetki, fiyatlar ve teklif seçimi değişmedi. Dağıtım ve sayfa içi mesaj panelleri kapalı kalır.
 
 Doğrulama başarılı: TypeScript, diff, production build; güncellenmiş `smoke-ship-quotation-transport.mjs` ile acente formu → kaydet/gönder/revizyon → admin kartı alan/ad/sıra/değer eşitliği ve iki acentenin birbirinden bağımsız planları; rezervasyonda tam tarihî alanların korunması. `smoke-ship-quote-cards.mjs` güncel alan/değerler, kaldırılan tarihî alanların yokluğu ve mevcut kart/seçim/mobil regresyonları; `smoke-ship-quote-cards-real-api.mjs` izole gerçek API'den gelen on güncel alanın birebir görünmesi ve eski verinin depoda korunup kartta gizlenmesi testlerini geçti. Gerçek RFQ/teklif/operasyon oluşturulmadı. Canlı dağıtım yapılmadı.
+
+## Kart planına admin RFQ liman bağlamının eklenmesi
+
+**Acente gemi / liman planı** açılır bölümü, mevcut C/D acente planını koruyarak altında **EXIMERA Talep Liman Bilgileri** başlığıyla adminin seçilen RFQ'da kayıtlı yedi güncel alanını da gösterir:
+
+- Yükleme Ülkesi, Teslim Şekli, Yükleme Limanı, Yükleme Adresi.
+- Teslim Ülkesi, Tahliye Limanı, Teslim Adresi.
+
+Bu bölüm seçilen RFQ'nun `detail.routing` verisidir; tüm teklif kartlarında aynı ortak talep bağlamı gösterilir. Acente planı hâlâ yalnız kartın kendi `q.transportPlan` verisinden gelir. İki kaynak birleştirilmez, birbirini doldurmaz veya değiştirmez. `ShipRfqRequestData` routing tipi ve mevcut ülke/liman katalogları kullanılır; karta yalnız routing ve önceki liman kaydı alanları geçirilir, tüm RFQ/iç müşteri verisi aktarılmaz. Yeni API/DB alanı, istek veya yazma işlemi eklenmedi.
+
+Ülkeler ve ülkeye ait limanlar okunur adlarıyla gösterilir; katalogda bulunmayan kod güvenli metin olarak korunur. Boş alan `—` olur. Teslim Adresi yalnız DAP/DDP için kayıtlı değeri gösterir; diğerlerinde **Bu teslim şeklinde kullanılmaz** açıklaması verilir. Yeni routing bilgisi olmayan eski taleplerde eski `port.country/name` ayrıca **Önceki RFQ liman kaydı** olarak etiketlenir, güncel yükleme veya tahliye limanı diye varsayılmaz. Tüm alanlar salt okunur; multiline ve uzun kesintisiz metin sarılır. Kesin rezervasyon verisi üretilmez.
+
+Başarılı QA:
+
+- TypeScript, diff ve production build.
+- `smoke-ship-quote-cards.mjs`: üç kartta aynı admin RFQ alanları/değerleri, çelişen tarihî acente rota verisinin kullanılmaması; DAP/DDP ve FOB adres kuralı; `null`/eksik/boş routing, eski liman açıklaması, bilinmeyen kodlar, HTML benzeri/uzun adres ve açık plan bölümüyle 1440/768/390 taşma kontrolü. Mevcut kart/seçim akışı, acente güncel planı ve kaldırılmış dağıtım/mesaj panelleri regresyonu geçti. Paralel koşudaki görüntü yakalama zaman aşımından sonra suite tek başına yeniden çalıştırılarak tamamen geçti.
+- `smoke-ship-quote-cards-real-api.mjs`: geçici SQLite'ta kayıtlı admin RFQ liman/adres bilgileri gerçek router yanıtı üzerinden kartta doğrulandı; farklı tarihî acente adresinin depoda değişmeden kaldığı kontrol edildi.
+- `smoke-ship-quotation-transport.mjs`: acente formu/kayıtlı özet/admin kartı eşitliği korundu; iki acente kartına ayrı admin RFQ liman bağlamı eklendiği ve rezervasyonun tarihî planının korunduğu doğrulandı.
+- `test-ship-quotation-transport.mjs` ve `smoke-ship-rfq-request-summary.mjs` regresyonları geçti.
+
+Tarayıcı gemi yazımları karşılanan TEST ONLY yanıtlarla sınırlıdır; gerçek RFQ/teklif/operasyon oluşturulmadı. Gerçek router testi geçici izole DB kullanır. Mevcut runtime DB dosyaları commit edilmez. Canlı dağıtım ve MySQL runtime testi yapılmadı.

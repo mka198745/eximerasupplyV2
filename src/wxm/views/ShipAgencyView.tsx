@@ -24,11 +24,12 @@ import { SHIP_QUOTE_TRANSPORT_FIELDS, newShipQuotationTransport, type ShipQuotat
 import { ShipQuotationTransportSummary } from '../../components/portal/ShipQuotationTransport';
 import { ShipAgencyMessenger } from '../../components/portal/ShipAgencyMessenger';
 import { ShipQuotationCards, type QuoteCompare } from '../components/ShipQuotationCards';
+import type { ShipRfqRequestData } from '../../components/portal/ShipRfqRequestSummary';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number; customer?: string | null }
-interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; customer?: string | null; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { agencyId?: string; name: string; status: string }[]; quotations?: QuoteCompare[] }
+interface RfqDetail { routing?: ShipRfqRequestData['routing'] | null; id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; customer?: string | null; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { agencyId?: string; name: string; status: string }[]; quotations?: QuoteCompare[] }
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
 interface OpRow { id: string; opNo: string; status: string; vesselName: string | null; portName: string | null; eta: string | null; awardedTotal: number | null; awardedCurrency: string | null; agencyName?: string; internalNotes?: string | null; agencyNotes: string | null; createdAt: string }
@@ -849,7 +850,7 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
             <p className="text-[11px] text-slate-500 dark:text-slate-400">{new Set(submitted.map(q => q.agencyId)).size} acente · {currencyCount} para birimi</p>
           </div>
           {submitted.length > 0 && <p className="rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3 text-[11px] leading-relaxed text-blue-800 dark:border-blue-900 dark:bg-blue-500/5 dark:text-blue-300">En düşük tutar yalnız aynı para birimindeki en az iki teklif arasında işaretlenir; kur dönüşümü yapılmaz. Fiyat tek başına seçim önerisi değildir. Son karar EXIMERA onayına bağlıdır.</p>}
-          {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqStatus={detail.status} busy={busy} onAward={award} />}
+          {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqRouting={detail.routing} rfqPort={detail.port} rfqStatus={detail.status} busy={busy} onAward={award} />}
         </div>
       )}
     </section>

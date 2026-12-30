@@ -11,6 +11,15 @@ import { cn } from "../../utils/cn";
 import { SHIP_SERVICE_LABELS } from "../../shared/shipRfqServices";
 import type { ShipQuotationTransport } from "../../shared/shipQuotationTransport";
 import { ShipQuotationTransportSummary } from "../../components/portal/ShipQuotationTransport";
+import type { ShipRfqRequestData } from "../../components/portal/ShipRfqRequestSummary";
+import {
+  SHIP_COUNTRIES,
+  portsForCountry,
+  supportsShipDeliveryAddress,
+} from "../../shared/shipRfqRouting";
+
+type RfqRouting = ShipRfqRequestData["routing"] | null;
+type RfqPort = { name: string | null; country: string | null };
 
 export interface QuoteCompare {
   transportPlan?: ShipQuotationTransport | null;
@@ -61,7 +70,11 @@ export function ShipQuotationCards({
   rfqStatus,
   busy,
   onAward,
+  rfqRouting,
+  rfqPort,
 }: {
+  rfqRouting?: RfqRouting;
+  rfqPort?: RfqPort;
   quotes: QuoteCompare[];
   rfqStatus: string;
   busy: boolean;
@@ -87,6 +100,8 @@ export function ShipQuotationCards({
           <div role="listitem" key={quote.id} className="min-w-0 h-full">
             <QuotationCard
               quote={quote}
+              rfqRouting={rfqRouting}
+              rfqPort={rfqPort}
               lowest={group.count > 1 && quote.total === group.minimum}
               disabled={
                 busy ||
@@ -108,7 +123,11 @@ function QuotationCard({
   lowest,
   disabled,
   onAward,
+  rfqRouting,
+  rfqPort,
 }: {
+  rfqRouting?: RfqRouting;
+  rfqPort?: RfqPort;
   quote: QuoteCompare;
   lowest: boolean;
   disabled: boolean;
@@ -352,6 +371,7 @@ function QuotationCard({
               value={q.transportPlan}
               variant="current"
             />
+            <RfqPortSummary routing={rfqRouting} legacyPort={rfqPort} />
           </div>
         </details>
       </div>
@@ -379,5 +399,87 @@ function QuotationCard({
         </p>
       </footer>
     </article>
+  );
+}
+
+/** Shared admin request context, never merged into a quote-owned transport plan. */
+function RfqPortSummary({
+  routing,
+  legacyPort,
+}: {
+  routing?: RfqRouting;
+  legacyPort?: RfqPort;
+}) {
+  const id = useId();
+  const country = (code?: string | null) =>
+    code
+      ? Object.hasOwn(SHIP_COUNTRIES, code)
+        ? SHIP_COUNTRIES[code]
+        : code
+      : "—";
+  const port = (countryCode?: string | null, code?: string | null) => {
+    if (!code) return "—";
+    const name = portsForCountry(countryCode || "").find(
+      ([key]) => key === code,
+    )?.[1];
+    return name ? `${name} (${code})` : code;
+  };
+  const fields = [
+    ["Yükleme Ülkesi", country(routing?.loadingCountry), false],
+    ["Teslim Şekli", routing?.incoterm, false],
+    [
+      "Yükleme Limanı",
+      port(routing?.loadingCountry, routing?.loadingPort),
+      false,
+    ],
+    ["Yükleme Adresi", routing?.loadingAddress, true],
+    ["Teslim Ülkesi", country(routing?.deliveryCountry), false],
+    [
+      "Tahliye Limanı",
+      port(routing?.deliveryCountry, routing?.dischargePort),
+      false,
+    ],
+    [
+      "Teslim Adresi",
+      supportsShipDeliveryAddress(routing?.incoterm)
+        ? routing?.deliveryAddress
+        : "Bu teslim şeklinde kullanılmaz",
+      true,
+    ],
+  ] as const;
+  return (
+    <section
+      aria-labelledby={id}
+      className="min-w-0 space-y-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3 dark:border-blue-900 dark:bg-blue-500/5 [overflow-wrap:anywhere]"
+    >
+      <h5
+        id={id}
+        className="text-xs font-bold uppercase text-blue-800 dark:text-blue-300"
+      >
+        EXIMERA Talep Liman Bilgileri
+      </h5>
+      <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+        Admin tarafından RFQ’da girilen ortak talep bilgileridir; acentenin
+        teklif planından ayrıdır.
+      </p>
+      <dl className="grid min-w-0 grid-cols-1 gap-2 text-xs sm:grid-cols-2">
+        {fields.map(([label, value, wide]) => (
+          <div key={label} className={cn("min-w-0", wide && "sm:col-span-2")}>
+            <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+            <dd className="whitespace-pre-wrap text-slate-800 dark:text-slate-200">
+              {value || "—"}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {!routing?.loadingCountry &&
+        (legacyPort?.country || legacyPort?.name) && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Önceki RFQ liman kaydı: {legacyPort.country || "—"} /{" "}
+            {legacyPort.name || "—"}. Güncel yükleme/tahliye limanı olarak
+            varsayılmaz.
+          </p>
+        )}
+    </section>
   );
 }

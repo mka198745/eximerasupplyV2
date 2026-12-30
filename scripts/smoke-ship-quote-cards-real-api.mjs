@@ -62,6 +62,20 @@ try {
         "INSERT INTO ship_rfqs(id,rfq_no,title,status,created_at) VALUES(?,?,?,?,?)",
       )
       .run(id, id, "TEST ONLY Gerçek API Talebi", "under_evaluation", now);
+  ship.db
+    .prepare(
+      "UPDATE ship_rfqs SET loading_country=?,incoterm=?,loading_address=?,loading_port=?,delivery_country=?,discharge_port=?,delivery_address=? WHERE id=?",
+    )
+    .run(
+      "TR",
+      "DAP",
+      "TEST ONLY API ADMIN YÜKLEME",
+      "TRMER",
+      "NL",
+      "NLRTM",
+      "TEST ONLY API ADMIN TESLİM",
+      "TEST_ONLY_RFQ",
+    );
   const addQuote = (id, rfqId, subtotal, total) =>
     ship.db
       .prepare(
@@ -292,6 +306,29 @@ try {
   for (const text of ["TEST ONLY ESKİ GEMİ TİPİ", "TEST ONLY ESKİ ADRES"])
     assert.equal(await card.getByText(text, { exact: true }).count(), 0);
 
+  const requestPorts = card.getByRole("region", {
+    name: "EXIMERA Talep Liman Bilgileri",
+    exact: true,
+  });
+  assert.deepEqual(
+    await requestPorts.locator("dd").allTextContents(),
+    [
+      "Türkiye",
+      "DAP",
+      "Mersin (TRMER)",
+      "TEST ONLY API ADMIN YÜKLEME",
+      "Hollanda",
+      "Rotterdam (NLRTM)",
+      "TEST ONLY API ADMIN TESLİM",
+    ],
+    "Real API RFQ routing is separate from historical quote routing",
+  );
+  assert.equal(payload.routing.loadingAddress, "TEST ONLY API ADMIN YÜKLEME");
+  assert.equal(
+    quote.transportPlan.loadingAddress,
+    "TEST ONLY ESKİ ADRES",
+    "Rendering never overwrites persisted historical quote route",
+  );
   const empty = list
     .getByRole("article")
     .filter({ hasText: "TEST_ONLY_EMPTY_QUOTE ·" });
@@ -320,7 +357,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden, read-only with no JS errors or real ship writes. Isolated SQLite only.",
+    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden; distinct admin RFQ port context from real API, read-only with no JS errors or real ship writes. Isolated SQLite only.",
   );
 } catch (error) {
   console.error("TEST ONLY browser errors:", errors);

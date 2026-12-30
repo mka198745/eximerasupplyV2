@@ -681,17 +681,32 @@ try {
     await summary.locator("dd").allTextContents(),
     "Admin card matches the agency portal saved summary exactly",
   );
-  for (const text of [
-    "TEST_ONLY_LEGACY_TYPE",
-    "TEST_ONLY_OLD_COMBINED",
-    plan.loadingAddress,
-  ])
+  for (const text of ["TEST_ONLY_LEGACY_TYPE", "TEST_ONLY_OLD_COMBINED"])
     assert.equal(
       await row.getByText(text, { exact: true }).count(),
       0,
       "Historical/duplicate routing is not shown in current comparison",
     );
 
+  for (const card of [ownCard, rivalCard]) {
+    const requestPorts = card.getByRole("region", {
+      name: "EXIMERA Talep Liman Bilgileri",
+      exact: true,
+    });
+    assert.deepEqual(
+      await requestPorts.locator("dd").allTextContents(),
+      [
+        "Türkiye",
+        "FOB",
+        "Mersin (TRMER)",
+        shared.loadingAddress,
+        "Hollanda",
+        "Rotterdam (NLRTM)",
+        "Bu teslim şeklinde kullanılmaz",
+      ],
+      "Both agency cards show the same saved admin request route separately",
+    );
+  }
   const beforeReservations = mutations.length;
   await admin
     .locator("#wxm-ship-submenu")
@@ -797,7 +812,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin card exactly matches agency current summary; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin agency-plan group exactly matches agency current summary; separate admin-authored RFQ port context on both cards; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

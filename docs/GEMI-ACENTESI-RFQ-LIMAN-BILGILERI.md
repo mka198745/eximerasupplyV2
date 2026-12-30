@@ -1,5 +1,7 @@
 # RFQ — D. Liman Bilgileri revizyonu
 
+> Sonraki güncelleme: Adminin rota girişleri Yükleme Limanı / Teslim Ülkesi / Tahliye Limanı ile genişletildi; DAP/DDP için Teslim Adresi eklendi. F bölümünde yalnız hizmet seçimi kaldı. Güncel davranış: [RFQ Liman ve Teslim Adresi](GEMI-ACENTESI-RFQ-TESLIM-ADRESI.md). Aşağıdaki önceki alan sahipliği açıklamaları bu değişiklikle birlikte değerlendirilmelidir.
+
 > Güncel alan sahipliği: Admin formunda yalnız Yükleme Ülkesi, Teslim Şekli ve Yükleme Adresi girişe açıktır. Gemi ve diğer liman/sefer alanları artık acentenin teklif aşamasında doldurulur. Eski RFQ verileri korunur. Bkz. [Teklif Gemi / Liman Planı](GEMI-ACENTESI-TEKLIF-GEMI-LIMAN-PLANI.md). Aşağıdaki metin önceki RFQ rota alanlarının veri/katalog sözleşmesini ve tarihsel uygulamasını belgeler.
 
 ## Form

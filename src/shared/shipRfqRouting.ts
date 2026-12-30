@@ -19,10 +19,24 @@ export const SHIP_INCOTERMS = [
   "CFR",
   "CIF",
 ];
+/** Current admin-authored routing fields; the remaining plan belongs to agency quotations. */
+export const SHIP_RFQ_ADMIN_ROUTE_KEYS = [
+  "loadingCountry",
+  "incoterm",
+  "loadingAddress",
+  "loadingPort",
+  "deliveryCountry",
+  "dischargePort",
+  "deliveryAddress",
+];
+export const supportsShipDeliveryAddress = (incoterm: unknown): boolean =>
+  incoterm === "DAP" || incoterm === "DDP";
+
 export const SHIP_RFQ_ROUTE_FIELDS: [string, string, number][] = [
   ["loadingCountry", "loading_country", 2],
   ["incoterm", "incoterm", 3],
   ["loadingAddress", "loading_address", 2000],
+  ["deliveryAddress", "delivery_address", 2000],
   ["loadingPort", "loading_port", 5],
   ["transshipmentPort", "transshipment_port", 120],
   ["deliveryCountry", "delivery_country", 2],

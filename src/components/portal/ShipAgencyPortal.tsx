@@ -28,7 +28,7 @@ interface RfqRow { id: string; rfqNo: string; title: string; priority: string; o
 interface RfqDetail extends ShipRfqRequestData {
   id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; description: string | null; status: string;
   vessel: { name: string | null; imo: string | null; mmsi: string | null; type: string | null; flag: string | null; loa: number | null; beam: number | null; draft: number | null; gt: number | null; dwt: number | null; callSign: string | null };
-  routing?: Partial<ShipQuotationTransport>;
+  routing?: Partial<ShipQuotationTransport> & { deliveryAddress?: string | null };
   port: { country: string | null; name: string | null; terminal: string | null; berth: string | null; eta: string | null; etd: string | null; prevPort: string | null; nextPort: string | null };
   cargo: { description: string | null; commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null; weight: number | null; volume: number | null; packageType: string | null; dangerousGoods: boolean; imoClass: string | null; specialHandling: string | null };
   services: { serviceKey: string; description: string | null; quantity: number | null; unit: string | null; required: boolean }[];
@@ -423,10 +423,11 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
   };
 
   const fillFromQuote = (q: QuoteRow | null) => {
-    // The RFQ's three shared fields are defaults, not a mutable shared booking.
+    // Admin routing values are defaults, not a mutable shared booking.
     setTransportPlan(q?.transportPlan ? { ...q.transportPlan } : {
       ...newShipQuotationTransport(), loadingCountry: detail?.routing?.loadingCountry || '',
       incoterm: detail?.routing?.incoterm || '', loadingAddress: detail?.routing?.loadingAddress || '',
+      loadingPort: detail?.routing?.loadingPort || '', deliveryCountry: detail?.routing?.deliveryCountry || '', dischargePort: detail?.routing?.dischargePort || '',
     });
     if (q?.items?.length) {
       setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: String(it.quantity), unit: it.unit || '', unitPrice: String(it.unitPrice) })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });

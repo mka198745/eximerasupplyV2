@@ -137,7 +137,7 @@ export function ShipQuotationTransportForm({
       <p className="text-xs text-slate-500">
         Bu bilgiler yalnız kendi teklifinize kaydedilir ve EXIMERA tarafından
         görülür; ortak talebi veya diğer acentelerin tekliflerini değiştirmez.
-        Yükleme ülkesi, teslim şekli ve yükleme adresi talepteki değerlerle
+        Ülke/liman seçimleri, teslim şekli ve yükleme adresi talepteki değerlerle
         başlatılır; değişiklikler teklifinizde ayrıca gösterilir. Kesinleşmiş
         rezervasyon bildirimi değildir.
       </p>

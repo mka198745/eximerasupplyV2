@@ -8,7 +8,7 @@ Gemi Acentesi Portalı → RFQ Talepleri → talep detayı artık adminin mevcut
 | --- | --- |
 | A. Genel Bilgiler | Talep Başlığı, Öncelik, Yön, Operasyon Tipi, Para Birimi, Fiyat Talep Tarihi, Son Teklif Tarihi, Açıklama (acente görür) |
 | B. Konteyner Bilgileri | Konteyner Türü, Konteyner Adedi, seçilmiş Konteyner Özellikleri |
-| D. Liman Bilgileri | Yükleme Ülkesi, Teslim Şekli, Yükleme Adresi |
+| D. Liman Bilgileri | Yükleme Ülkesi, Teslim Şekli, Yükleme Adresi, Yükleme Limanı, Teslim Ülkesi, Tahliye Limanı, DAP/DDP için Teslim Adresi |
 | E. Yük Bilgileri | Yük Açıklaması, GTİP Kodu (HS Code), Miktar, Birim, Ambalaj Türü, Tehlikeli Yük (DG), tehlikeli yükte IMO Sınıfı, Özel Elleçleme Gereksinimleri |
 | F. Talep Edilen Hizmetler | Seçilmiş her hizmetin adı, miktarı, birimi, açıklaması, zorunlu/isteğe bağlı bilgisi |
 | Ekler | Ek Dosya Notu; mevcut yetkili RFQ belge indirme bağlantıları ayrıca korunur |
@@ -25,7 +25,7 @@ Gemi Acentesi Portalı → RFQ Talepleri → talep detayı artık adminin mevcut
 - ETA / ETD
 - Önceki/Sonraki Liman
 
-Eski birleşik liman özeti yerine adminin halen girdiği üç alan D bölümünde ayrı ayrı gösterilir. Önceki işte kaldırılan Emtia/Ağırlık girişleri bu görünüme geri eklenmez. Eski veriler DB/API'den silinmez.
+Eski birleşik liman özeti yerine adminin güncel rota alanları D bölümünde ayrı ayrı gösterilir. Önceki işte kaldırılan Emtia/Ağırlık girişleri bu görünüme geri eklenmez. Eski veriler DB/API'den silinmez.
 
 C. Gemi Bilgileri ve diğer liman/sefer alanları acentenin **kendi teklif planında** doldurulmaya devam eder. Bu salt okunur talep görünümü o formu, revizyonu, fiyatları, EXIMERA kabul kararını veya rezervasyon teyidini değiştirmez.
 
@@ -35,7 +35,7 @@ C. Gemi Bilgileri ve diğer liman/sefer alanları acentenin **kendi teklif plan�
 - `shipRfqLabels.ts`: admin ve acente RFQ'larında aynı Türkçe operasyon etiketi; kayıtlı teknik anahtarlar değişmez. Konteyner/hizmet/ülke etiketleri mevcut ortak kataloglardan gelir.
 - Tarih alanları takvim günü olarak gösterilir; tarayıcı saat dilimi günü kaydırmaz. Boş/eski alanlar “—” ile gösterilir, bilinmeyen tarihsel seçenek değerleri kaybedilmez.
 - Talep edilen konteyner özellikleri uygunluk/sertifika onayı olarak sunulmaz. Kullanıcı metinleri React metin düğümleridir; HTML olarak işlenmez.
-- Yeni API, schema migration, başka portal DB bağlantısı veya arka plan senkronizasyonu yoktur. Mevcut RFQ GET'inin önceki görüntülendi durum/tarih davranışı korunur; yeni yazma işlemi eklenmez. Yetkili belge indirme ve mesajlaşma bölümleri korunur. Özel portalın `noindex` davranışı değişmez.
+- Bu görünürlük revizyonunda yeni API, schema migration, başka portal DB bağlantısı veya arka plan senkronizasyonu yoktur. Sonraki teslim adresi eklemesi için bkz. [Liman / Teslim Adresi](GEMI-ACENTESI-RFQ-TESLIM-ADRESI.md). Mevcut RFQ GET'inin önceki görüntülendi durum/tarih davranışı korunur; yeni yazma işlemi eklenmez. Yetkili belge indirme ve mesajlaşma bölümleri korunur. Özel portalın `noindex` davranışı değişmez.
 
 ## Doğrulama
 

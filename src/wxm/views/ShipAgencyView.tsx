@@ -18,7 +18,7 @@ import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
 import { SHIP_RFQ_OPERATION_TYPES as OP_TYPES } from '../../shared/shipRfqLabels';
 import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
-import { SHIP_COUNTRIES, SHIP_INCOTERMS } from '../../shared/shipRfqRouting';
+import { SHIP_COUNTRIES, SHIP_INCOTERMS, portsForCountry, supportsShipDeliveryAddress, SHIP_RFQ_ADMIN_ROUTE_KEYS } from '../../shared/shipRfqRouting';
 import { ShipReservationsView } from './ShipReservationsView';
 import { SHIP_QUOTE_TRANSPORT_FIELDS, newShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportSummary } from '../../components/portal/ShipQuotationTransport';
@@ -466,7 +466,7 @@ const newRfqValues = () => ({
   containerType: '', containerCount: '', containerFeatures: [] as string[],
   vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
   portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
-  loadingCountry: '', incoterm: '', loadingAddress: '', loadingPort: '', transshipmentPort: '', deliveryCountry: '', dischargePort: '', vesselVoyage: '', freeStorageEntry: '', instructionsCutOff: '', customsCutOff: '',
+  loadingCountry: '', incoterm: '', loadingAddress: '', deliveryAddress: '', loadingPort: '', transshipmentPort: '', deliveryCountry: '', dischargePort: '', vesselVoyage: '', freeStorageEntry: '', instructionsCutOff: '', customsCutOff: '',
   cargoDesc: '', hsCode: '', quantity: '', unit: 'MT', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
   attachmentsNote: '', customer: '',
 });
@@ -483,7 +483,7 @@ function rfqEditValues(record: RfqEditData) {
     (values as unknown as Record<string, unknown>)[key] = text(record.port[source]);
   for (const [key, source] of Object.entries({ cargoDesc:'description', hsCode:'hsCode', quantity:'quantity', unit:'unit', packageType:'packageType', imoClass:'imoClass', specialHandling:'specialHandling' }))
     (values as unknown as Record<string, unknown>)[key] = text(record.cargo[source]);
-  for (const key of ['loadingCountry','incoterm','loadingAddress','loadingPort','transshipmentPort','deliveryCountry','dischargePort','vesselVoyage','freeStorageEntry','instructionsCutOff','customsCutOff'] as const) values[key] = text(record.routing?.[key]);
+  for (const key of ['loadingCountry','incoterm','loadingAddress','deliveryAddress','loadingPort','transshipmentPort','deliveryCountry','dischargePort','vesselVoyage','freeStorageEntry','instructionsCutOff','customsCutOff'] as const) values[key] = text(record.routing?.[key]);
   // Preserve original persisted strings through partial PATCH; inputs display the
   // stored local wall-clock component without timezone conversion.
   for (const key of ['eta','etd'] as const) values[key] = values[key].slice(0, 16);
@@ -523,6 +523,7 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
     ...(record?.services.filter(service => !RFQ_REQUEST_SERVICES.some(([key]) => key === service.serviceKey))
       .map(service => [service.serviceKey, SHIP_SERVICE_LABELS[service.serviceKey] || service.serviceKey] as [string, string]) || []),
   ];
+  // Service metadata is no longer editable here; retain stored values for selected legacy services.
   const initialServices = () => Object.fromEntries(serviceOptions.map(([key]) => {
     const stored = record?.services.find(service => service.serviceKey === key);
     return [key, { on: !!stored, quantity: stored?.quantity == null ? '' : String(stored.quantity), unit: stored?.unit || '', description: stored?.description || '', required: stored?.required !== false }];
@@ -543,7 +544,7 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         ...Object.fromEntries(Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(initialForm[key as keyof typeof initialForm]))),
         ...(JSON.stringify(services) !== JSON.stringify(initialServices()) ? { services: selectedServices } : {}),
         expectedVersion: record.editVersion,
-      } : { ...Object.fromEntries(Object.entries(form).filter(([key]) => !SHIP_QUOTE_TRANSPORT_FIELDS.some(([field]) => field === key) || ['loadingCountry','incoterm','loadingAddress'].includes(key))), services: selectedServices };
+      } : { ...Object.fromEntries(Object.entries(form).filter(([key]) => !SHIP_QUOTE_TRANSPORT_FIELDS.some(([field]) => field === key) || SHIP_RFQ_ADMIN_ROUTE_KEYS.includes(key))), services: selectedServices };
       if (record && Object.keys(body).length === 1) { setError('Kaydedilecek değişiklik yok.'); return; }
       const r = await apiRequest(record ? `/api/shipagency/rfqs/${encodeURIComponent(record.id)}` : '/api/shipagency/rfqs', { method: record ? 'PATCH' : 'POST', body: JSON.stringify(body) });
       flash(record ? `RFQ güncellendi: ${record.rfqNo}` : `RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
@@ -552,6 +553,8 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
     finally { setBusy(false); }
   };
   const countryOptions = Object.entries(SHIP_COUNTRIES).sort((a, b) => a[1].localeCompare(b[1], 'tr'));
+  const loadingPorts = portsForCountry(form.loadingCountry), dischargePorts = portsForCountry(form.deliveryCountry);
+  const deliveryAddressEnabled = supportsShipDeliveryAddress(form.incoterm);
   const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
   const lbl = 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1';
   return (
@@ -596,16 +599,20 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
         <p className="text-sm text-slate-500">Gemi bilgileri acente tarafından teklif verme aşamasında doldurulur. Her acentenin gemi ve liman planını Teklif Karşılaştırma ekranından görebilirsiniz.</p>
-        {record && SHIP_QUOTE_TRANSPORT_FIELDS.some(([key]) => !['loadingCountry','incoterm','loadingAddress'].includes(key) && form[key]) && <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-slate-500">Önceki talepte kayıtlı gemi / liman planı (salt okunur)</summary><ShipQuotationTransportSummary value={{ ...newShipQuotationTransport(), ...Object.fromEntries(SHIP_QUOTE_TRANSPORT_FIELDS.map(([key]) => [key, form[key]])) }} /></details>}
+        {record && SHIP_QUOTE_TRANSPORT_FIELDS.some(([key]) => !SHIP_RFQ_ADMIN_ROUTE_KEYS.includes(key) && form[key]) && <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-slate-500">Önceki talepte kayıtlı gemi / liman planı (salt okunur)</summary><ShipQuotationTransportSummary value={{ ...newShipQuotationTransport(), ...Object.fromEntries(SHIP_QUOTE_TRANSPORT_FIELDS.map(([key]) => [key, form[key]])) }} /></details>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div id="ship-rfq-routing-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
         <div role="group" aria-labelledby="ship-rfq-routing-heading" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="min-w-0"><span className={lbl}>Yükleme Ülkesi</span><select value={form.loadingCountry} onChange={e => setForm({ ...form, loadingCountry: e.target.value, loadingPort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
-          <label className="min-w-0"><span className={lbl}>Teslim Şekli</span><select value={form.incoterm} onChange={e => setForm({ ...form, incoterm: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_INCOTERMS.map(value => <option key={value}>{value}</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Teslim Şekli</span><select value={form.incoterm} onChange={e => setForm({ ...form, incoterm: e.target.value, deliveryAddress: supportsShipDeliveryAddress(e.target.value) ? form.deliveryAddress : '' })} className={inp}><option value="">Seçiniz</option>{SHIP_INCOTERMS.map(value => <option key={value}>{value}</option>)}</select></label>
           <label className="sm:col-span-2"><span className={lbl}>Yükleme Adresi</span><textarea aria-label="Yükleme Adresi" value={form.loadingAddress} maxLength={2000} onChange={e => setForm({ ...form, loadingAddress: e.target.value })} rows={2} className={inp} /></label>
+          <label className="min-w-0"><span className={lbl}>Yükleme Limanı</span><select value={form.loadingPort} onChange={e => setForm({ ...form, loadingPort: e.target.value })} disabled={!form.loadingCountry || !loadingPorts.length} className={inp}><option value="">{!form.loadingCountry ? 'Önce yükleme ülkesi seçin' : !loadingPorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{loadingPorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Teslim Ülkesi</span><select value={form.deliveryCountry} onChange={e => setForm({ ...form, deliveryCountry: e.target.value, dischargePort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
+          <label className="min-w-0"><span className={lbl}>Tahliye Limanı</span><select value={form.dischargePort} onChange={e => setForm({ ...form, dischargePort: e.target.value })} disabled={!form.deliveryCountry || !dischargePorts.length} className={inp}><option value="">{!form.deliveryCountry ? 'Önce teslim ülkesi seçin' : !dischargePorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{dischargePorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
+          <label className="sm:col-span-2 min-w-0"><span className={lbl}>Teslim Adresi</span><textarea aria-label="Teslim Adresi" aria-describedby="ship-rfq-delivery-address-help" value={form.deliveryAddress} maxLength={2000} onChange={e => setForm({ ...form, deliveryAddress: e.target.value })} disabled={!deliveryAddressEnabled} rows={2} className={inp + ' disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:disabled:bg-slate-800'} /><span id="ship-rfq-delivery-address-help" className="mt-1 block text-xs text-slate-500">Yalnız DAP ve DDP için etkindir. Diğer teslim şekillerine geçildiğinde teslim adresi temizlenir.</span></label>
         </div>
-        <p className="mt-2 text-xs text-slate-500">Yükleme ülkesi, teslim şekli ve yükleme adresi EXIMERA tarafından da girilir ve acenteye iletilir. Diğer liman/sefer bilgileri acente teklifinde doldurulur; teklif değerleri ortak talebi değiştirmez.</p>
+        <p className="mt-2 text-xs text-slate-500">Bu liman ve adres bilgileri acenteye talep bilgisi olarak iletilir. Limanlar seçilen ülkeye göre listelenir; katalog sefer veya hizmet uygunluğu garantisi değildir. Acentenin teklif planı ortak talebi değiştirmez.</p>
         {record && !record.routing?.loadingCountry && Boolean(record.port.country || record.port.name) && <p className="mt-2 text-xs text-slate-500">Önceki liman kaydı: {String(record.port.country || '—')} / {String(record.port.name || '—')}. Eski terminal, rıhtım ve önceki/sonraki liman bilgileri kayıtta korunur.</p>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
@@ -625,13 +632,10 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         <div id="ship-rfq-services-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">F. Talep Edilen Hizmetler</div>
         <div role="group" aria-labelledby="ship-rfq-services-heading" className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
           {serviceOptions.map(([k, v]) => (
-            <div key={k} className={cn('grid grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 rounded-lg border px-2.5 py-1.5', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
+            <label key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-2 cursor-pointer', services[k].on ? 'border-blue-300 bg-blue-50/50 dark:bg-blue-500/10 dark:border-blue-500/30' : 'border-slate-200 dark:border-slate-800')}>
               <input type="checkbox" aria-label={v} checked={services[k].on} onChange={e => setServices({ ...services, [k]: { ...services[k], on: e.target.checked } })} />
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 col-span-2 min-w-0">{v}</span>
-              <input value={services[k].quantity} onChange={e => setServices({ ...services, [k]: { ...services[k], quantity: e.target.value } })} placeholder="miktar" aria-label={`${v} miktar`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-              <input value={services[k].unit} onChange={e => setServices({ ...services, [k]: { ...services[k], unit: e.target.value } })} placeholder="birim" aria-label={`${v} birim`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-              <input value={services[k].description} onChange={e => setServices({ ...services, [k]: { ...services[k], description: e.target.value } })} placeholder="açıklama" aria-label={`${v} açıklama`} className="w-full min-w-0 px-1.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-            </div>
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 min-w-0">{v}</span>
+            </label>
           ))}
         </div>
       </div>

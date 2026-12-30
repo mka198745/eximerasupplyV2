@@ -187,6 +187,7 @@ try {
   assert.equal(await children.isVisible(), false);
   await page.getByRole("button", { name: "Yeni RFQ", exact: true }).click();
   await createSection.waitFor();
+  await children.waitFor({ state: "visible" });
   assert.equal(
     await toggle.getAttribute("aria-expanded"),
     "true",
@@ -367,29 +368,105 @@ try {
     exact: true,
   });
   assert.deepEqual(
-    await routingGroup.locator("label > span").allTextContents(),
-    ["Yükleme Ülkesi", "Teslim Şekli", "Yükleme Adresi"],
+    await routingGroup.locator("label > span:first-of-type").allTextContents(),
+    [
+      "Yükleme Ülkesi",
+      "Teslim Şekli",
+      "Yükleme Adresi",
+      "Yükleme Limanı",
+      "Teslim Ülkesi",
+      "Tahliye Limanı",
+      "Teslim Adresi",
+    ],
   );
   assert.equal(await loadingCountry.locator("option").count(), 250);
+  const loadingPort = routingGroup.getByRole("combobox", {
+    name: "Yükleme Limanı",
+    exact: true,
+  });
+  const deliveryCountry = routingGroup.getByRole("combobox", {
+    name: "Teslim Ülkesi",
+    exact: true,
+  });
+  const dischargePort = routingGroup.getByRole("combobox", {
+    name: "Tahliye Limanı",
+    exact: true,
+  });
+  const incoterm = routingGroup.getByRole("combobox", {
+    name: "Teslim Şekli",
+    exact: true,
+  });
+  const deliveryAddress = routingGroup.getByLabel("Teslim Adresi", {
+    exact: true,
+  });
+  assert.equal(await loadingPort.isDisabled(), true);
+  assert.equal(await dischargePort.isDisabled(), true);
+  assert.equal(await deliveryAddress.isDisabled(), true);
+  await loadingCountry.selectOption("AF");
+  assert.equal(await loadingPort.isDisabled(), true);
   await loadingCountry.selectOption("TR");
-  await routingGroup
-    .getByRole("combobox", { name: "Teslim Şekli", exact: true })
-    .selectOption("FOB");
+  await loadingPort.selectOption("TRMER");
+  await deliveryCountry.selectOption("NL");
+  await dischargePort.selectOption("NLRTM");
+  await loadingCountry.selectOption("NL");
+  assert.equal(await loadingPort.inputValue(), "");
+  assert.equal(await dischargePort.inputValue(), "NLRTM");
+  await loadingCountry.selectOption("TR");
+  await loadingPort.selectOption("TRMER");
+  await deliveryCountry.selectOption("DE");
+  assert.equal(await dischargePort.inputValue(), "");
+  assert.equal(await loadingPort.inputValue(), "TRMER");
+  assert(
+    (
+      await dischargePort
+        .locator("option")
+        .evaluateAll((opts) => opts.map((o) => o.value).filter(Boolean))
+    ).every((code) => code.startsWith("DE")),
+  );
+  await deliveryCountry.selectOption("NL");
+  await dischargePort.selectOption("NLRTM");
+  for (const term of [
+    "DAP",
+    "DDP",
+    "EXW",
+    "FCA",
+    "CPT",
+    "CIP",
+    "DPU",
+    "FAS",
+    "FOB",
+    "CFR",
+    "CIF",
+    "",
+  ]) {
+    await incoterm.selectOption(term);
+    assert.equal(
+      await deliveryAddress.isDisabled(),
+      !["DAP", "DDP"].includes(term),
+      term + " delivery address activity",
+    );
+  }
+  await incoterm.selectOption("DAP");
+  await deliveryAddress.fill("TEST ONLY cleared address");
+  await incoterm.selectOption("FOB");
+  assert.equal(await deliveryAddress.inputValue(), "");
+  await incoterm.selectOption("DDP");
+  await deliveryAddress.fill("TEST ONLY delivery address");
   await routingGroup
     .getByLabel("Yükleme Adresi", { exact: true })
     .fill("TEST ONLY loading address");
-  for (const label of [
-    "Gemi Adı",
-    "Yükleme Limanı",
-    "Tahliye Limanı",
-    "ETA",
-    "ETD",
-  ])
+  for (const label of ["Gemi Adı", "ETA", "ETD"])
     assert.equal(
       await createSection.getByLabel(label, { exact: true }).count(),
       0,
-      label + " moved to agency quotation",
     );
+  assert.equal(
+    await serviceGroup
+      .locator('input:not([type="checkbox"]),select,textarea')
+      .count(),
+    0,
+    "Only service selections remain",
+  );
   for (const label of requestedServiceLabels)
     await serviceGroup
       .getByRole("checkbox", { name: label, exact: true })
@@ -418,15 +495,6 @@ try {
     true,
   );
   await page.keyboard.press("Space");
-  await page
-    .getByLabel("İç Nakliye (Pre-Carriage) miktar", { exact: true })
-    .fill("3");
-  await page
-    .getByLabel("İç Nakliye (Pre-Carriage) birim", { exact: true })
-    .fill("TEST");
-  await page
-    .getByLabel("İç Nakliye (Pre-Carriage) açıklama", { exact: true })
-    .fill("TEST ONLY service");
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await dateField.scrollIntoViewIfNeeded();
@@ -461,6 +529,10 @@ try {
       containerType,
       containerCount,
       loadingCountry,
+      loadingPort,
+      deliveryCountry,
+      dischargePort,
+      deliveryAddress,
     ]) {
       await field.scrollIntoViewIfNeeded();
       const fieldBox = await field.boundingBox();
@@ -517,15 +589,7 @@ try {
       key + " removed from new admin form payload",
     );
 
-  for (const key of [
-    "vesselName",
-    "imo",
-    "loadingPort",
-    "deliveryCountry",
-    "dischargePort",
-    "eta",
-    "etd",
-  ])
+  for (const key of ["vesselName", "imo", "eta", "etd"])
     assert(
       !Object.hasOwn(captured[0], key),
       key + " is not authored by admin create form",
@@ -541,8 +605,12 @@ try {
   assert.deepEqual(captured[0].containerFeatures, ["food_grade"]);
   for (const [key, value] of Object.entries({
     loadingCountry: "TR",
-    incoterm: "FOB",
+    incoterm: "DDP",
     loadingAddress: "TEST ONLY loading address",
+    loadingPort: "TRMER",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
+    deliveryAddress: "TEST ONLY delivery address",
   }))
     assert.equal(
       captured[0][key],
@@ -562,9 +630,12 @@ try {
       "all_in_one_freight_excl_customs",
     ],
   );
-  assert.equal(captured[0].services[0].quantity, "3");
-  assert.equal(captured[0].services[0].unit, "TEST");
-  assert.equal(captured[0].services[0].description, "TEST ONLY service");
+  for (const service of captured[0].services)
+    assert.deepEqual(
+      Object.keys(service).sort(),
+      ["required", "serviceKey"],
+      "New service selections omit removed metadata",
+    );
   assert.equal(
     await containerCount.inputValue(),
     "3",
@@ -594,6 +665,11 @@ try {
     "Cancel resets selected services",
   );
   assert.equal(await loadingCountry.inputValue(), "");
+  assert.equal(await loadingPort.isDisabled(), true);
+  assert.equal(await deliveryCountry.inputValue(), "");
+  assert.equal(await dischargePort.isDisabled(), true);
+  assert.equal(await deliveryAddress.inputValue(), "");
+  assert.equal(await deliveryAddress.isDisabled(), true);
   // Simulated 201 verifies success navigation/refresh without writing preview data.
   const mockSuccess = async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -784,7 +860,7 @@ try {
   );
   assert.equal(mockedWrites.length, 2);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has three; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; only three shared routing inputs remain in admin, 249 countries, vessel and remaining port fields moved to agency quotation; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has three; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; seven admin routing inputs, country-filtered port resets, DAP/DDP-only delivery address and stale address clearing, 249 countries; vessel and remaining schedule fields stay with agency quotation; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

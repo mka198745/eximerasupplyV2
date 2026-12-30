@@ -1,5 +1,7 @@
 # Teklif aşamasında acente gemi / liman planı
 
+> Sonraki güncelleme: Adminin rota girişleri Yükleme Limanı / Teslim Ülkesi / Tahliye Limanı ile genişletildi; DAP/DDP için Teslim Adresi eklendi. F bölümünde yalnız hizmet seçimi kaldı. Güncel davranış: [RFQ Liman ve Teslim Adresi](GEMI-ACENTESI-RFQ-TESLIM-ADRESI.md). Aşağıdaki önceki alan sahipliği açıklamaları bu değişiklikle birlikte değerlendirilmelidir.
+
 ## Alan sahipliği ve kullanıcı akışı
 
 - Admin → Gemi Acentesi → Fiyat Teklifi Yönetimi → Fiyat Teklifi Oluştur:

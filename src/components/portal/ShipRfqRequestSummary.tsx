@@ -7,7 +7,11 @@ import {
   SHIP_RFQ_OPERATION_TYPES,
   SHIP_RFQ_PRIORITY_LABELS,
 } from "../../shared/shipRfqLabels";
-import { SHIP_COUNTRIES } from "../../shared/shipRfqRouting";
+import {
+  SHIP_COUNTRIES,
+  portsForCountry,
+  supportsShipDeliveryAddress,
+} from "../../shared/shipRfqRouting";
 import { SHIP_SERVICE_LABELS } from "../../shared/shipRfqServices";
 
 /** Agency-visible request fields only. Never spread internal RFQ/customer data. */
@@ -27,6 +31,10 @@ export interface ShipRfqRequestData {
     loadingCountry?: string | null;
     incoterm?: string | null;
     loadingAddress?: string | null;
+    loadingPort?: string | null;
+    deliveryCountry?: string | null;
+    dischargePort?: string | null;
+    deliveryAddress?: string | null;
   };
   cargo: {
     description?: string | null;
@@ -49,6 +57,10 @@ export interface ShipRfqRequestData {
 }
 const labelFor = (labels: Record<string, string>, key?: string | null) =>
   key ? (Object.hasOwn(labels, key) ? labels[key] : key) : "—";
+const portLabel = (country?: string | null, code?: string | null) =>
+  code
+    ? `${portsForCountry(country || "").find(([key]) => key === code)?.[1] || code} (${code})`
+    : "—";
 const operationLabels = Object.fromEntries(SHIP_RFQ_OPERATION_TYPES);
 const typeLabels = Object.fromEntries(SHIP_CONTAINER_TYPES);
 const featureLabels = Object.fromEntries(SHIP_CONTAINER_FEATURES);
@@ -195,6 +207,33 @@ export function ShipRfqRequestSummary({
           <Field
             label="Yükleme Adresi"
             value={detail.routing?.loadingAddress}
+            wide
+          />
+          <Field
+            label="Yükleme Limanı"
+            value={portLabel(
+              detail.routing?.loadingCountry,
+              detail.routing?.loadingPort,
+            )}
+          />
+          <Field
+            label="Teslim Ülkesi"
+            value={labelFor(SHIP_COUNTRIES, detail.routing?.deliveryCountry)}
+          />
+          <Field
+            label="Tahliye Limanı"
+            value={portLabel(
+              detail.routing?.deliveryCountry,
+              detail.routing?.dischargePort,
+            )}
+          />
+          <Field
+            label="Teslim Adresi"
+            value={
+              supportsShipDeliveryAddress(detail.routing?.incoterm)
+                ? detail.routing?.deliveryAddress
+                : "Bu teslim şeklinde kullanılmaz"
+            }
             wide
           />
         </dl>

@@ -25,7 +25,7 @@ import { sendToEmails, smtpStatus } from './mailer';
 import { isAdminMode, resolveAdminSession } from './adminAuth';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../shared/shipRfqContainers';
 import { ALL_SHIP_SERVICES } from '../shared/shipRfqServices';
-import { SHIP_COUNTRIES, SHIP_INCOTERMS, SHIP_RFQ_ROUTE_FIELDS, portsForCountry, isRfqLocalDateTime } from '../shared/shipRfqRouting';
+import { SHIP_COUNTRIES, SHIP_INCOTERMS, SHIP_RFQ_ROUTE_FIELDS, portsForCountry, isRfqLocalDateTime, supportsShipDeliveryAddress } from '../shared/shipRfqRouting';
 import { readShipQuotationTransport, validateShipQuotationTransport } from '../shared/shipQuotationTransport';
 
 export const SHIP_ROLES = new Set([
@@ -482,6 +482,9 @@ function parseRfqRouting(b: Record<string, unknown>, res: Response, previous: Re
   if (Object.hasOwn(b, 'incoterm') && routing.incoterm && !SHIP_INCOTERMS.includes(routing.incoterm)) {
     res.status(400).json({ error: 'Geçerli bir teslim şekli seçin.' }); return;
   }
+  if (routing.deliveryAddress && !supportsShipDeliveryAddress(routing.incoterm)) {
+    res.status(400).json({ error: 'Teslim adresi yalnız DAP veya DDP teslim şeklinde girilebilir.' }); return;
+  }
   for (const key of ['freeStorageEntry', 'instructionsCutOff', 'customsCutOff']) {
     if (Object.hasOwn(b, key) && routing[key] && !isRfqLocalDateTime(routing[key])) {
       res.status(400).json({ error: 'Giriş ve cut off alanlarında geçerli yerel tarih ve saat kullanın.' }); return;
@@ -590,7 +593,7 @@ shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
   const id = String(req.params.id);
   const current = await db.db.prepare('SELECT * FROM ship_rfqs WHERE id=? AND deleted_at IS NULL').get(id) as Record<string, unknown> | undefined;
   if (!current) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
-  const b = req.body;
+  let b = req.body;
   if (!b || typeof b !== 'object' || Array.isArray(b) || Object.keys(b).some(key =>
     !['expectedVersion', 'services', ...RFQ_EDIT_FIELDS.map(([key]) => key)].includes(key))) {
     res.status(400).json({ error: 'Geçersiz düzenleme alanı.' }); return;
@@ -600,6 +603,8 @@ shipRouter.patch('/rfqs/:id', requireInternal, async (req, res) => {
   if (typeof b.expectedVersion !== 'string' || b.expectedVersion !== version) {
     res.status(409).json({ error: 'Talep değişmiş olabilir. Güncel bilgileri yeniden açın.' }); return;
   }
+  // Explicitly leaving DAP/DDP clears an address that no longer applies.
+  if (Object.hasOwn(b, 'incoterm') && !supportsShipDeliveryAddress(b.incoterm) && !Object.hasOwn(b, 'deliveryAddress')) b = { ...b, deliveryAddress: null };
   const validNumber = (value: unknown) => value == null || value === '' ||
     ((typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)));
   for (const [key, , max] of RFQ_EDIT_FIELDS) {

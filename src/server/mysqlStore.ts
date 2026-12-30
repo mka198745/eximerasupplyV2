@@ -125,7 +125,7 @@ export class MySQLStore {
         vessel_name VARCHAR(120) NULL, imo VARCHAR(20) NULL, mmsi VARCHAR(20) NULL, vessel_type VARCHAR(60) NULL, flag VARCHAR(60) NULL,
         loa DOUBLE NULL, beam DOUBLE NULL, draft DOUBLE NULL, gt DOUBLE NULL, dwt DOUBLE NULL, call_sign VARCHAR(20) NULL,
         port_country VARCHAR(80) NULL, port_name VARCHAR(120) NULL, terminal VARCHAR(120) NULL, berth VARCHAR(60) NULL,
-        loading_country VARCHAR(2) NULL, incoterm VARCHAR(3) NULL, loading_address TEXT NULL, loading_port VARCHAR(5) NULL, transshipment_port VARCHAR(120) NULL, delivery_country VARCHAR(2) NULL, discharge_port VARCHAR(5) NULL, vessel_voyage VARCHAR(200) NULL, free_storage_entry VARCHAR(19) NULL, instructions_cut_off VARCHAR(19) NULL, customs_cut_off VARCHAR(19) NULL,
+        loading_country VARCHAR(2) NULL, incoterm VARCHAR(3) NULL, loading_address TEXT NULL, delivery_address TEXT NULL, loading_port VARCHAR(5) NULL, transshipment_port VARCHAR(120) NULL, delivery_country VARCHAR(2) NULL, discharge_port VARCHAR(5) NULL, vessel_voyage VARCHAR(200) NULL, free_storage_entry VARCHAR(19) NULL, instructions_cut_off VARCHAR(19) NULL, customs_cut_off VARCHAR(19) NULL,
         eta VARCHAR(30) NULL, etd VARCHAR(30) NULL, prev_port VARCHAR(120) NULL, next_port VARCHAR(120) NULL,
         cargo_desc TEXT NULL, commodity VARCHAR(120) NULL, hs_code VARCHAR(30) NULL, quantity DOUBLE NULL, unit VARCHAR(20) NULL,
         weight DOUBLE NULL, volume DOUBLE NULL, package_type VARCHAR(60) NULL, dangerous_goods VARCHAR(5) NOT NULL DEFAULT '',
@@ -432,6 +432,7 @@ export class MySQLStore {
     await this.ensureColumn('ship_rfqs', 'loading_country', 'loading_country VARCHAR(2) NULL');
     await this.ensureColumn('ship_rfqs', 'incoterm', 'incoterm VARCHAR(3) NULL');
     await this.ensureColumn('ship_rfqs', 'loading_address', 'loading_address TEXT NULL');
+    await this.ensureColumn('ship_rfqs', 'delivery_address', 'delivery_address TEXT NULL');
     await this.ensureColumn('ship_rfqs', 'loading_port', 'loading_port VARCHAR(5) NULL');
     await this.ensureColumn('ship_rfqs', 'transshipment_port', 'transshipment_port VARCHAR(120) NULL');
     await this.ensureColumn('ship_rfqs', 'delivery_country', 'delivery_country VARCHAR(2) NULL');

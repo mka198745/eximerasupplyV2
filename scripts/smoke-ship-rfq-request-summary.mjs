@@ -54,8 +54,12 @@ try {
     ],
     routing: {
       loadingCountry: "TR",
-      incoterm: "FOB",
+      incoterm: "DDP",
       loadingAddress: "TEST ONLY ADMIN ADDRESS\nSecond line",
+      loadingPort: "TRMER",
+      deliveryCountry: "NL",
+      dischargePort: "NLRTM",
+      deliveryAddress: "TEST ONLY ADMIN DELIVERY ADDRESS",
     },
     cargo: {
       description: "TEST ONLY ADMIN CARGO",
@@ -218,10 +222,23 @@ try {
     exact: true,
   });
   assert.equal(await field(routing, "Yükleme Ülkesi").textContent(), "Türkiye");
-  assert.equal(await field(routing, "Teslim Şekli").textContent(), "FOB");
+  assert.equal(await field(routing, "Teslim Şekli").textContent(), "DDP");
   assert.equal(
     await field(routing, "Yükleme Adresi").textContent(),
     detail.routing.loadingAddress,
+  );
+  assert.equal(
+    await field(routing, "Yükleme Limanı").textContent(),
+    "Mersin (TRMER)",
+  );
+  assert.equal(await field(routing, "Teslim Ülkesi").textContent(), "Hollanda");
+  assert.equal(
+    await field(routing, "Tahliye Limanı").textContent(),
+    "Rotterdam (NLRTM)",
+  );
+  assert.equal(
+    await field(routing, "Teslim Adresi").textContent(),
+    detail.routing.deliveryAddress,
   );
   const cargo = summary.getByRole("region", {
     name: "E. Yük Bilgileri",
@@ -242,14 +259,12 @@ try {
     name: "F. Talep Edilen Hizmetler",
     exact: true,
   });
-  const freight = services
-    .getByRole("listitem")
-    .filter({
-      has: page.getByRole("heading", {
-        name: "Temel Deniz Navlunu (Base Freight)",
-        exact: true,
-      }),
-    });
+  const freight = services.getByRole("listitem").filter({
+    has: page.getByRole("heading", {
+      name: "Temel Deniz Navlunu (Base Freight)",
+      exact: true,
+    }),
+  });
   assert.equal(await field(freight, "Miktar").textContent(), "0");
   assert.equal(
     await field(freight, "Birim").textContent(),

@@ -193,7 +193,12 @@ try {
         containerCount: Number(body.containerCount),
         containerFeatures: body.containerFeatures,
         services: body.services,
-        routing: { ...saved.routing, loadingAddress: body.loadingAddress },
+        routing: {
+          ...saved.routing,
+          loadingAddress: body.loadingAddress,
+          incoterm: body.incoterm,
+          deliveryAddress: body.deliveryAddress,
+        },
         editVersion: "2026-01-02T00:00:00.000Z",
       };
       return json(route, 200, {
@@ -302,14 +307,28 @@ try {
   assert.equal(
     await page
       .getByRole("combobox", { name: "Yükleme Limanı", exact: true })
-      .count(),
-    0,
+      .inputValue(),
+    "TRMER",
   );
   await loadingAddress.fill("TEST ONLY updated address");
   await page
     .getByLabel("Gıda taşımacılığına uygunluk", { exact: true })
     .check();
-  await page.getByLabel("Port Agency miktar", { exact: true }).fill("3");
+  assert.equal(
+    await page.getByLabel("Port Agency miktar", { exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await page.getByLabel("Teslim Adresi", { exact: true }).isDisabled(),
+    true,
+  );
+  await page
+    .getByRole("combobox", { name: "Teslim Şekli", exact: true })
+    .selectOption("DAP");
+  const deliveryAddress = page.getByLabel("Teslim Adresi", { exact: true });
+  assert.equal(await deliveryAddress.isDisabled(), false);
+  await deliveryAddress.fill("TEST ONLY edited delivery address");
+
   await page
     .getByRole("checkbox", { name: "İç Nakliye (Pre-Carriage)", exact: true })
     .check();
@@ -357,9 +376,25 @@ try {
     );
 
   assert.equal(patches[0].loadingAddress, "TEST ONLY updated address");
+  assert.equal(patches[0].incoterm, "DAP");
+  assert.equal(patches[0].deliveryAddress, "TEST ONLY edited delivery address");
   assert(
     !Object.hasOwn(patches[0], "loadingPort"),
     "Historical loading port is preserved",
+  );
+  const legacyService = patches[0].services.find(
+    (service) => service.serviceKey === "port_agency",
+  );
+  assert.equal(legacyService.quantity, "2");
+  assert.equal(legacyService.unit, "TEST");
+  assert.equal(legacyService.description, "TEST SERVICE");
+  assert.deepEqual(
+    Object.keys(
+      patches[0].services.find(
+        (service) => service.serviceKey === "pre_carriage",
+      ),
+    ).sort(),
+    ["required", "serviceKey"],
   );
   assert.equal(patches[0].containerCount, "3");
   assert.deepEqual(patches[0].containerFeatures, ["ventilation", "food_grade"]);
@@ -395,6 +430,10 @@ try {
   await heading.waitFor();
   assert.equal(await title.inputValue(), "TEST ONLY edited request");
   assert.equal(await loadingAddress.inputValue(), "TEST ONLY updated address");
+  assert.equal(
+    await deliveryAddress.inputValue(),
+    "TEST ONLY edited delivery address",
+  );
   assert.equal(await title.isDisabled(), true);
   await page.getByRole("button", { name: "Düzenle", exact: true }).click();
   await title.fill("TEST ONLY discard");

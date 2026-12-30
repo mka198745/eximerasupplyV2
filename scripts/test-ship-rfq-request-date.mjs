@@ -695,6 +695,7 @@ try {
     loadingCountry: "TR",
     incoterm: "FOB",
     loadingAddress: "TEST ONLY loading address",
+    deliveryAddress: null,
     loadingPort: "TRMER",
     transshipmentPort: "TEST ONLY transshipment",
     deliveryCountry: "NL",
@@ -834,7 +835,7 @@ try {
   const oldAfter = await request("/rfqs/" + oldRoute.id);
   assert.deepEqual(oldAfter.port, oldDetail.port);
   console.log(
-    "PASS RFQ routing: additive legacy migration; 13 fields persisted/read/edited; country-port pair validation, country switch + empty reset; old operation aliases aligned, unrelated/legacy fields preserved; invalid local dates and countries rejected without writes. TEST ONLY isolated DB.",
+    "PASS RFQ routing: additive legacy migration; routing fields persisted/read/edited; country-port pair validation, country switch + empty reset; old operation aliases aligned, unrelated/legacy fields preserved; invalid local dates and countries rejected without writes. TEST ONLY isolated DB.",
   );
   await request("/reservations", "GET", undefined, "none", 401);
   await request("/reservations", "GET", undefined, "agency", 403);
@@ -972,8 +973,12 @@ try {
     containerCount: 3,
     containerFeatures: ["ventilation", "food_grade", "genset"],
     loadingCountry: "TR",
-    incoterm: "FOB",
+    incoterm: "DAP",
     loadingAddress: "TEST ONLY loading address\nSecond line",
+    loadingPort: "TRMER",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
+    deliveryAddress: "TEST ONLY public delivery address",
     cargoDesc: "TEST ONLY cargo",
     hsCode: "TEST ONLY HS",
     quantity: 12,
@@ -1047,6 +1052,115 @@ try {
     .run("TEST_ONLY_VISIBLE_ASSIGNMENT");
   console.log(
     "PASS complete admin RFQ visibility: all shareable general/container/routing/cargo/service/note fields match assigned agency GET; private customer and competitor/internal fields excluded; unauthenticated 401, unassigned 404, agency RFQ write 403. TEST ONLY temporary DB.",
+  );
+  // TEST ONLY DAP/DDP delivery address + selection-only admin service contract.
+  const addressInput = {
+    title: "TEST ONLY delivery address",
+    loadingCountry: "TR",
+    loadingPort: "TRMER",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
+    incoterm: "DAP",
+    deliveryAddress: "TEST ONLY delivery address\nSecond line",
+    services: [{ serviceKey: "base_freight" }],
+  };
+  const addressCreated = await request(
+    "/rfqs",
+    "POST",
+    addressInput,
+    "admin",
+    201,
+  );
+  const addressPath = "/rfqs/" + addressCreated.id;
+  let addressDetail = await request(addressPath);
+  assert.equal(
+    addressDetail.routing.deliveryAddress,
+    addressInput.deliveryAddress,
+  );
+  assert.equal(addressDetail.routing.loadingPort, "TRMER");
+  assert.equal(addressDetail.routing.dischargePort, "NLRTM");
+  assert.equal(addressDetail.services[0].quantity, null);
+  assert.equal(addressDetail.services[0].unit, null);
+  assert.equal(addressDetail.services[0].description, null);
+  for (const bad of [
+    { deliveryAddress: {} },
+    { deliveryAddress: "x".repeat(2001) },
+    { incoterm: "FOB", deliveryAddress: "TEST ONLY invalid address" },
+    { incoterm: "EXW", deliveryAddress: "TEST ONLY invalid address" },
+  ]) {
+    const before = JSON.stringify(
+      ship.db
+        .prepare("SELECT * FROM ship_rfqs WHERE id=?")
+        .get(addressCreated.id),
+    );
+    await request(
+      addressPath,
+      "PATCH",
+      { expectedVersion: addressDetail.editVersion, ...bad },
+      "admin",
+      400,
+    );
+    assert.equal(
+      JSON.stringify(
+        ship.db
+          .prepare("SELECT * FROM ship_rfqs WHERE id=?")
+          .get(addressCreated.id),
+      ),
+      before,
+    );
+    await request("/rfqs", "POST", { ...addressInput, ...bad }, "admin", 400);
+  }
+  for (const incoterm of ["DAP", "DDP"]) {
+    await request(addressPath, "PATCH", {
+      expectedVersion: addressDetail.editVersion,
+      incoterm,
+    });
+    addressDetail = await request(addressPath);
+    assert.equal(
+      addressDetail.routing.deliveryAddress,
+      addressInput.deliveryAddress,
+      "Supported Incoterms preserve omitted delivery address",
+    );
+  }
+  await request(addressPath, "PATCH", {
+    expectedVersion: addressDetail.editVersion,
+    incoterm: "FOB",
+  });
+  addressDetail = await request(addressPath);
+  assert.equal(
+    addressDetail.routing.deliveryAddress,
+    null,
+    "Leaving DAP/DDP clears inapplicable address even if omitted by client",
+  );
+  for (const incoterm of [
+    "EXW",
+    "FCA",
+    "CPT",
+    "CIP",
+    "DPU",
+    "FAS",
+    "FOB",
+    "CFR",
+    "CIF",
+    "",
+  ])
+    await request("/rfqs", "POST", { ...addressInput, incoterm }, "admin", 400);
+  await request(addressPath, "PATCH", {
+    expectedVersion: addressDetail.editVersion,
+    incoterm: "DDP",
+    deliveryAddress: "TEST ONLY changed address",
+  });
+  addressDetail = await request(addressPath);
+  await request(addressPath, "PATCH", {
+    expectedVersion: addressDetail.editVersion,
+    title: "TEST ONLY unrelated change",
+  });
+  assert.equal(
+    (await request(addressPath)).routing.deliveryAddress,
+    "TEST ONLY changed address",
+  );
+  console.log(
+    "PASS delivery address: additive route field, DAP/DDP create/read/edit + unrelated PATCH preservation; unsupported Incoterm/type/length rejected before writes; leaving DAP/DDP clears stale address; selected-only new services store null metadata. TEST ONLY isolated DB.",
   );
   const legacyDetail = await request("/rfqs/legacy-test");
   assert(

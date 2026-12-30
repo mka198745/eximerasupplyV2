@@ -44,6 +44,9 @@ try {
     loadingCountry: "TR",
     incoterm: "FOB",
     loadingAddress: "TEST ONLY EXIMERA address",
+    loadingPort: "TRMER",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
   };
   const detail = {
     id: "TEST_ONLY_RFQ_TRANSPORT",
@@ -237,6 +240,18 @@ try {
   assert.equal(
     await form.getByLabel("Yükleme Adresi", { exact: true }).inputValue(),
     shared.loadingAddress,
+  );
+  assert.equal(
+    await form.getByLabel("Yükleme Limanı", { exact: true }).inputValue(),
+    "TRMER",
+  );
+  assert.equal(
+    await form.getByLabel("Teslim Ülkesi", { exact: true }).inputValue(),
+    "NL",
+  );
+  assert.equal(
+    await form.getByLabel("Tahliye Limanı", { exact: true }).inputValue(),
+    "NLRTM",
   );
   const loadingCountry = form.getByLabel("Yükleme Ülkesi", { exact: true });
   const loadingPort = form.getByLabel("Yükleme Limanı", { exact: true });
@@ -464,7 +479,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills all 22 vessel/port fields; three admin defaults synchronized but RFQ unchanged; country-filtered ports and independent resets; 1440/768/390 control fit; numeric validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills all 22 vessel/port fields; admin country/port/address defaults synchronized but RFQ unchanged; country-filtered ports and independent resets; 1440/768/390 control fit; numeric validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

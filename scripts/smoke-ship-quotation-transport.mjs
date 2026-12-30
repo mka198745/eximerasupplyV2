@@ -249,6 +249,45 @@ try {
     exact: true,
   });
   await form.waitFor();
+  const summary = page.getByRole("group", {
+    name: "Güncel teklif gemi ve liman planı",
+    exact: true,
+  });
+  const assertSummary = async (expected) => {
+    await summary.waitFor();
+    assert.deepEqual(
+      await summary.locator("dt").allTextContents(),
+      FORM_FIELDS.map(([, label]) => label),
+      "Summary uses exactly the current form labels/order",
+    );
+    await summary
+      .getByRole("region", { name: "C. Gemi Bilgileri", exact: true })
+      .waitFor();
+    await summary
+      .getByRole("region", { name: "D. Liman Bilgileri", exact: true })
+      .waitFor();
+    for (const [key, label] of FORM_FIELDS) {
+      const field = summary
+        .locator("dl > div")
+        .filter({ has: page.locator("dt").getByText(label, { exact: true }) })
+        .locator("dd");
+      assert.equal(
+        await field.textContent(),
+        expected[key] || "—",
+        "Persisted summary value: " + label,
+      );
+    }
+    assert.equal(
+      await summary.locator("input,select,textarea,button,img,script").count(),
+      0,
+      "Summary is read-only and safe text",
+    );
+  };
+  const reopenDetail = async () => {
+    await page.getByRole("button", { name: "← Geri", exact: true }).click();
+    await page.getByText(detail.rfqNo, { exact: true }).click();
+  };
+
   for (const label of [
     "Yükleme Ülkesi",
     "Teslim Şekli",
@@ -426,6 +465,7 @@ try {
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .waitFor();
   assert.deepEqual(posts[0].transportPlan, plan);
+  await assertSummary(plan);
   assert.equal(posts[0].items.length, 1);
   assert.equal(posts[0].items[0].quantity, 1);
   assert.equal(posts[0].items[0].unitPrice, 120);
@@ -457,12 +497,27 @@ try {
     await form.getByLabel("Gemi Adı", { exact: true }).inputValue(),
     "TEST ONLY preserved after error",
   );
+  await assertSummary(plan); // Unsaved/erroring edits must not leak into the saved summary.
   apiError = false;
   await form.getByLabel("Gemi Adı", { exact: true }).fill(plan.vesselName);
+  Object.assign(plan, {
+    voyageNumber: "TEST_ONLY_SUBMITTED_SEFER",
+    buildYear: "2021",
+    eta: "2028-03-03T14:30",
+  });
+  for (const key of ["voyageNumber", "buildYear", "eta"]) {
+    const label = FORM_FIELDS.find(([name]) => name === key)[1];
+    await form.getByLabel(label, { exact: true }).fill(plan[key]);
+  }
+
   await page
     .getByRole("button", { name: "Teklifi Gönder", exact: true })
     .click();
   await page.getByRole("button", { name: "Revize Et", exact: true }).waitFor();
+  await assertSummary(plan); // Refresh after PATCH + submit uses the just-saved values.
+  await reopenDetail();
+  await assertSummary(plan); // The same values survive leaving/reopening the request.
+
   await page.getByRole("button", { name: "Revize Et", exact: true }).click();
   await form.waitFor();
   assert.equal(
@@ -479,6 +534,7 @@ try {
     .fill("TEST ONLY cancelled");
   await page.getByRole("button", { name: "Vazgeç", exact: true }).click();
   assert.equal(mutations.length, beforeCancel);
+  await assertSummary(plan);
   // TEST ONLY old draft with hidden vessel data and non-unit quantity.
   Object.assign(plan, {
     vesselType: "TEST_ONLY_LEGACY_TYPE",
@@ -488,6 +544,7 @@ try {
     gt: "1200",
     dwt: "2400",
     vesselVoyage: "TEST_ONLY_OLD_COMBINED",
+    transshipmentPort: "TEST_ONLY_OLD_TRANSSHIPMENT",
   });
   own.transportPlan = { ...plan };
   own.items = [
@@ -546,6 +603,7 @@ try {
     "port_agency",
     "Unchanged legacy key is preserved on save",
   );
+  await assertSummary(plan);
   assert.equal(patches.at(-1).items[0].quantity, 3);
   assert.equal(patches.at(-1).items[0].unitPrice, 25);
   assert.equal(
@@ -612,6 +670,15 @@ try {
   await row.getByText(plan.loadingAddress, { exact: true }).first().waitFor();
   await row.getByText(plan.voyageNumber, { exact: true }).first().waitFor();
   await row.getByText(plan.buildYear, { exact: true }).first().waitFor();
+  await row
+    .getByText("TEST_ONLY_LEGACY_TYPE", { exact: true })
+    .first()
+    .waitFor();
+  await row
+    .getByText("TEST_ONLY_OLD_COMBINED", { exact: true })
+    .first()
+    .waitFor();
+
   const beforeReservations = mutations.length;
   await admin
     .locator("#wxm-ship-submenu")
@@ -637,6 +704,47 @@ try {
     beforeReservations,
     "Reservations only reads the accepted TEST ONLY quotation plan",
   );
+  // Historical missing/empty snapshots must not substitute shared RFQ routing.
+  const summaryPanel = page
+    .getByRole("heading", {
+      name: "Teklifinizdeki Gemi ve Liman Planı",
+      exact: true,
+    })
+    .locator("..");
+  own.transportPlan = null;
+  await reopenDetail();
+  await summaryPanel
+    .getByText("Bu teklif için acente gemi/liman planı girilmemiş.", {
+      exact: true,
+    })
+    .waitFor();
+  assert.equal(await summary.count(), 0);
+  own.transportPlan = newShipQuotationTransport();
+  await reopenDetail();
+  await assertSummary(own.transportPlan);
+  own.transportPlan = {
+    ...newShipQuotationTransport(),
+    vesselName: "TEST ONLY <img src=x onerror=alert(1)>",
+    voyageNumber: "TEST_ONLY_" + "x".repeat(80),
+  };
+  await reopenDetail();
+  await assertSummary(own.transportPlan);
+  for (const width of [1440, 768, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await summary.scrollIntoViewIfNeeded();
+    assert.equal(
+      await summary.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return (
+          box.x >= 0 &&
+          box.right <= innerWidth &&
+          el.scrollWidth <= el.clientWidth + 1
+        );
+      }),
+      true,
+      "Current summary fits " + width,
+    );
+  }
   const beforeDefaultCases = mutations.length;
   const requested = (key) => ({
     serviceKey: key,
@@ -674,7 +782,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden only in agency summary; null/blank/XSS/long-word/responsive cases; full admin historical snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

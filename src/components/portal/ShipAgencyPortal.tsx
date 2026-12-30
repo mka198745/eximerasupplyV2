@@ -561,7 +561,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
 
         </div>
 
-        {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} /></div>}
+        {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} variant="current" /></div>}
         {canQuote && !['awarded', 'cancelled', 'rejected', 'expired'].includes(detail.status) && (
           <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex items-center justify-between mb-2">

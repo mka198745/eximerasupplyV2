@@ -18,29 +18,65 @@ import {
 
 export function ShipQuotationTransportSummary({
   value,
+  variant = "full",
 }: {
   value?: ShipQuotationTransport | null;
+  variant?: "current" | "full";
 }) {
+  const id = useId();
   if (!value)
     return (
       <p className="text-xs text-slate-500">
         Bu teklif için acente gemi/liman planı girilmemiş.
       </p>
     );
-  return (
+  const plan = value;
+  const fields = (
+    definitions: readonly (readonly [ShipTransportKey, string, number])[],
+  ) => (
     <dl className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs min-w-0">
-      {[...SHIP_QUOTE_VESSEL_FIELDS, ...SHIP_QUOTE_ROUTE_FIELDS].map(
-        ([key, label]) => (
-          <div key={key} className="min-w-0 break-words">
-            <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
-            <dd className="whitespace-pre-wrap text-slate-800 dark:text-slate-200">
-              {value[key] ? shipTransportLabel(key, value[key]) : "—"}
-            </dd>
-          </div>
-        ),
-      )}
+      {definitions.map(([key, label]) => (
+        <div key={key} className="min-w-0 [overflow-wrap:anywhere]">
+          <dt className="text-slate-500 dark:text-slate-400">{label}</dt>
+          <dd className="whitespace-pre-wrap text-slate-800 dark:text-slate-200">
+            {plan[key] ? shipTransportLabel(key, plan[key]) : "—"}
+          </dd>
+        </div>
+      ))}
     </dl>
   );
+  // Agency summary follows the current form; full historical snapshots remain
+  // available to the existing admin comparison/reservations and legacy RFQ view.
+  if (variant === "current")
+    return (
+      <div
+        role="group"
+        aria-label="Güncel teklif gemi ve liman planı"
+        className="min-w-0 space-y-4"
+      >
+        {(
+          [
+            ["vessel", "C. Gemi Bilgileri", SHIP_QUOTE_VESSEL_FORM_FIELDS],
+            ["routing", "D. Liman Bilgileri", SHIP_QUOTE_ROUTE_FORM_FIELDS],
+          ] as const
+        ).map(([key, title, definitions]) => (
+          <section
+            key={key}
+            aria-labelledby={`${id}-${key}`}
+            className="min-w-0 space-y-2"
+          >
+            <h5
+              id={`${id}-${key}`}
+              className="text-xs font-bold uppercase text-slate-600 dark:text-slate-400"
+            >
+              {title}
+            </h5>
+            {fields(definitions)}
+          </section>
+        ))}
+      </div>
+    );
+  return fields([...SHIP_QUOTE_VESSEL_FIELDS, ...SHIP_QUOTE_ROUTE_FIELDS]);
 }
 
 export function ShipQuotationTransportForm({

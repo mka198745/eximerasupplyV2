@@ -12,7 +12,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
   X, Check, ChevronLeft, ChevronRight, KeyRound, AlertTriangle, Send, Trophy, ClipboardList,
-  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, MessageSquare, Mail, Radar, Eye,
+  Clock, CopyPlus, Files, Download, Paperclip, Wallet, Trash2, Bell, Mail, Radar, Eye,
 } from 'lucide-react';
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
@@ -39,17 +39,13 @@ interface AuditEntry { id: string; action: string; agencyName: string | null; ac
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', published: 'Yayınlandı', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
 const OP_STATUS_LABELS: Record<string, string> = { created: 'Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamam', arrival: 'Gemi Varışı', pilot_boarding: 'Kılavuz/Rıhtım', berthing: 'Yanaşma', cargo_started: 'Yük Başladı', cargo_completed: 'Yük Bitti', documentation_completed: 'Dokümantasyon Tamam', unberthing: 'Sözme', departure: 'Ayrılış', final_accounts: 'Final Hesaplar', settlement: 'Mutabakat', closed: 'Kapandı', cancelled: 'İptal' };
+// Admin detail actions only; labels above still render historical stages/timeline.
+const ADMIN_OP_REMOVED_STATUSES = new Set(['pre_arrival', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'unberthing']);
+const ADMIN_OP_STATUS_OPTIONS = Object.entries(OP_STATUS_LABELS).filter(([status]) => !ADMIN_OP_REMOVED_STATUSES.has(status));
 const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
   ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
 ];
-const PORT_CALL_EVENTS: [string, string][] = [
-  ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
-  ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
-  ['cargo_commenced', 'Yük Başladı'], ['cargo_completed', 'Yük Bitti'], ['last_line', 'Son Halat'],
-  ['pilot_away', 'Pilot Ayrıldı'], ['sailing', 'Gemi Ayrıldı (Sailing)'],
-];
-const PORT_CALL_EVENT_KEYS = new Set(PORT_CALL_EVENTS.map(([k]) => k));
 const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
 const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
 const SHIP_DOC_CATEGORIES: [string, string][] = [
@@ -1246,60 +1242,6 @@ function NotificationsModal({ onClose, flash }: { onClose: () => void; flash: (m
   );
 }
 
-function MessagesCard({ context, contextId, agencies, title, flash }: {
-  context: string; contextId: string; agencies?: { agencyId: string; name: string }[];
-  title?: string; flash: (m: string, err?: boolean) => void;
-}) {
-  const [agencyId, setAgencyId] = useState(agencies && agencies.length ? agencies[0].agencyId : '');
-  const [thread, setThread] = useState<{ messages: Record<string, any>[]; refNo?: string } | null>(null);
-  const [body, setBody] = useState('');
-  const [busy, setBusy] = useState(false);
-  const effAgency = agencies && agencies.length ? agencyId : undefined;
-  const load = useCallback(async () => {
-    try {
-      const ps = new URLSearchParams({ context, contextId });
-      if (effAgency) ps.set('agencyId', effAgency);
-      const r = await apiRequest(`/api/shipagency/messages?${ps}`);
-      setThread({ messages: r.messages || [], refNo: r.refNo });
-    } catch { setThread({ messages: [], refNo: undefined }); }
-  }, [context, contextId, effAgency]);
-  useEffect(() => { load(); }, [load]);
-  const send = async () => {
-    if (!body.trim()) return;
-    setBusy(true);
-    try {
-      await apiRequest('/api/shipagency/messages', { method: 'POST', body: JSON.stringify({ context, contextId, body, ...(effAgency ? { agencyId: effAgency } : {}) }) });
-      setBody(''); await load();
-    } catch (e) { flash(e instanceof Error ? e.message : 'Gönderilemedi.', true); }
-    finally { setBusy(false); }
-  };
-  return (
-    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
-      <div className="flex items-center gap-2 flex-wrap">
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><MessageSquare size={14} /> {title || 'Mesajlar'}{thread?.refNo ? ` — ${thread.refNo}` : ''}</h4>
-        {agencies && agencies.length > 0 && (
-          <select value={agencyId} onChange={e => setAgencyId(e.target.value)} className="ml-auto px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]">
-            {agencies.map(a => <option key={a.agencyId} value={a.agencyId}>{a.name}</option>)}
-          </select>
-        )}
-      </div>
-      <div className="space-y-1.5 max-h-56 overflow-y-auto">
-        {(thread?.messages || []).length === 0 ? <p className="text-xs text-slate-400 py-2">Henüz mesaj yok — karşı tarafla buradan yazışın.</p> : (thread?.messages || []).map(m => (
-          <div key={m.id} className={cn('rounded-xl px-3 py-2 text-sm max-w-[85%]', m.fromSide === 'internal' ? 'bg-blue-50 dark:bg-blue-500/10 ml-auto' : 'bg-slate-100 dark:bg-slate-900')}>
-            <div className="text-[10px] font-bold text-slate-500 flex items-center gap-1.5">{m.fromSide === 'internal' ? 'EXIMERA' : 'Acente'} · {m.author} · {String(m.createdAt || '').slice(0, 16).replace('T', ' ')}{!m.readAt && m.fromSide !== 'internal' && <span className="text-blue-600">· yeni</span>}</div>
-            <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap mt-0.5">{m.body}</p>
-          </div>
-        ))}
-      </div>
-      <div className="flex gap-2">
-        <input value={body} onChange={e => setBody(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); } }} placeholder="mesaj yazın…" className="flex-1 px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
-        <button disabled={busy || !body.trim()} onClick={send} className="flex items-center gap-1 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50"><Send size={13} /> Gönder</button>
-      </div>
-      <p className="text-[10px] text-slate-400">Mesajlar bağlama (RFQ/Operasyon) bağlıdır; karşı taraf EXIMERA'dır, başka acente bu yazışmayı göremez.</p>
-    </div>
-  );
-}
-
 /* ══════════ S4: Finans — PDA/FDA + Ödemeler + Kur ══════════ */
 const FIN_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', submitted: 'Onayda', approved: 'Onaylı', rejected: 'Reddedildi', verified: 'Doğrulandı', recorded: 'Kaydedildi', confirmed: 'Onaylandı', cancelled: 'İptal' };
 const PAY_METHOD_LABELS: Record<string, string> = { bank_transfer: 'Banka Transferi', cash: 'Nakit', cheque: 'Çek', other: 'Diğer' };
@@ -1673,9 +1615,6 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
   const [statusNote, setStatusNote] = useState('');
   const [internalNotes, setInternalNotes] = useState('');
   const [busy, setBusy] = useState(false);
-  const [pcEdit, setPcEdit] = useState<{ pcId: string; event: string; at: string; note: string } | null>(null);
-  const [newPc, setNewPc] = useState({ pilotStation: '', prevPort: '', nextPort: '' });
-  const [showNewPc, setShowNewPc] = useState(false);
   const [newTask, setNewTask] = useState({ title: '', assignedRole: 'agency', dueDate: '' });
   const [showNewTask, setShowNewTask] = useState(false);
   const [directionF, setDirectionF] = useState('');
@@ -1696,11 +1635,11 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
   const openDetail = async (id: string) => {
     try {
       const r = await apiRequest(`/api/shipagency/operations/${id}`);
-      setDetail(r); setNewStatus(r.status); setInternalNotes(r.internalNotes || '');
+      setDetail(r); setNewStatus(ADMIN_OP_REMOVED_STATUSES.has(r.status) ? '' : r.status); setInternalNotes(r.internalNotes || '');
     } catch (e) { flash(e instanceof Error ? e.message : 'Operasyon açılamadı.', true); }
   };
   const updateStatus = async () => {
-    if (!detail || !newStatus) return;
+    if (!detail || !ADMIN_OP_STATUS_OPTIONS.some(([status]) => status === newStatus)) return;
     setBusy(true);
     try {
       await apiRequest(`/api/shipagency/operations/${detail.id}/status`, { method: 'PATCH', body: JSON.stringify({ status: newStatus, note: statusNote }) });
@@ -1751,80 +1690,18 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/20 bg-blue-50/40 dark:bg-blue-500/10 p-4 space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">İç Birim Yönetimi</h4>
           <div className="flex flex-wrap items-center gap-2">
-            <select value={newStatus} onChange={e => setNewStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs">
-              {Object.entries(OP_STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            <select aria-label="Operasyon durumu" value={newStatus} onChange={e => setNewStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs">
+              <option value="" disabled>Durum seçin…</option>
+              {ADMIN_OP_STATUS_OPTIONS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
             <input value={statusNote} onChange={e => setStatusNote(e.target.value)} placeholder="not (opsiyonel)" className="flex-1 min-w-[160px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs" />
-            <button disabled={busy} onClick={updateStatus} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Durumu Güncelle</button>
+            <button disabled={busy || !newStatus} onClick={updateStatus} className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-50">Durumu Güncelle</button>
           </div>
           <div>
             <textarea value={internalNotes} onChange={e => setInternalNotes(e.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs" placeholder="EXIMERA iç notları — acente bu alanı görmez" />
             <button disabled={busy} onClick={saveNotes} className="mt-1.5 px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-white text-xs font-bold disabled:opacity-50">İç Notları Kaydet</button>
           </div>
         </div>
-        {/* ── S2: Port Call kartları ── */}
-        {(detail.portCalls || []).map(pc => (
-          <div key={pc.id} className="rounded-2xl border border-teal-200 dark:border-teal-500/20 bg-teal-50/40 dark:bg-teal-500/10 p-4 space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-400 flex items-center gap-1.5"><Ship size={14} /> {pc.portCallNo}</h4>
-              <span className="text-xs text-slate-500">ATA {pc.ata || '—'} · ATB {pc.atb || '—'} · ATD {pc.atd || '—'}</span>
-              <span className="ml-auto text-[11px] text-slate-400">Pilot Stn {pc.pilotStation || '—'} · Prev {pc.prevPort || '—'} · Next {pc.nextPort || '—'}</span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-              {PORT_CALL_EVENTS.map(([k, label]) => {
-                const ev = pc.events.find(x => x.event === k);
-                return (
-                  <div key={k} className={cn('flex items-center gap-2 rounded-lg border px-2.5 py-1.5', ev ? 'border-teal-300 bg-white dark:bg-slate-950 dark:border-teal-500/30' : 'border-slate-200 border-dashed dark:border-slate-800')}>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200">{label}</div>
-                      <div className="text-[10px] text-slate-400">{ev ? `${fmtDateTime(ev.eventAt)} · ${ev.source === 'admin' ? 'EXIMERA' : 'acente'}${ev.actor ? ` (${ev.actor})` : ''}` : 'kayıt yok'}</div>
-                    </div>
-                    {ev && <span className="text-emerald-500"><Check size={13} /></span>}
-                    <button onClick={() => setPcEdit({ pcId: pc.id, event: k, at: ev ? String(ev.eventAt).slice(0, 16) : '', note: ev?.note || '' })}
-                      className="text-[10px] font-bold px-2 py-1 rounded-md border border-teal-300 text-teal-700 hover:bg-white dark:text-teal-400 dark:border-teal-500/30">
-                      {ev ? 'Düzelt' : '+ Gir'}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-            {pcEdit && pcEdit.pcId === pc.id && (
-              <div className="rounded-xl border border-teal-300 dark:border-teal-500/30 bg-white dark:bg-slate-950 p-3 space-y-2">
-                <div className="text-xs font-bold text-slate-700 dark:text-slate-200">{PORT_CALL_EVENTS.find(([k]) => k === pcEdit.event)?.[1]} — kayıt</div>
-                <div className="flex flex-wrap gap-2">
-                  <input type="datetime-local" value={pcEdit.at} onChange={e => setPcEdit({ ...pcEdit, at: e.target.value })} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-                  <input value={pcEdit.note} onChange={e => setPcEdit({ ...pcEdit, note: e.target.value })} placeholder="not (opsiyonel)" className="flex-1 min-w-[140px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-                  <button disabled={busy || !pcEdit.at} onClick={async () => {
-                    setBusy(true);
-                    try { await apiRequest(`/api/shipagency/portcalls/${pc.id}/events`, { method: 'POST', body: JSON.stringify({ event: pcEdit.event, eventAt: pcEdit.at, note: pcEdit.note || undefined }) }); flash('Port Call olayı kaydedildi.'); setPcEdit(null); await openDetail(detail.id); }
-                    catch (e) { flash(e instanceof Error ? e.message : 'Kaydedilemedi.', true); }
-                    finally { setBusy(false); }
-                  }} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold disabled:opacity-50">Kaydet</button>
-                  <button onClick={() => setPcEdit(null)} className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-500">Vazgeç</button>
-                </div>
-                <p className="text-[10px] text-slate-400">Pilot On Board → ATA, All Fast → ATB, Sailing → ATD alanlarını otomatik doldurur (yalnız boşsa).</p>
-              </div>
-            )}
-          </div>
-        ))}
-        <div className="flex items-center gap-2">
-          <button onClick={() => setShowNewPc(!showNewPc)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-teal-300 dark:border-teal-500/30 text-xs font-bold text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-500/10"><Plus size={12} /> Ek Port Call</button>
-        </div>
-        {showNewPc && (
-          <div className="rounded-xl border border-teal-300 dark:border-teal-500/30 bg-white dark:bg-slate-950 p-3 space-y-2">
-            <div className="grid grid-cols-3 gap-2">
-              <input value={newPc.pilotStation} onChange={e => setNewPc({ ...newPc, pilotStation: e.target.value })} placeholder="Pilot Station" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-              <input value={newPc.prevPort} onChange={e => setNewPc({ ...newPc, prevPort: e.target.value })} placeholder="Previous Port" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-              <input value={newPc.nextPort} onChange={e => setNewPc({ ...newPc, nextPort: e.target.value })} placeholder="Next Port" className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs" />
-            </div>
-            <button disabled={busy} onClick={async () => {
-              setBusy(true);
-              try { await apiRequest(`/api/shipagency/operations/${detail.id}/portcall`, { method: 'POST', body: JSON.stringify(newPc) }); flash('Ek Port Call açıldı.'); setNewPc({ pilotStation: '', prevPort: '', nextPort: '' }); setShowNewPc(false); await openDetail(detail.id); }
-              catch (e) { flash(e instanceof Error ? e.message : 'Açılamadı.', true); }
-              finally { setBusy(false); }
-            }} className="px-3 py-1.5 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-bold disabled:opacity-50">Port Call Aç</button>
-          </div>
-        )}
         {/* ── S2: Görevler ── */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
           <div className="flex items-center gap-2">
@@ -1947,7 +1824,6 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
             ))}
           </div>
         </div>
-        <MessagesCard context="operation" contextId={detail.id} flash={flash} />
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (

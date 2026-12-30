@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
-import { SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
+import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 import { newShipQuotationTransport, validateShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportForm, ShipQuotationTransportSummary } from './ShipQuotationTransport';
 import { ShipRfqRequestSummary, type ShipRfqRequestData } from './ShipRfqRequestSummary';
@@ -103,6 +103,7 @@ const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documen
 const opStagesFor = (opType: string | null) => opType === 'vessel_husbandry' ? DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed') : DEFAULT_OP_STAGES;
 const MY_STATUS_LABELS: Record<string, string> = { sent: 'Yeni', viewed: 'Görüntülendi', in_preparation: 'Hazırlanıyor', quoted: 'Teklif Verildi', awarded: 'Kazandınız', declined: 'Vazgeçtiniz' };
 const SERVICE_LABELS = SHIP_SERVICE_LABELS;
+const DEFAULT_QUOTE_SERVICE = RFQ_REQUEST_SERVICES[0][0];
 const CAN_QUOTE = new Set(['ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing']);
 const CAN_OPS = new Set(['ship_agency_admin', 'ship_agency_ops']);
 
@@ -437,7 +438,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
     return () => onRfqChange(null);
   }, [detail?.id, detail?.rfqNo, onRfqChange]);
   const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string; originalPricing?: { quantity: number; unitPrice: number; lineTotal: number } }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
-    items: [{ serviceKey: 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
+    items: [{ serviceKey: DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
   });
   const [transportPlan, setTransportPlan] = useState(newShipQuotationTransport);
   const [busy, setBusy] = useState(false);
@@ -469,7 +470,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
     if (q?.items?.length) {
       setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: '1', unit: it.unit || '', unitPrice: String(it.lineTotal), originalPricing: { quantity: it.quantity, unitPrice: it.unitPrice, lineTotal: it.lineTotal } })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
     } else {
-      setForm({ items: [{ serviceKey: detail?.services[0]?.serviceKey || 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '' });
+      setForm({ items: [{ serviceKey: detail?.services.find(service => RFQ_REQUEST_SERVICES.some(([key]) => key === service.serviceKey))?.serviceKey || DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '' });
     }
   };
 
@@ -593,7 +594,9 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
                   <div key={idx} role="group" aria-label={`Fiyat kalemi ${idx + 1}`} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
                     <label className="min-w-0 text-[11px] text-slate-500">Hizmet
                       <select aria-label="Hizmet" value={it.serviceKey} onChange={e => { const items = [...form.items]; items[idx].serviceKey = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5">
-                        {Object.entries(SERVICE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        {RFQ_REQUEST_SERVICES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                        {/* Retain the selected historical key without offering it on new lines. */}
+                        {!RFQ_REQUEST_SERVICES.some(([key]) => key === it.serviceKey) && <option value={it.serviceKey} disabled>{SERVICE_LABELS[it.serviceKey] || it.serviceKey} (Eski kayıt)</option>}
                       </select></label>
                     <label className="min-w-0 text-[11px] text-slate-500">Fiyat
                       <input type="number" min="0" step="any" value={it.unitPrice} onChange={e => { const items = [...form.items]; items[idx].unitPrice = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
@@ -601,7 +604,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
                     {form.items.length > 1 && <button onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })} className="text-[11px] font-bold text-red-600 hover:underline justify-self-end">Kalemi Sil</button>}
                   </div>
                 ))}
-                <button onClick={() => setForm({ ...form, items: [...form.items, { serviceKey: 'other', description: '', quantity: '1', unit: '', unitPrice: '' }] })} className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"><Plus size={13} /> Kalem Ekle</button>
+                <button onClick={() => setForm({ ...form, items: [...form.items, { serviceKey: DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }] })} className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"><Plus size={13} /> Kalem Ekle</button>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <label className="text-[11px] text-slate-500">Vergi<input type="number" min="0" step="any" value={form.taxAmount} onChange={e => setForm({ ...form, taxAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
                   <label className="text-[11px] text-slate-500">Ek Masraf<input type="number" min="0" step="any" value={form.extraAmount} onChange={e => setForm({ ...form, extraAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>

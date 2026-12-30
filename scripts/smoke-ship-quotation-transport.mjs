@@ -3,6 +3,7 @@
  * Run: node --import tsx scripts/smoke-ship-quotation-transport.mjs */
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { RFQ_REQUEST_SERVICES } from "../src/shared/shipRfqServices.ts";
 import {
   newShipQuotationTransport,
   SHIP_QUOTE_VESSEL_FORM_FIELDS,
@@ -315,6 +316,49 @@ try {
       "Removed price input " + label,
     );
   const price = priceLine.getByLabel("Fiyat", { exact: true });
+  const service = priceLine.getByLabel("Hizmet", { exact: true });
+  const options = (select) =>
+    select
+      .locator("option:not(:disabled)")
+      .evaluateAll((items) =>
+        items.map((option) => [option.value, option.textContent]),
+      );
+  assert.deepEqual(
+    await options(service),
+    RFQ_REQUEST_SERVICES,
+    "Exactly the admin catalog, in the same order",
+  );
+  assert.equal(
+    await service.inputValue(),
+    "base_freight",
+    "Default to a current service from the RFQ",
+  );
+  for (const [key] of RFQ_REQUEST_SERVICES) {
+    await service.selectOption(key);
+    assert.equal(await service.inputValue(), key);
+  }
+  await service.selectOption("base_freight");
+  const checkNewLine = async () => {
+    await page.getByRole("button", { name: "Kalem Ekle", exact: true }).click();
+    const added = page.getByRole("group", {
+      name: "Fiyat kalemi 2",
+      exact: true,
+    });
+    const addedService = added.getByLabel("Hizmet", { exact: true });
+    assert.deepEqual(await options(addedService), RFQ_REQUEST_SERVICES);
+    assert.equal(await addedService.inputValue(), RFQ_REQUEST_SERVICES[0][0]);
+    assert.equal(
+      await addedService.locator("option:disabled").count(),
+      0,
+      "New lines cannot select legacy services",
+    );
+    await added
+      .getByRole("button", { name: "Kalemi Sil", exact: true })
+      .click();
+    assert.equal(await added.count(), 0);
+  };
+  await checkNewLine();
+
   for (const invalid of ["", "-1"]) {
     await price.fill(invalid);
     await page
@@ -448,7 +492,7 @@ try {
   own.transportPlan = { ...plan };
   own.items = [
     {
-      serviceKey: "base_freight",
+      serviceKey: "port_agency",
       description: "TEST ONLY legacy description",
       quantity: 3,
       unit: "TEST UNIT",
@@ -467,6 +511,21 @@ try {
     plan.vesselName,
   );
   assert.equal(
+    await service.inputValue(),
+    "port_agency",
+    "Stored historical selection remains visible",
+  );
+  assert.equal(
+    await service.locator('option[value="port_agency"]').isDisabled(),
+    true,
+  );
+  assert.deepEqual(
+    await options(service),
+    RFQ_REQUEST_SERVICES,
+    "Legacy row still offers only current services as new choices",
+  );
+  await checkNewLine();
+  assert.equal(
     await price.inputValue(),
     "75",
     "Historical total, not old unit price, is displayed",
@@ -481,6 +540,11 @@ try {
     patches.at(-1).transportPlan,
     plan,
     "Hidden legacy vessel fields survive",
+  );
+  assert.equal(
+    patches.at(-1).items[0].serviceKey,
+    "port_agency",
+    "Unchanged legacy key is preserved on save",
   );
   assert.equal(patches.at(-1).items[0].quantity, 3);
   assert.equal(patches.at(-1).items[0].unitPrice, 25);
@@ -573,10 +637,44 @@ try {
     beforeReservations,
     "Reservations only reads the accepted TEST ONLY quotation plan",
   );
+  const beforeDefaultCases = mutations.length;
+  const requested = (key) => ({
+    serviceKey: key,
+    description: null,
+    quantity: null,
+    unit: null,
+    required: true,
+  });
+  for (const [services, expected] of [
+    [[], RFQ_REQUEST_SERVICES[0][0]],
+    [[requested("port_agency")], RFQ_REQUEST_SERVICES[0][0]],
+    [[requested("port_agency"), requested("weighing")], "weighing"],
+  ]) {
+    own = null;
+    detail.services = services;
+    await page.getByRole("button", { name: "← Geri", exact: true }).click();
+    await page.getByText(detail.rfqNo, { exact: true }).click();
+    await page
+      .getByRole("button", { name: "Teklif Hazırla", exact: true })
+      .click();
+    assert.equal(
+      await service.inputValue(),
+      expected,
+      "Empty/legacy/mixed request never defaults to a removed service",
+    );
+    assert.deepEqual(await options(service), RFQ_REQUEST_SERVICES);
+    assert.equal(await service.locator("option:disabled").count(), 0);
+    await page.getByRole("button", { name: "Vazgeç", exact: true }).click();
+  }
+  assert.equal(
+    mutations.length,
+    beforeDefaultCases,
+    "Default scenarios and cancel do not save",
+  );
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

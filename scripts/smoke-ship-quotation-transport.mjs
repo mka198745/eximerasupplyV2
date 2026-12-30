@@ -217,6 +217,7 @@ try {
         id: "TEST_ONLY_REVISION",
         status: "draft",
         revision: own.revision + 1,
+        revisionRequestedAt: null,
       };
       return json(route, 201, { id: own.id, revision: own.revision });
     }
@@ -562,11 +563,14 @@ try {
     .click();
   await page.getByRole("button", { name: "Revize Et", exact: true }).waitFor();
   await assertSummary(plan); // Refresh after PATCH + submit uses the just-saved values.
+  own.revisionRequestedAt = '2026-12-05T12:00:00.000Z';
   await reopenDetail();
   await assertSummary(plan); // The same values survive leaving/reopening the request.
+  await page.getByRole('status').filter({hasText:'EXIMERA bu teklifiniz için revize talep etti.'}).waitFor();
 
   await page.getByRole("button", { name: "Revize Et", exact: true }).click();
   await form.waitFor();
+  assert.equal(await page.getByRole('status').filter({hasText:'EXIMERA bu teklifiniz için revize talep etti.'}).count(),0);
   assert.equal(
     await form.getByLabel("Gemi Adı", { exact: true }).inputValue(),
     plan.vesselName,
@@ -927,7 +931,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: calendar validity + three payment terms with ETA reactive preview, save/reopen/submit/revision and admin commercial fields match; agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin agency-plan group exactly matches agency current summary; separate admin-authored RFQ port context on both cards; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency revision-request notice persists across reopen and clears on new draft; calendar validity + three payment terms with ETA reactive preview, save/reopen/submit/revision and admin commercial fields match; agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin agency-plan group exactly matches agency current summary; separate admin-authored RFQ port context on both cards; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

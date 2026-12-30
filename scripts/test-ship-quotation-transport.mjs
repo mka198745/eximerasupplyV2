@@ -19,6 +19,8 @@ try {
   // Simulate a pre-change DB with an existing record; migration must preserve it.
   let legacy = new stores.SQLiteStore(process.env.SQLITE_SHIP_PATH, "ship");
   legacy.db.exec("ALTER TABLE ship_quotations DROP COLUMN transport_plan");
+  legacy.db.exec('ALTER TABLE ship_quotations DROP COLUMN revision_requested_at');
+  legacy.db.exec('ALTER TABLE ship_quotations DROP COLUMN revision_requested_by');
   legacy.db
     .prepare(
       "INSERT INTO ship_rfqs(id,rfq_no,title,created_at) VALUES(?,?,?,?)",
@@ -422,6 +424,51 @@ try {
     "Partial plan PATCH preserves omitted fields",
   );
   await request("/quotations/" + a.id + "/submit", "POST", {}, "agency");
+  // TEST ONLY revision requests: permissions, active filtering, delivery and immutable quote.
+  const revisionPath = '/quotations/' + a.id + '/request-revision';
+  for (const role of ['agency', 'agencyB', 'docs']) await request(revisionPath, 'POST', {}, role, 403);
+  await request(revisionPath, 'POST', {}, 'none', 401);
+  await request('/quotations/missing/request-revision', 'POST', {}, 'admin', 404);
+  const beforeRequest = ship.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(a.id);
+  const activeBefore = await request('/rfqs?comparison=active&pageSize=5');
+  assert(activeBefore.rfqs.some(r => r.id === rfq.id));
+  const originalStatus = ship.db.prepare('SELECT status FROM ship_rfqs WHERE id=?').get(rfq.id).status;
+  for (const status of ['awarded','expired','cancelled','rejected']) {
+    ship.db.prepare('UPDATE ship_rfqs SET status=? WHERE id=?').run(status, rfq.id);
+    assert(!(await request('/rfqs?comparison=active')).rfqs.some(r => r.id===rfq.id));
+    await request(revisionPath, 'POST', {}, 'admin', 409);
+    await request('/quotations/' + a.id + '/revise', 'POST', {}, 'agency', 400);
+  }
+  ship.db.prepare('UPDATE ship_rfqs SET status=?,deadline=? WHERE id=?').run(originalStatus, '2000-01-01', rfq.id);
+  assert(!(await request('/rfqs?comparison=active')).rfqs.some(r=>r.id===rfq.id));
+  await request(revisionPath, 'POST', {}, 'admin', 409);
+  ship.db.prepare('UPDATE ship_rfqs SET deadline=? WHERE id=?').run(now.slice(0,10), rfq.id);
+  assert((await request('/rfqs?comparison=active')).rfqs.some(r=>r.id===rfq.id), 'Deadline today stays active');
+  ship.db.prepare('UPDATE ship_rfqs SET deadline=NULL WHERE id=?').run(rfq.id);
+  // Closed rows must not consume the first page, and general list remains unchanged.
+  for(let i=0;i<55;i++) ship.db.prepare('INSERT INTO ship_rfqs(id,rfq_no,title,status,created_at) VALUES(?,?,?,?,?)').run('TEST_CLOSED_'+i,'TEST_CLOSED_'+i,'TEST ONLY closed','awarded','2099-01-01');
+  assert(!(await request('/rfqs?pageSize=5')).rfqs.some(r=>r.id===rfq.id));
+  const activePage = await request('/rfqs?comparison=active&pageSize=5');
+  assert(activePage.rfqs.some(r=>r.id===rfq.id));
+  assert.equal(activePage.total, activeBefore.total);
+  ship.db.exec("CREATE TRIGGER test_revision_rollback BEFORE INSERT ON ship_notifications WHEN NEW.event='quotation_revision_requested' BEGIN SELECT RAISE(ABORT, 'TEST ONLY revision rollback'); END");
+  await request(revisionPath, 'POST', {}, 'admin', 500);
+  assert.equal(ship.db.prepare('SELECT revision_requested_at FROM ship_quotations WHERE id=?').get(a.id).revision_requested_at, null);
+  ship.db.exec('DROP TRIGGER test_revision_rollback');
+  const requested = await request(revisionPath, 'POST', {}, 'admin', 201);
+  assert(requested.revisionRequestedAt);
+  assert.equal((await request(revisionPath, 'POST', {}, 'admin')).alreadyRequested,true);
+  const afterRequest = ship.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(a.id);
+  const { revision_requested_at, revision_requested_by, ...immutable } = afterRequest;
+  const { revision_requested_at: oldAt, revision_requested_by: oldBy, ...oldImmutable } = beforeRequest;
+  assert.deepEqual(immutable, oldImmutable, 'Request cannot change submitted snapshot/prices/status');
+  assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_notifications WHERE event='quotation_revision_requested'").get().n,1);
+  assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_audit WHERE action='ship.quotation.revision_requested'").get().n,1);
+  const notifications = await request('/notifications', 'GET', undefined, 'agency');
+  assert(notifications.notifications.some(n=>n.event==='quotation_revision_requested' && n.contextId===rfq.id));
+  assert(!(await request('/notifications', 'GET', undefined, 'agencyB')).notifications.some(n=>n.event==='quotation_revision_requested'));
+  assert.equal((await request('/rfqs/'+rfq.id, 'GET', undefined, 'agency')).myQuote.revisionRequestedAt, requested.revisionRequestedAt);
+  assert.equal((await request('/rfqs/'+rfq.id, 'GET', undefined, 'agencyB')).myQuote.revisionRequestedAt,null);
   const rev = await request(
     "/quotations/" + a.id + "/revise",
     "POST",
@@ -429,6 +476,9 @@ try {
     "agency",
     201,
   );
+  await request(revisionPath, 'POST', {}, 'admin', 409);
+  await request('/quotations/' + a.id + '/revise', 'POST', {}, 'agency', 409);
+  assert.equal((await request('/rfqs/'+rfq.id, 'GET', undefined, 'agency')).myQuote.revisionRequestedAt,null, 'New revision has no old request badge');
   assert.equal(
     ship.db
       .prepare("SELECT transport_plan FROM ship_quotations WHERE id=?")
@@ -449,7 +499,15 @@ try {
     "Revision never overwrites original",
   );
   await request("/quotations/" + rev.id + "/submit", "POST", {}, "agency");
+  ship.db.prepare('INSERT INTO ship_notification_prefs(event,in_app,email) VALUES(?,0,0)').run('quotation_revision_requested');
+  await request('/quotations/' + rev.id + '/request-revision','POST',{},'admin',201);
+  assert((await request('/rfqs/'+rfq.id,'GET',undefined,'agency')).myQuote.revisionRequestedAt, 'Request remains visible even with notifications disabled');
+  assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_notifications WHERE event='quotation_revision_requested'").get().n,1,'Disabled notification preference respected');
+
   await request("/quotations/" + rev.id + "/award", "POST", {}, "admin", 201);
+  assert(!(await request('/rfqs?comparison=active')).rfqs.some(r=>r.id===rfq.id));
+  await request('/quotations/' + rev.id + '/request-revision','POST',{},'admin',409);
+
   const op = ship.db
     .prepare("SELECT * FROM ship_operations WHERE quotation_id=?")
     .get(rev.id);
@@ -620,7 +678,7 @@ try {
     "agency",
   );
   console.log(
-    "PASS TEST ONLY isolated quote transport: commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: revision request authorization/tenant-specific notification and audit/duplicate suppression/rollback/immutable snapshot/latest revision guards; active comparison before pagination including 55 closed RFQs and date-only deadline boundary; commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

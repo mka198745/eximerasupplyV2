@@ -97,6 +97,9 @@ try {
   addQuote("TEST_ONLY_QUOTE", "TEST_ONLY_RFQ", 240, 255);
   addQuote("TEST_ONLY_EMPTY_QUOTE", "TEST_ONLY_RFQ", 0, 15);
   addQuote("TEST_ONLY_OTHER_QUOTE", "TEST_ONLY_OTHER_RFQ", 900, 915);
+  ship.db.prepare('INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)').run('TEST_ONLY_AGENCY_EMPTY','TEST ONLY Empty Agency',now);
+  ship.db.prepare('UPDATE ship_quotations SET agency_id=? WHERE id=?').run('TEST_ONLY_AGENCY_EMPTY','TEST_ONLY_EMPTY_QUOTE');
+  ship.db.prepare('INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)').run('TEST_ONLY_ASSIGN','TEST_ONLY_RFQ','TEST_ONLY_AGENCY',now);
   const plan = {
     ...newShipQuotationTransport(),
     vesselName: "TEST ONLY ACENTE GEMİ",
@@ -227,7 +230,7 @@ try {
   await context.route("**/api/shipagency/**", async (route) => {
     const request = route.request(),
       url = new URL(request.url());
-    if (request.method() !== "GET") {
+    if (request.method() !== "GET" && !(request.method() === "POST" && url.pathname === "/api/shipagency/quotations/TEST_ONLY_QUOTE/request-revision")) {
       writes.push(request.method() + " " + url.pathname);
       return route.fulfill({
         status: 403,
@@ -237,8 +240,11 @@ try {
     }
     // Pass the real router response unchanged. Do not enrich fixtures with items.
     const response = await fetch(api + url.pathname + url.search, {
-      headers: { Authorization: `Bearer ${token}` },
+      method:request.method(),
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type':'application/json' },
+      ...(request.method()==='POST'? {body:request.postData()}:{}),
     });
+    if(request.method()==='POST') writes.push(request.method()+' '+url.pathname);
     return route.fulfill({
       status: response.status,
       contentType: "application/json",
@@ -371,10 +377,27 @@ try {
     0,
   );
   assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_audit").get().n, 0);
+  const beforeRequest = ship.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get('TEST_ONLY_QUOTE');
+  page.once('dialog',dialog=>dialog.accept());
+  await card.getByRole('button',{name:'Revize Talep Et',exact:true}).click();
+  const sent = card.getByRole('button',{name:'Revize Talebi Gönderildi',exact:true});
+  await sent.waitFor(); assert(await sent.isDisabled());
+  const requested = (await get('/rfqs/TEST_ONLY_RFQ')).quotations.find(q=>q.id==='TEST_ONLY_QUOTE');
+  assert(requested.revisionRequestedAt);
+  const {revision_requested_at,revision_requested_by,...afterValues} = ship.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get('TEST_ONLY_QUOTE');
+  const {revision_requested_at:oldAt,revision_requested_by:oldBy,...beforeValues} = beforeRequest;
+  assert.deepEqual(afterValues,beforeValues);
+  const notification=ship.db.prepare("SELECT * FROM ship_notifications WHERE event='quotation_revision_requested'").get();
+  assert.equal(notification.agency_id,'TEST_ONLY_AGENCY');
+  assert.equal(notification.target_side,'agency');
+  assert.equal(notification.context_id,'TEST_ONLY_RFQ');
+  assert.equal(ship.db.prepare('SELECT COUNT(*) n FROM ship_quotations').get().n,3,'Request opens no draft');
+  assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_audit WHERE action='ship.quotation.revision_requested'").get().n,1);
+
   assert.deepEqual(errors, []);
-  assert.deepEqual(writes, []);
+  assert.deepEqual(writes, ["POST /api/shipagency/quotations/TEST_ONLY_QUOTE/request-revision"]);
   console.log(
-    "PASS TEST ONLY real ship RFQ API → admin cards: real RFQ customer and persisted validity/payment terms with ETA+45 due preview; submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden; distinct admin RFQ port context from real API, read-only with no JS errors or real ship writes. Isolated SQLite only.",
+    "PASS TEST ONLY real ship RFQ API → admin cards: real RFQ customer and persisted validity/payment terms with ETA+45 due preview; submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden; distinct admin RFQ port context from real API, actual revision request persists and creates targeted notification/audit without price/status change or draft creation; no JS errors or real ship writes. Isolated SQLite only.",
   );
 } catch (error) {
   console.error("TEST ONLY browser errors:", errors);

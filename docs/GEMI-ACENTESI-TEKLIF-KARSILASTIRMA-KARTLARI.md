@@ -7,7 +7,7 @@ Admin → Gemi Acentesi → Fiyat Teklifi Yönetimi → **Teklif Karşılaştır
 ### Bilgi hiyerarşisi
 
 - Etiketli RFQ seçimi, erişilebilir yenile düğmesi ve acente özetine dönüş.
-- Seçilen RFQ'nun numarası, durumu, başlığı, gemisi, limanı ve son tarihi; gönderilmiş/seçilmiş teklif sayısı, acente ve para birimi sayısı.
+- Seçilen RFQ'nun numarası, durumu, başlığı, müşterisi (A. Genel Bilgiler), limanı ve son tarihi; güncel gönderilmiş teklif sayısı, acente ve para birimi sayısı.
 - Her kartta acente adı, teklif numarası/revizyon, değerlendirme/seçilme durumu, öne çıkan toplam, geçerlilik ve ödeme koşulları.
 - Hizmetler ortak etiket kataloğundan gösterilir. İlk üç farklı hizmet özetlenir; fazlasının sayısı belirtilir.
 - Klavyeyle açılabilen üç bağımsız bölüm:
@@ -22,7 +22,7 @@ Mobilde yalnız `teklifler` çalışma alanı, mevcut RFQ oluştur/detay ve reze
 
 ## İş kuralları ve güvenli davranış
 
-- Önceki gibi yalnız `submitted` ve `awarded` teklifler listelenir; taslak ve reddedilmiş teklifler karşılaştırmaya dahil edilmez.
+- Karşılaştırma aktif iş kuyruğudur: yalnız aktif RFQ'lar ve acente başına en güncel gönderilmiş revizyon görünür. Acente daha yeni taslak açtıysa eski gönderilmiş sürüm gösterilmez. Seçim tamamlandığında RFQ aktif listeden çıkarılır.
 - **En düşük** işareti aynı para biriminde en az iki teklif varsa o grubun minimumuna uygulanır. Eşit minimumların tamamı işaretlenir; sıfır tutarı desteklenir. Farklı para birimleri birbirine çevrilmez ve ortak bir kazanan ilan edilmez. İşaretin bir seçim önerisi olmadığı açıklanır.
 - Mevcut `POST /api/shipagency/quotations/:id/award` ve açık kullanıcı onayı korunur. Otomatik seçim/onay yoktur. Bekleyen seçimde tüm seçim düğmeleri ve RFQ seçimi kilitlenir; tekrar gönderimi önleyen ref koruması vardır. Hata durumunda yeniden deneme mümkündür.
 - Seçilmiş, iptal, reddedilmiş veya süresi dolmuş RFQ'nun seçim düğmeleri istemci tarafında kapalıdır. Backend yetkileri ve endpoint davranışları değiştirilmedi; sunucu otoritesi korunur.
@@ -112,3 +112,7 @@ Tarayıcı gemi yazımları karşılanan TEST ONLY yanıtlarla sınırlıdır; g
 ## Geçerlilik/ödeme ve müşteri entegrasyonu
 
 Acente formuna eklenen takvimli geçerlilik ve Peşin / 30 gün vadeli / 45 gün vadeli seçenekleri karttaki aynı kaydedilmiş alanlarla entegredir. ETA bazlı planlanan ödeme tarihi, açık kabul sonrasında ödeme tarihi olarak gösterilir; iki portal ortak bileşen ve hesaplama kullanır. RFQ bağlamında Gemi yerine A. Genel Bilgiler'deki Müşteri gösterilir. Sözleşme, eski kayıt uyumluluğu ve başarılı QA: [Teklif geçerlilik ve ödeme koşulları](GEMI-ACENTESI-TEKLIF-GECERLILIK-VE-ODEME.md).
+
+## Revize talebi ve aktif RFQ filtresi (2026-12-05)
+
+Toplam satırının sağındaki **Revize Talep Et** eylemi, ilgili acenteye yönelik kalıcı istek oluşturur; gönderilmiş fiyatları değiştirmez ve otomatik taslak açmaz. Ayrıntılar, API sözleşmesi, veri göçü ve doğrulamalar: [Revize Talebi ve Aktif RFQ Karşılaştırma](GEMI-ACENTESI-REVIZE-TALEBI.md).

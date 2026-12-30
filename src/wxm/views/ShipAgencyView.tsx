@@ -7,6 +7,7 @@
  * ve faaliyet günlüğü. Acente izolasyonu backend'de zorlanır — bu yüzey tüm
  * acenteleri görür; acente yüzeyi (ShipAgencyPortal) yalnız kendi verisini.
  */
+import { isShipRfqActive } from '../../shared/shipRfqComparison';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Anchor, Building2, Plus, RefreshCw, Users, FileText, Package, Activity, Search, Ship,
@@ -787,7 +788,15 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
   const awardPending = useRef(false);
   const loadList = useCallback(async () => {
     setListLoading(true); setListError('');
-    try { const r = await apiRequest('/api/shipagency/rfqs?page=1&pageSize=50'); setRfqs(r.rfqs || []); }
+    try {
+      const rows: RfqRow[] = [];
+      for (let page = 1; ; page++) {
+        const r = await apiRequest(`/api/shipagency/rfqs?page=${page}&pageSize=50&comparison=active`);
+        rows.push(...(r.rfqs || []));
+        if (page >= (r.totalPages || 1)) break;
+      }
+      setRfqs(rows);
+    }
     catch (e) { setListError(e instanceof Error ? e.message : 'Talepler alınamadı.'); }
     finally { setListLoading(false); }
   }, []);
@@ -811,11 +820,22 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
     try {
       const r = await apiRequest(`/api/shipagency/quotations/${q.id}/award`, { method: 'POST', body: JSON.stringify({}) });
       flash(`Operasyon açıldı: ${r.opNo} — diğer teklifler 'Kazanamadı' işaretlendi.`);
-      await loadDetail(rfqId);
+      setRfqId(''); setDetail(null); await loadList();
     } catch (e) { flash(e instanceof Error ? e.message : 'Seçim yapılamadı.', true); }
     finally { setBusy(false); awardPending.current = false; }
   };
-  const submitted = (detail?.quotations || []).filter(q => ['submitted', 'awarded'].includes(q.status));
+  const requestRevision = async (q: QuoteCompare) => {
+    if (awardPending.current || loading || !detail || detail.id !== rfqId || q.status !== 'submitted' || q.revisionRequestedAt || !isShipRfqActive(detail)) return;
+    if (!window.confirm(`${q.agencyName} acentesinden ${q.quoteNo} teklifi için revize talep edilecek. Gönderilsin mi?`)) return;
+    awardPending.current = true; setBusy(true);
+    try {
+      await apiRequest(`/api/shipagency/quotations/${q.id}/request-revision`, { method: 'POST', body: JSON.stringify({}) });
+      flash('Revize talebi ilgili acenteye gönderildi.');
+      await loadDetail(rfqId);
+    } catch (e) { flash(e instanceof Error ? e.message : 'Revize talebi gönderilemedi.', true); }
+    finally { setBusy(false); awardPending.current = false; }
+  };
+  const submitted = (detail?.quotations || []).filter(q => ['submitted', 'awarded'].includes(q.status) && !(detail?.quotations || []).some(other => other.agencyId === q.agencyId && other.revision > q.revision));
   const currencyCount = new Set(submitted.map(q => q.currency)).size;
   return (
     <section aria-labelledby="ship-compare-heading" className="min-w-0 space-y-5">
@@ -829,9 +849,9 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
         <div className="flex min-w-0 gap-2">
           <select id="ship-compare-rfq" value={rfqId} disabled={busy || listLoading} onChange={e => loadDetail(e.target.value)} className="w-0 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:outline-blue-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
             <option value="">{listLoading ? 'Talepler yükleniyor…' : 'Karşılaştırılacak RFQ seçin…'}</option>
-            {rfqs.filter(r => r.quotesCount > 0).map(r => <option key={r.id} value={r.id}>{r.rfqNo} — {r.title} ({r.quotesCount} teklif)</option>)}
+            {rfqs.filter(r => r.quotesCount > 0 && isShipRfqActive(r)).map(r => <option key={r.id} value={r.id}>{r.rfqNo} — {r.title} ({r.quotesCount} teklif)</option>)}
           </select>
-          <button type="button" aria-label="Teklifleri yenile" disabled={busy || loading || listLoading} onClick={() => rfqId ? loadDetail(rfqId) : loadList()} className="shrink-0 rounded-xl border border-slate-200 p-3 text-slate-600 transition hover:bg-slate-100 focus-visible:outline-blue-500 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900"><RefreshCw size={16} aria-hidden="true" className={loading || listLoading ? 'animate-spin' : ''} /></button>
+          <button type="button" aria-label="Teklifleri yenile" disabled={busy || loading || listLoading} onClick={() => { loadList(); if (rfqId) loadDetail(rfqId); }} className="shrink-0 rounded-xl border border-slate-200 p-3 text-slate-600 transition hover:bg-slate-100 focus-visible:outline-blue-500 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900"><RefreshCw size={16} aria-hidden="true" className={loading || listLoading ? 'animate-spin' : ''} /></button>
         </div>
         {listError && <p role="alert" className="mt-3 text-xs text-red-600 dark:text-red-400">{listError} Yenile düğmesiyle tekrar deneyebilirsiniz.</p>}
         {!listLoading && !listError && !rfqs.some(r => r.quotesCount > 0) && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Henüz teklif alınmış bir RFQ bulunmuyor.</p>}
@@ -850,7 +870,7 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
             <p className="text-[11px] text-slate-500 dark:text-slate-400">{new Set(submitted.map(q => q.agencyId)).size} acente · {currencyCount} para birimi</p>
           </div>
           {submitted.length > 0 && <p className="rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3 text-[11px] leading-relaxed text-blue-800 dark:border-blue-900 dark:bg-blue-500/5 dark:text-blue-300">En düşük tutar yalnız aynı para birimindeki en az iki teklif arasında işaretlenir; kur dönüşümü yapılmaz. Fiyat tek başına seçim önerisi değildir. Son karar EXIMERA onayına bağlıdır.</p>}
-          {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqRouting={detail.routing} rfqPort={detail.port} rfqStatus={detail.status} busy={busy} onAward={award} />}
+          {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqRouting={detail.routing} rfqPort={detail.port} rfqStatus={detail.status} busy={busy || !isShipRfqActive(detail)} onAward={award} onRequestRevision={requestRevision} />}
         </div>
       )}
     </section>

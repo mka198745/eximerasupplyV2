@@ -15,6 +15,7 @@
  *  - Acente yüzeyinde EXIMERA iç notları (internal_notes) asla döndürülmez.
  *  - Tüm yazma işlemleri ship_audit'e kaydedilir.
  */
+import { isShipRfqActive } from '../shared/shipRfqComparison';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID, createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -406,8 +407,10 @@ shipRouter.get('/rfqs', async (req, res) => {
   const statusWhere = status ? ' AND r.status=?' : '';
   const qWhere = likeQ ? " AND (r.rfq_no LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\' OR r.vessel_name LIKE ? ESCAPE '\\' OR r.port_name LIKE ? ESCAPE '\\')" : '';
   if (s.internal) {
-    const where = 'WHERE r.deleted_at IS NULL' + statusWhere + qWhere;
-    const params: any[] = [...(status ? [status] : []), ...(likeQ ? [likeQ, likeQ, likeQ, likeQ] : [])];
+    const comparison = req.query.comparison === 'active';
+    const activeWhere = comparison ? " AND r.status NOT IN ('awarded','expired','cancelled','rejected') AND (r.deadline IS NULL OR r.deadline='' OR SUBSTR(r.deadline,1,10)>=?) AND EXISTS(SELECT 1 FROM ship_quotations qc WHERE qc.rfq_id=r.id AND qc.status='submitted' AND qc.revision=(SELECT MAX(qv.revision) FROM ship_quotations qv WHERE qv.rfq_id=r.id AND qv.agency_id=qc.agency_id))" : '';
+    const where = 'WHERE r.deleted_at IS NULL' + activeWhere + statusWhere + qWhere;
+    const params: any[] = [...(comparison ? [new Date().toISOString().slice(0,10)] : []), ...(status ? [status] : []), ...(likeQ ? [likeQ, likeQ, likeQ, likeQ] : [])];
     const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM ship_rfqs r ${where}`).get(...params) as { c: number }).c) || 0;
     const rows = await db.db.prepare(`SELECT r.*,
       (SELECT COUNT(*) FROM ship_rfq_agencies m WHERE m.rfq_id=r.id) agencies_count,
@@ -772,7 +775,7 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     const now = new Date().toISOString();
     await db.db.prepare("UPDATE ship_rfq_agencies SET status='viewed', viewed_at=COALESCE(viewed_at,?) WHERE rfq_id=? AND agency_id=? AND status='sent'").run(now, String(rfq.id), String(s.agencyId));
     await db.db.prepare("UPDATE ship_rfqs SET status='viewed', updated_at=? WHERE id=? AND status='sent' AND (SELECT COUNT(*) FROM ship_quotations WHERE rfq_id=?)=0").run(now, String(rfq.id), String(rfq.id));
-    const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,transport_plan,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
+    const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,transport_plan,revision_requested_at,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
     const ownItems = myQuote ? await db.db.prepare('SELECT service_key,description,quantity,unit,unit_price,line_total FROM ship_quotation_items WHERE quotation_id=?').all(String(myQuote.id)) as Record<string, unknown>[] : [];
     payload.myQuote = myQuote ? { ...mapQuote(myQuote), items: ownItems.map(it => ({ serviceKey: it.service_key, description: it.description, quantity: it.quantity, unit: it.unit, unitPrice: it.unit_price, lineTotal: it.line_total })) } : null;
     // S3: RFQ belgeleri — iç birimin ekledikleri + kendi yükledikleri (diğer acentenin belgesi GÖRÜNMEZ)
@@ -808,7 +811,7 @@ function mapQuoteItem(item: Record<string, unknown>) {
 
 function mapQuote(q: Record<string, unknown>) {
   return {
-    id: q.id, quoteNo: q.quote_no, revision: q.revision, status: q.status, currency: q.currency,
+    id: q.id, quoteNo: q.quote_no, revision: q.revision, revisionRequestedAt: q.revision_requested_at || null, status: q.status, currency: q.currency,
     subtotal: q.subtotal, taxAmount: q.tax_amount, extraAmount: q.extra_amount, total: q.total,
     validity: q.validity, paymentTerms: q.payment_terms, includedServices: q.included_services,
     excludedServices: q.excluded_services, notes: q.notes, transportPlan: readShipQuotationTransport(q.transport_plan), createdAt: q.created_at, updatedAt: q.updated_at,
@@ -954,6 +957,35 @@ shipRouter.post('/quotations/:id/submit', async (req, res) => {
   res.json({ ok: true });
 });
 
+/** Request only: the agency explicitly opens a new revision; submitted values stay intact. */
+shipRouter.post('/quotations/:id/request-revision', requireInternal, async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  const db = getShipStore();
+  const q = await db.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(String(req.params.id)) as Record<string, unknown> | undefined;
+  if (!q) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
+  const { rfq, assigned: hasAccess } = await loadRfqFor(s, String(q.rfq_id));
+  if (!rfq || !hasAccess) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+  const latest = await db.db.prepare('SELECT id FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(q.rfq_id), String(q.agency_id)) as {id:string} | undefined;
+  if (q.status !== 'submitted' || latest?.id !== q.id || !isShipRfqActive({status:String(rfq.status), deadline:rfq.deadline as string|null})) {
+    res.status(409).json({ error: 'Yalnız aktif talebin güncel gönderilmiş teklifi için revize istenebilir.' }); return;
+  }
+  const assigned = await db.db.prepare('SELECT agency_id FROM ship_rfq_agencies WHERE rfq_id=? AND agency_id=?').get(String(q.rfq_id), String(q.agency_id));
+  if (!assigned) { res.status(409).json({ error: 'Teklif acentesi bu talebe atanmamış.' }); return; }
+  const now = new Date().toISOString();
+  let created = false;
+  await db.transaction(async () => {
+    const result = await db.db.prepare('UPDATE ship_quotations SET revision_requested_at=?,revision_requested_by=? WHERE id=? AND revision_requested_at IS NULL AND status=?')
+      .run(now, s.username, String(q.id), 'submitted');
+    created = Number(result.changes) > 0;
+    if (created) {
+      // A request remains visible on the quote even if notification preferences are disabled.
+      await notify(db, 'quotation_revision_requested', { context: 'rfq', contextId: String(q.rfq_id), refNo: String(rfq.rfq_no), agencyId: String(q.agency_id), targetSide: 'agency', title: `Teklif revizyonu istendi: ${q.quote_no}`, body: `EXIMERA, ${rfq.rfq_no} talebine verdiğiniz ${q.quote_no} (Revizyon ${q.revision}) teklifini revize etmenizi istiyor. Talebin teklif ekranındaki Revize Et düğmesiyle yeni revizyon hazırlayabilirsiniz.`, severity: 'warning' });
+      await db.db.prepare('INSERT INTO ship_audit(id,action,agency_id,actor,payload,created_at) VALUES(?,?,?,?,?,?)').run(randomUUID(), 'ship.quotation.revision_requested', String(q.agency_id), s.username, JSON.stringify({ quotationId:q.id, rfqId:q.rfq_id, revision:q.revision }), now);
+    }
+  });
+  res.status(created ? 201 : 200).json({ ok: true, revisionRequestedAt: created ? now : q.revision_requested_at, alreadyRequested: !created });
+});
+
 shipRouter.post('/quotations/:id/revise', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   if (!requireAgencyPerm(req, res, CAN_QUOTE)) return;
@@ -961,7 +993,10 @@ shipRouter.post('/quotations/:id/revise', async (req, res) => {
   const q = await db.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(String(req.params.id)) as Record<string, unknown> | undefined;
   if (!q || q.agency_id !== s.agencyId) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
   if (String(q.status) !== 'submitted') { res.status(400).json({ error: 'Yalnız gönderilmiş teklif revize edilir.' }); return; }
-  if (String((await db.db.prepare('SELECT status FROM ship_rfqs WHERE id=?').get(String(q.rfq_id)) as { status: string }).status) === 'awarded') { res.status(400).json({ error: 'Seçim yapılmış talep için revizyon açılamaz.' }); return; }
+  const { rfq, assigned: hasAccess } = await loadRfqFor(s, String(q.rfq_id));
+  if (!rfq || !hasAccess || !isShipRfqActive({status:String(rfq.status), deadline:rfq.deadline as string|null})) { res.status(400).json({ error: 'Kapanmış veya süresi dolmuş talep için revizyon açılamaz.' }); return; }
+  const latest = await db.db.prepare('SELECT id FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(q.rfq_id), String(s.agencyId)) as {id:string} | undefined;
+  if (latest?.id !== q.id) { res.status(409).json({ error: 'Bu teklifin daha güncel revizyonu zaten var.' }); return; }
   const now = new Date().toISOString();
   const newId = randomUUID();
   const newRev = Number(q.revision) + 1;
@@ -2272,7 +2307,7 @@ shipRouter.delete('/exchange-rates/:id', requireInternal, async (req, res) => {
 const NOTIFY_CATALOG: [string, string][] = [
   ['rfq_new', 'Yeni RFQ Talebi'], ['rfq_deadline', 'RFQ Son Tarih Yaklaşıyor'],
   ['rfq_expired', 'RFQ Süresi Doldu'], ['quotation_submitted', 'Yeni Teklif Geldi'],
-  ['quotation_awarded', 'Teklifiniz Seçildi (Award)'], ['operation_status', 'Operasyon Durumu Değişti'],
+  ['quotation_revision_requested', 'Teklif Revizyonu İstendi'], ['quotation_awarded', 'Teklifiniz Seçildi (Award)'], ['operation_status', 'Operasyon Durumu Değişti'],
   ['operation_schedule', 'Operasyon Tarihleri Güncellendi'], ['operation_late', 'Operasyon Gecikmede'],
   ['document_required', 'Belge Gereksinimi İstendi'], ['document_missing', 'Eksik Operasyon Belgesi'],
   ['document_uploaded', 'Belge Yüklendi (Onay Bekliyor)'], ['document_reviewed', 'Belge Onay Kararı'],

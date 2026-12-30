@@ -39,7 +39,7 @@ interface RfqDetail extends ShipRfqRequestData {
   myQuote?: QuoteRow | null;
   documents?: DocRow[];
 }
-interface QuoteRow { transportPlan?: ShipQuotationTransport | null; id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
+interface QuoteRow { revisionRequestedAt?: string | null; transportPlan?: ShipQuotationTransport | null; id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
 interface QuoteItem { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }
 interface DocRow { id: string; docNo: string; category: string; categoryLabel: string; title: string; scope: string; versionNo: number; fileName: string | null; mimeType: string | null; fileSize: number | null; sha256: string | null; status: string; ownerSide: string; validUntil: string | null; description: string | null; uploadedBy: string | null; createdAt: string; reviewNote?: string | null; reviewedBy?: string | null }
 async function uploadShipDoc(url: string, fields: Record<string, string>, file: File) {
@@ -566,6 +566,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
 
         {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} variant="current" /></div>}
         {q && <div className="rounded-lg border border-slate-200 bg-white p-3"><ShipQuoteCommercialSummary validity={q.validity} paymentTerms={q.paymentTerms} eta={q.transportPlan?.eta} status={q.status} /></div>}
+        {q?.revisionRequestedAt && q.status === 'submitted' && <p role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-900">EXIMERA bu teklifiniz için revize talep etti. Revize Et düğmesiyle yeni bir taslak hazırlayıp gönderebilirsiniz. Gönderilmiş teklifiniz değişmeden korunur.</p>}
         {canQuote && !['awarded', 'cancelled', 'rejected', 'expired'].includes(detail.status) && (
           <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex items-center justify-between mb-2">

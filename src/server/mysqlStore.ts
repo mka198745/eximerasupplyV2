@@ -442,6 +442,8 @@ export class MySQLStore {
     await this.ensureColumn('ship_rfqs', 'instructions_cut_off', 'instructions_cut_off VARCHAR(19) NULL');
     await this.ensureColumn('ship_rfqs', 'customs_cut_off', 'customs_cut_off VARCHAR(19) NULL');
     await this.ensureColumn('ship_quotations', 'transport_plan', 'transport_plan TEXT NULL');
+    await this.ensureColumn('ship_quotations', 'revision_requested_at', 'revision_requested_at VARCHAR(30) NULL');
+    await this.ensureColumn('ship_quotations', 'revision_requested_by', 'revision_requested_by VARCHAR(200) NULL');
   }
 
   /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */

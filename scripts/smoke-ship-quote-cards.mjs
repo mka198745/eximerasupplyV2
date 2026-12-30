@@ -129,6 +129,7 @@ try {
   let detailFail = false,
     listFail = false,
     listEmpty = false,
+    revisionFail = false,
     awardFail = false;
   let heldDetail, heldAward;
   let holdAward = false;
@@ -149,6 +150,11 @@ try {
       inlineMessageReads.push(req.url());
     if (!["GET", "HEAD"].includes(req.method())) {
       writes.push(req.method() + " " + path);
+      if (req.method() === 'POST' && path === '/quotations/A/request-revision') {
+        if (revisionFail) return json(route, 409, {error:'TEST ONLY revize engellendi'});
+        quotes = quotes.map(q => q.id === 'A' ? {...q, revisionRequestedAt:'2026-12-05T10:00:00.000Z'} : q);
+        return json(route, 201, {ok:true});
+      }
       if (req.method() === "POST" && path === "/quotations/A/award") {
         if (awardFail)
           return json(route, 409, { error: "TEST ONLY seçim engellendi" });
@@ -174,6 +180,8 @@ try {
               ? []
               : [
                   { ...detail, quotesCount: quotes.length },
+                  ...['awarded','expired','cancelled','rejected'].map(status=>({...detail,id:'TEST_CLOSED_'+status,rfqNo:'TEST-CLOSED-'+status,status,quotesCount:2})),
+                  {...detail,id:'TEST_PAST',rfqNo:'TEST-PAST',deadline:'2000-01-01',quotesCount:2},
                   {
                     ...detail,
                     id: "TEST_ONLY_EMPTY",
@@ -713,6 +721,27 @@ try {
   detail.status = "under_evaluation";
   await refresh.click();
   await waitCards();
+  assert.equal(await page.locator('#ship-compare-rfq option').filter({hasText:'TEST-CLOSED'}).count(),0);
+  assert.equal(await page.locator('#ship-compare-rfq option').filter({hasText:'TEST-PAST'}).count(),0);
+  const reviseButton = cardA.getByRole('button',{name:'Revize Talep Et',exact:true});
+  await reviseButton.waitFor();
+  const totalLabel = await cardA.getByText('Teklif toplamı',{exact:true}).boundingBox();
+  const revisionBox = await reviseButton.boundingBox();
+  assert(revisionBox.x > totalLabel.x, 'Revision action is on the right of total label');
+  page.once('dialog',dialog=>dialog.dismiss()); await reviseButton.click();
+  assert.equal(writes.length,0,'Cancelled revision sends nothing');
+  revisionFail=true;
+  page.once('dialog',dialog=>dialog.accept()); await reviseButton.click();
+  await page.getByText('TEST ONLY revize engellendi',{exact:true}).waitFor();
+  assert(await reviseButton.isEnabled());
+  revisionFail=false;
+  page.once('dialog',dialog=>{ assert(dialog.message().includes('TEST ONLY Acente A')); return dialog.accept(); });
+  await reviseButton.click();
+  const requestedButton=cardA.getByRole('button',{name:'Revize Talebi Gönderildi',exact:true});
+  await requestedButton.waitFor(); assert(await requestedButton.isDisabled());
+  assert(await cardB.getByRole('button',{name:'Revize Talep Et',exact:true}).isEnabled(),'Only selected agency is requested');
+  assert.deepEqual(writes,['POST /quotations/A/request-revision','POST /quotations/A/request-revision']);
+  writes.length=0;
   const choose = cardA.getByRole("button", {
     name: "Bu Teklifi Seç",
     exact: true,
@@ -742,23 +771,10 @@ try {
     assert(await button.isDisabled());
   assert(heldAward);
   heldAward();
-  await cardA.getByText("Operasyon açıldı", { exact: true }).waitFor();
-  await cardA.getByText("Seçildi", { exact: true }).waitFor();
-  await commercialSummary.getByText("Ödeme tarihi", { exact: true }).waitFor();
-  await commercialSummary.getByText("27.07.2028", { exact: true }).waitFor();
-  assert.equal(
-    await commercialSummary
-      .getByText("Planlanan ödeme tarihi", { exact: true })
-      .count(),
-    0,
-  );
-  assert.equal(await cards.count(), 1);
-  assert.equal(
-    await list
-      .getByRole("button", { name: "Bu Teklifi Seç", exact: true })
-      .count(),
-    0,
-  );
+  await page.getByText(/Operasyon açıldı: TEST-ONLY-OP/).waitFor();
+  await page.waitForFunction(()=>document.querySelector('#ship-compare-rfq')?.value==='');
+  assert.equal(await cards.count(),0,'Awarded request leaves active comparison');
+  assert.equal(await page.locator('#ship-compare-rfq option[value="TEST_ONLY_RFQ"]').count(),0);
   assert.deepEqual(writes, [
     "POST /quotations/A/award",
     "POST /quotations/A/award",
@@ -784,6 +800,7 @@ try {
     .getByText("Henüz teklif alınmış bir RFQ bulunmuyor.", { exact: true })
     .waitFor();
   listEmpty = false;
+  detail.status = "under_evaluation"; quotes = structuredClone(originals);
   await refresh.click();
   await selectMain();
   await cardA.waitFor();
@@ -810,7 +827,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: customer replaces vessel in RFQ context; validity/payment/ETA+45 prospective and accepted due dates; clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; separate current admin RFQ routing on all cards, DAP/DDP address rules, legacy/missing/unknown routing and long/XSS text responsive; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: customer replaces vessel in RFQ context; validity/payment/ETA+45 prospective due dates; revision button right of total, cancel/error/success, agency-specific state and duplicate lock; closed/expired options absent and award removes request from active comparison; clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; separate current admin RFQ routing on all cards, DAP/DDP address rules, legacy/missing/unknown routing and long/XSS text responsive; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

@@ -23,6 +23,7 @@ type RfqRouting = ShipRfqRequestData["routing"] | null;
 type RfqPort = { name: string | null; country: string | null };
 
 export interface QuoteCompare {
+  revisionRequestedAt?: string | null;
   transportPlan?: ShipQuotationTransport | null;
   id: string;
   quoteNo: string;
@@ -65,6 +66,7 @@ export function ShipQuotationCards({
   rfqStatus,
   busy,
   onAward,
+  onRequestRevision,
   rfqRouting,
   rfqPort,
 }: {
@@ -74,6 +76,7 @@ export function ShipQuotationCards({
   rfqStatus: string;
   busy: boolean;
   onAward: (quote: QuoteCompare) => void;
+  onRequestRevision?: (quote: QuoteCompare) => void;
 }) {
   const currencies = new Map<string, { count: number; minimum: number }>();
   for (const quote of quotes) {
@@ -105,6 +108,7 @@ export function ShipQuotationCards({
                 )
               }
               onAward={onAward}
+              onRequestRevision={onRequestRevision}
             />
           </div>
         );
@@ -118,6 +122,7 @@ function QuotationCard({
   lowest,
   disabled,
   onAward,
+  onRequestRevision,
   rfqRouting,
   rfqPort,
 }: {
@@ -127,6 +132,7 @@ function QuotationCard({
   lowest: boolean;
   disabled: boolean;
   onAward: (quote: QuoteCompare) => void;
+  onRequestRevision?: (quote: QuoteCompare) => void;
 }) {
   const id = useId();
   const selected = q.status === "awarded";
@@ -196,9 +202,21 @@ function QuotationCard({
               : "bg-slate-50 dark:bg-slate-900",
           )}
         >
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-            <Wallet size={13} aria-hidden="true" /> Teklif toplamı
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              <Wallet size={13} aria-hidden="true" /> Teklif toplamı
+            </p>
+            {onRequestRevision && q.status === "submitted" && (
+              <button
+                type="button"
+                disabled={disabled || !!q.revisionRequestedAt}
+                onClick={() => onRequestRevision(q)}
+                className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100 focus-visible:outline-blue-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-amber-700 dark:bg-amber-500/10 dark:text-amber-300"
+              >
+                {q.revisionRequestedAt ? "Revize Talebi Gönderildi" : "Revize Talep Et"}
+              </button>
+            )}
+          </div>
           <p className="text-2xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white">
             {money(q.total, q.currency)}
           </p>

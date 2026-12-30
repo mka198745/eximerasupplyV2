@@ -249,6 +249,27 @@ try {
     exact: true,
   });
   await form.waitFor();
+  const commercial = page.getByRole("group", {
+    name: "Geçerlilik ve Ödeme Koşulları",
+    exact: true,
+  });
+  const validity = commercial.getByLabel("Fiyat Teklifi Geçerlilik Tarihi", {
+    exact: true,
+  });
+  const terms = commercial.getByLabel("Ödeme Koşulları", { exact: true });
+  assert.equal(await validity.getAttribute("type"), "date");
+  await validity.fill("2028-04-30");
+  assert.deepEqual(await terms.locator("option").allTextContents(), [
+    "Seçiniz",
+    "Peşin",
+    "30 gün vadeli",
+    "45 gün vadeli",
+  ]);
+  await terms.selectOption("30 gün vadeli");
+  await commercial
+    .getByText("Geçerli ETA girilmediği için hesaplanamıyor.", { exact: true })
+    .waitFor();
+
   const summary = page.getByRole("group", {
     name: "Güncel teklif gemi ve liman planı",
     exact: true,
@@ -324,6 +345,25 @@ try {
     if (key === "incoterm") await control.selectOption(plan[key]);
     else await control.fill(plan[key]);
   }
+  await commercial.getByText("01.04.2028", { exact: true }).waitFor();
+  await terms.selectOption("45 gün vadeli");
+  await commercial.getByText("16.04.2028", { exact: true }).waitFor();
+  await terms.selectOption("Peşin");
+  await commercial
+    .getByText("Teklif kabulünde (peşin)", { exact: true })
+    .waitFor();
+  await terms.selectOption("30 gün vadeli");
+  assert(
+    await commercial.evaluate(
+      (el) =>
+        !!(
+          document
+            .querySelector('[aria-label="Fiyat kalemi 1"]')
+            .compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING
+        ),
+    ),
+    "Commercial terms follow the service/price inputs",
+  );
   for (const label of [
     "Gemi Tipi",
     "Tam Boy (LOA)",
@@ -426,6 +466,13 @@ try {
       client: e.clientWidth,
       scroll: e.scrollWidth,
     }));
+    for (const control of [validity, terms]) {
+      const box = await control.boundingBox();
+      assert(
+        box && box.x >= 0 && box.x + box.width <= width,
+        "Commercial control fits " + width,
+      );
+    }
     assert(
       metrics.scroll <= metrics.client + 1,
       "Quote transport form has no horizontal overflow",
@@ -459,6 +506,8 @@ try {
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .waitFor();
   assert.deepEqual(posts[0].transportPlan, plan);
+  assert.equal(posts[0].validity, "2028-04-30");
+  assert.equal(posts[0].paymentTerms, "30 gün vadeli");
   await assertSummary(plan);
   assert.equal(posts[0].items.length, 1);
   assert.equal(posts[0].items[0].quantity, 1);
@@ -476,6 +525,8 @@ try {
       await form.getByLabel(label, { exact: true }).inputValue(),
       plan[key],
     );
+  assert.equal(await validity.inputValue(), "2028-04-30");
+  assert.equal(await terms.inputValue(), "30 gün vadeli");
   assert.equal(await price.inputValue(), "120");
   apiError = true;
   await form
@@ -504,6 +555,8 @@ try {
     await form.getByLabel(label, { exact: true }).fill(plan[key]);
   }
 
+  await terms.selectOption("45 gün vadeli");
+  await commercial.getByText("17.04.2028", { exact: true }).waitFor();
   await page
     .getByRole("button", { name: "Teklifi Gönder", exact: true })
     .click();
@@ -522,6 +575,8 @@ try {
     await form.getByLabel("Yükleme Limanı", { exact: true }).count(),
     0,
   );
+  assert.equal(await validity.inputValue(), "2028-04-30");
+  assert.equal(await terms.inputValue(), "45 gün vadeli");
   const beforeCancel = mutations.length;
   await form
     .getByLabel("Gemi Adı", { exact: true })
@@ -541,6 +596,8 @@ try {
     transshipmentPort: "TEST_ONLY_OLD_TRANSSHIPMENT",
   });
   own.transportPlan = { ...plan };
+  own.validity = "TEST ONLY LEGACY DATE";
+  own.paymentTerms = "TEST ONLY LEGACY TERMS";
   own.items = [
     {
       serviceKey: "port_agency",
@@ -560,6 +617,15 @@ try {
   assert.equal(
     await form.getByLabel("Gemi Adı", { exact: true }).inputValue(),
     plan.vesselName,
+  );
+  assert.equal(await validity.inputValue(), "");
+  await commercial
+    .getByText("Eski geçerlilik kaydı:", { exact: false })
+    .waitFor();
+  assert.equal(await terms.inputValue(), "TEST ONLY LEGACY TERMS");
+  assert(
+    await terms.locator("option:checked").isDisabled(),
+    "Legacy payment terms are retained, not offered as a new choice",
   );
   assert.equal(
     await service.inputValue(),
@@ -597,6 +663,8 @@ try {
     "port_agency",
     "Unchanged legacy key is preserved on save",
   );
+  assert.equal(patches.at(-1).validity, "TEST ONLY LEGACY DATE");
+  assert.equal(patches.at(-1).paymentTerms, "TEST ONLY LEGACY TERMS");
   await assertSummary(plan);
   assert.equal(patches.at(-1).items[0].quantity, 3);
   assert.equal(patches.at(-1).items[0].unitPrice, 25);
@@ -608,6 +676,8 @@ try {
   await page
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .click();
+  await validity.fill("2028-04-30");
+  await terms.selectOption("45 gün vadeli");
   await price.fill("80");
   await page
     .getByRole("button", { name: "Taslak Kaydet", exact: true })
@@ -669,6 +739,15 @@ try {
     name: "TEST ONLY rival agency",
     exact: true,
   });
+  const commercialSummary = ownCard.locator(
+    'dl[aria-label="Teklif geçerlilik ve ödeme bilgileri"]',
+  );
+  await commercialSummary.getByText("30.04.2028", { exact: true }).waitFor();
+  await commercialSummary.getByText("45 gün vadeli", { exact: true }).waitFor();
+  await commercialSummary.getByText("17.04.2028", { exact: true }).waitFor();
+  await commercialSummary
+    .getByText("Planlanan ödeme tarihi", { exact: true })
+    .waitFor();
   const currentPlan = (card) =>
     card.getByRole("group", {
       name: "Güncel teklif gemi ve liman planı",
@@ -734,6 +813,27 @@ try {
     beforeReservations,
     "Reservations only reads the accepted TEST ONLY quotation plan",
   );
+  const previousRfqStatus = detail.status;
+  own.status = "awarded";
+  detail.status = "awarded";
+  await reopenDetail();
+  const agencyCommercialSummary = page.locator(
+    'dl[aria-label="Teklif geçerlilik ve ödeme bilgileri"]',
+  );
+  await agencyCommercialSummary
+    .getByText("Ödeme tarihi", { exact: true })
+    .waitFor();
+  await agencyCommercialSummary
+    .getByText("17.04.2028", { exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "Revize Et", exact: true }).count(),
+    0,
+    "Accepted quote stays immutable while payment date remains visible",
+  );
+  own.status = "submitted";
+  detail.status = previousRfqStatus;
+  await reopenDetail();
   // Historical missing/empty snapshots must not substitute shared RFQ routing.
   const summaryPanel = page
     .getByRole("heading", {
@@ -775,6 +875,21 @@ try {
       "Current summary fits " + width,
     );
   }
+  own.items = [];
+  own.validity = "2028-05-31";
+  own.paymentTerms = "30 gün vadeli";
+  own.status = "draft";
+  await reopenDetail();
+  await page
+    .getByRole("button", { name: "Taslağı Düzenle", exact: true })
+    .click();
+  assert.equal(await validity.inputValue(), "2028-05-31");
+  assert.equal(
+    await terms.inputValue(),
+    "30 gün vadeli",
+    "Commercial terms survive even on an old empty-item draft",
+  );
+  await page.getByRole("button", { name: "Vazgeç", exact: true }).click();
   const beforeDefaultCases = mutations.length;
   const requested = (key) => ({
     serviceKey: key,
@@ -812,7 +927,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin agency-plan group exactly matches agency current summary; separate admin-authored RFQ port context on both cards; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: calendar validity + three payment terms with ETA reactive preview, save/reopen/submit/revision and admin commercial fields match; agency fills revised vessel/port fields including voyage/build year; saved summary exactly matches current C/D form fields after draft/submit/reopen/revision, unsaved errors excluded, legacy fields hidden in agency/current admin summaries; null/blank/XSS/long-word/responsive cases; admin agency-plan group exactly matches agency current summary; separate admin-authored RFQ port context on both cards; per-agency plan isolation and full historical reservation snapshot preserved; removed controls absent; exact eight admin service options/order/defaults on fresh/added rows; disabled selected legacy service preserved on save; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

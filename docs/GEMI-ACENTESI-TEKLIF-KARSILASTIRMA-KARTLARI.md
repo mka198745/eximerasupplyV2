@@ -108,3 +108,7 @@ Başarılı QA:
 - `test-ship-quotation-transport.mjs` ve `smoke-ship-rfq-request-summary.mjs` regresyonları geçti.
 
 Tarayıcı gemi yazımları karşılanan TEST ONLY yanıtlarla sınırlıdır; gerçek RFQ/teklif/operasyon oluşturulmadı. Gerçek router testi geçici izole DB kullanır. Mevcut runtime DB dosyaları commit edilmez. Canlı dağıtım ve MySQL runtime testi yapılmadı.
+
+## Geçerlilik/ödeme ve müşteri entegrasyonu
+
+Acente formuna eklenen takvimli geçerlilik ve Peşin / 30 gün vadeli / 45 gün vadeli seçenekleri karttaki aynı kaydedilmiş alanlarla entegredir. ETA bazlı planlanan ödeme tarihi, açık kabul sonrasında ödeme tarihi olarak gösterilir; iki portal ortak bileşen ve hesaplama kullanır. RFQ bağlamında Gemi yerine A. Genel Bilgiler'deki Müşteri gösterilir. Sözleşme, eski kayıt uyumluluğu ve başarılı QA: [Teklif geçerlilik ve ödeme koşulları](GEMI-ACENTESI-TEKLIF-GECERLILIK-VE-ODEME.md).

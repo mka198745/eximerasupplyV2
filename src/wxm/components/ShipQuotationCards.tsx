@@ -11,6 +11,7 @@ import { cn } from "../../utils/cn";
 import { SHIP_SERVICE_LABELS } from "../../shared/shipRfqServices";
 import type { ShipQuotationTransport } from "../../shared/shipQuotationTransport";
 import { ShipQuotationTransportSummary } from "../../components/portal/ShipQuotationTransport";
+import { ShipQuoteCommercialSummary } from "../../components/portal/ShipQuoteCommercial";
 import type { ShipRfqRequestData } from "../../components/portal/ShipRfqRequestSummary";
 import {
   SHIP_COUNTRIES,
@@ -53,12 +54,6 @@ export interface QuoteCompare {
 
 const money = (n: number, currency: string) =>
   `${Number(n).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
-const day = (value: string | null) => {
-  if (!value) return "Belirtilmedi";
-  // Calendar-only validity dates must not shift with the browser's timezone.
-  const date = value.slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  return date ? `${date[3]}.${date[2]}.${date[1]}` : value;
-};
 const disclosure =
   "group rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-950";
 const disclosureHeading =
@@ -213,22 +208,12 @@ function QuotationCard({
             </span>
           )}
         </div>
-        <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-2">
-          <div className="min-w-0">
-            <dt className="text-slate-500 dark:text-slate-400">Geçerlilik</dt>
-            <dd className="mt-1 font-semibold text-slate-800 dark:text-slate-200">
-              {day(q.validity)}
-            </dd>
-          </div>
-          <div className="min-w-0">
-            <dt className="text-slate-500 dark:text-slate-400">
-              Ödeme koşulları
-            </dt>
-            <dd className="mt-1 whitespace-pre-wrap font-semibold text-slate-800 dark:text-slate-200">
-              {q.paymentTerms || "Belirtilmedi"}
-            </dd>
-          </div>
-        </dl>
+        <ShipQuoteCommercialSummary
+          validity={q.validity}
+          paymentTerms={q.paymentTerms}
+          eta={q.transportPlan?.eta}
+          status={q.status}
+        />
         <div
           className="flex flex-wrap gap-1.5"
           aria-label="Teklifteki hizmetler"

@@ -842,7 +842,7 @@ function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => vo
             <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">{detail.rfqNo}</span><span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-bold', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span></div>
             <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">{detail.title}</h3>
             <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
-              {([['Gemi', detail.vessel.name || 'Belirtilmedi'], ['Liman', [detail.port.name, detail.port.country].filter(Boolean).join(', ') || 'Belirtilmedi'], ['Son teklif tarihi', fmtDay(detail.deadline)]] as const).map(([label, value]) => <div key={label}><dt className="text-slate-500 dark:text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-700 dark:text-slate-200">{value}</dd></div>)}
+              {([['Müşteri', detail.customer || 'Belirtilmedi'], ['Liman', [detail.port.name, detail.port.country].filter(Boolean).join(', ') || 'Belirtilmedi'], ['Son teklif tarihi', fmtDay(detail.deadline)]] as const).map(([label, value]) => <div key={label}><dt className="text-slate-500 dark:text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-700 dark:text-slate-200">{value}</dd></div>)}
             </dl>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">

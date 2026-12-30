@@ -58,7 +58,7 @@ try {
     taxAmount: 10,
     extraAmount: 5,
     validity: "2028-06-15",
-    paymentTerms: "TEST ONLY Peşin\nBanka havalesi",
+    paymentTerms: "45 gün vadeli",
     includedServices: "TEST ONLY Dahil",
     excludedServices: "TEST ONLY Hariç",
     notes: "TEST ONLY <img src=x onerror=alert(1)>",
@@ -98,6 +98,7 @@ try {
     id: "TEST_ONLY_RFQ",
     rfqNo: "TEST-ONLY-RFQ",
     title: "TEST ONLY Kart Karşılaştırma",
+    customer: "TEST ONLY RFQ MÜŞTERİ",
     status: "under_evaluation",
     currency: "USD",
     deadline: "2028-06-10",
@@ -301,6 +302,26 @@ try {
     .waitFor();
   await selectMain();
   await waitCards();
+  const metadata = screen
+    .getByText(detail.title, { exact: true })
+    .locator("..");
+  assert.equal(
+    await metadata
+      .locator("dt")
+      .filter({ hasText: /^Gemi$/ })
+      .count(),
+    0,
+  );
+  await metadata.getByText("Müşteri", { exact: true }).waitFor();
+  await metadata.getByText("TEST ONLY RFQ MÜŞTERİ", { exact: true }).waitFor();
+  const commercialSummary = cardA.locator(
+    'dl[aria-label="Teklif geçerlilik ve ödeme bilgileri"]',
+  );
+  await commercialSummary.getByText("27.07.2028", { exact: true }).waitFor();
+  await commercialSummary
+    .getByText("Planlanan ödeme tarihi", { exact: true })
+    .waitFor();
+
   assert.equal(
     await screen.getByRole("table").count(),
     0,
@@ -477,6 +498,21 @@ try {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.screenshot({ path: "/tmp/ship-quote-cards-dark.png" });
   await page.emulateMedia({ colorScheme: "light" });
+  const savedCustomer = detail.customer;
+  detail.customer = undefined;
+  await refresh.click();
+  await waitCards();
+  assert.equal(
+    await metadata.locator("dl > div").first().locator("dd").textContent(),
+    "Belirtilmedi",
+    "Missing customer never falls back to vessel",
+  );
+  detail.customer = "TEST ONLY <img src=x onerror=alert(1)>";
+  await refresh.click();
+  await waitCards();
+  await metadata.getByText(detail.customer, { exact: true }).waitFor();
+  assert.equal(await metadata.locator("img,script").count(), 0);
+  detail.customer = savedCustomer;
   const savedRouting = structuredClone(detail.routing);
   for (const incoterm of ["DAP", "FOB"]) {
     detail.routing = {
@@ -708,6 +744,14 @@ try {
   heldAward();
   await cardA.getByText("Operasyon açıldı", { exact: true }).waitFor();
   await cardA.getByText("Seçildi", { exact: true }).waitFor();
+  await commercialSummary.getByText("Ödeme tarihi", { exact: true }).waitFor();
+  await commercialSummary.getByText("27.07.2028", { exact: true }).waitFor();
+  assert.equal(
+    await commercialSummary
+      .getByText("Planlanan ödeme tarihi", { exact: true })
+      .count(),
+    0,
+  );
   assert.equal(await cards.count(), 1);
   assert.equal(
     await list
@@ -766,7 +810,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; separate current admin RFQ routing on all cards, DAP/DDP address rules, legacy/missing/unknown routing and long/XSS text responsive; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: customer replaces vessel in RFQ context; validity/payment/ETA+45 prospective and accepted due dates; clear card layout without distribution/inline messages despite assigned agencies; header messenger retained and no inline chat reads; per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope retained; plan matches current agency fields/values with historical fields hidden; separate current admin RFQ routing on all cards, DAP/DDP address rules, legacy/missing/unknown routing and long/XSS text responsive; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

@@ -115,6 +115,12 @@ try {
   ship.db
     .prepare("UPDATE ship_quotations SET transport_plan=? WHERE id=?")
     .run(JSON.stringify(plan), "TEST_ONLY_QUOTE");
+  ship.db
+    .prepare("UPDATE ship_rfqs SET customer=? WHERE id=?")
+    .run("TEST ONLY API MÜŞTERİ", "TEST_ONLY_RFQ");
+  ship.db
+    .prepare("UPDATE ship_quotations SET validity=?,payment_terms=? WHERE id=?")
+    .run("2028-06-30", "45 gün vadeli", "TEST_ONLY_QUOTE");
   const addItem = (
     id,
     quotationId,
@@ -285,6 +291,17 @@ try {
   ])
     await card.getByText(text, { exact: true }).waitFor();
   await card.getByText("255,00 USD", { exact: true }).first().waitFor();
+  assert.equal(payload.customer, "TEST ONLY API MÜŞTERİ");
+  await screen.getByText("TEST ONLY API MÜŞTERİ", { exact: true }).waitFor();
+  assert.equal(quote.validity, "2028-06-30");
+  assert.equal(quote.paymentTerms, "45 gün vadeli");
+  const commercialSummary = card.locator(
+    'dl[aria-label="Teklif geçerlilik ve ödeme bilgileri"]',
+  );
+  await commercialSummary.getByText("30.06.2028", { exact: true }).waitFor();
+  await commercialSummary.getByText("45 gün vadeli", { exact: true }).waitFor();
+  await commercialSummary.getByText("20.07.2028", { exact: true }).waitFor();
+
   assert.deepEqual(
     quote.transportPlan,
     plan,
@@ -357,7 +374,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden; distinct admin RFQ port context from real API, read-only with no JS errors or real ship writes. Isolated SQLite only.",
+    "PASS TEST ONLY real ship RFQ API → admin cards: real RFQ customer and persisted validity/payment terms with ETA+45 due preview; submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices; current agency plan fields/values from persisted real API snapshot with history retained but hidden; distinct admin RFQ port context from real API, read-only with no JS errors or real ship writes. Isolated SQLite only.",
   );
 } catch (error) {
   console.error("TEST ONLY browser errors:", errors);

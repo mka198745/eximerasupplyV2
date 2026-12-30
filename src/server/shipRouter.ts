@@ -27,6 +27,7 @@ import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../shared/shipRfq
 import { ALL_SHIP_SERVICES } from '../shared/shipRfqServices';
 import { SHIP_COUNTRIES, SHIP_INCOTERMS, SHIP_RFQ_ROUTE_FIELDS, portsForCountry, isRfqLocalDateTime, supportsShipDeliveryAddress } from '../shared/shipRfqRouting';
 import { readShipQuotationTransport, validateShipQuotationTransport } from '../shared/shipQuotationTransport';
+import { validateShipQuoteCommercial } from '../shared/shipQuoteCommercial';
 
 export const SHIP_ROLES = new Set([
   'ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing',
@@ -856,6 +857,7 @@ shipRouter.post('/quotations', async (req, res) => {
   const { rfq, assigned } = await loadRfqFor(s, rfqId);
   if (!rfq || !assigned) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
   if (['cancelled', 'awarded', 'rejected', 'expired'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep teklif kabul etmiyor.' }); return; }
+  try { validateShipQuoteCommercial(b); } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Geçerlilik/ödeme bilgileri geçersiz.' }); return; }
   const transport = quotationTransportInput(b, res);
   if (!transport) return;
   const submitNow = b.status === 'submitted';
@@ -909,6 +911,7 @@ shipRouter.patch('/quotations/:id', async (req, res) => {
   if (!rfq || !assigned) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
   if (['cancelled', 'awarded', 'rejected', 'expired'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep artık teklif kabul etmiyor.' }); return; }
   const b = req.body || {};
+  try { validateShipQuoteCommercial(b, q.validity); } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Geçerlilik/ödeme bilgileri geçersiz.' }); return; }
   const transport = quotationTransportInput(b, res, q.transport_plan);
   if (!transport) return;
   const items = Object.hasOwn(b, 'items') ? calcItems(Array.isArray(b.items) ? b.items : []) : null;

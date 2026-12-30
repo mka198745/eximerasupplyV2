@@ -23,6 +23,8 @@ import { newShipQuotationTransport, validateShipQuotationTransport, type ShipQuo
 import { ShipQuotationTransportForm, ShipQuotationTransportSummary } from './ShipQuotationTransport';
 import { ShipRfqRequestSummary, type ShipRfqRequestData } from './ShipRfqRequestSummary';
 import { ShipAgencyMessenger, type RfqChatTarget } from './ShipAgencyMessenger';
+import { ShipQuoteCommercialForm, ShipQuoteCommercialSummary } from './ShipQuoteCommercial';
+import { validateShipQuoteCommercial } from '../../shared/shipQuoteCommercial';
 
 interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
@@ -470,7 +472,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
     if (q?.items?.length) {
       setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: '1', unit: it.unit || '', unitPrice: String(it.lineTotal), originalPricing: { quantity: it.quantity, unitPrice: it.unitPrice, lineTotal: it.lineTotal } })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
     } else {
-      setForm({ items: [{ serviceKey: detail?.services.find(service => RFQ_REQUEST_SERVICES.some(([key]) => key === service.serviceKey))?.serviceKey || DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '' });
+      setForm({ items: [{ serviceKey: detail?.services.find(service => RFQ_REQUEST_SERVICES.some(([key]) => key === service.serviceKey))?.serviceKey || DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: q?.validity || '', paymentTerms: q?.paymentTerms || '', includedServices: '', excludedServices: '', notes: '' });
     }
   };
 
@@ -511,6 +513,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
     setBusy(true);
     try {
       const validatedTransport = validateShipQuotationTransport(transportPlan);
+      validateShipQuoteCommercial(form, detail.myQuote?.validity);
       if (detail.myQuote && detail.myQuote.status === 'draft') {
         await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, items, transportPlan: validatedTransport }) });
         if (submit) await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}/submit`, { method: 'POST', body: JSON.stringify({}) });
@@ -562,6 +565,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
         </div>
 
         {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} variant="current" /></div>}
+        {q && <div className="rounded-lg border border-slate-200 bg-white p-3"><ShipQuoteCommercialSummary validity={q.validity} paymentTerms={q.paymentTerms} eta={q.transportPlan?.eta} status={q.status} /></div>}
         {canQuote && !['awarded', 'cancelled', 'rejected', 'expired'].includes(detail.status) && (
           <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex items-center justify-between mb-2">
@@ -583,7 +587,7 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
             </div>
             {q && q.status !== 'draft' && (
               <div className="text-sm text-slate-700">
-                Gönderilen: <b>{fmtMoney(q.total, q.currency)}</b> · Geçerlilik: {q.validity || '—'} · Ödeme: {q.paymentTerms || '—'}
+                Gönderilen: <b>{fmtMoney(q.total, q.currency)}</b>
               </div>
             )}
             {quoteFormOpen && (
@@ -605,12 +609,11 @@ function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean
                   </div>
                 ))}
                 <button onClick={() => setForm({ ...form, items: [...form.items, { serviceKey: DEFAULT_QUOTE_SERVICE, description: '', quantity: '1', unit: '', unitPrice: '' }] })} className="text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"><Plus size={13} /> Kalem Ekle</button>
+                <ShipQuoteCommercialForm validity={form.validity} paymentTerms={form.paymentTerms} eta={transportPlan.eta} disabled={busy} onChange={value => setForm({ ...form, ...value })} />
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <label className="text-[11px] text-slate-500">Vergi<input type="number" min="0" step="any" value={form.taxAmount} onChange={e => setForm({ ...form, taxAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
                   <label className="text-[11px] text-slate-500">Ek Masraf<input type="number" min="0" step="any" value={form.extraAmount} onChange={e => setForm({ ...form, extraAmount: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
-                  <label className="text-[11px] text-slate-500">Geçerlilik<input value={form.validity} onChange={e => setForm({ ...form, validity: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="2026-02-28" /></label>
                   <label className="text-[11px] text-slate-500">Para Birimi<select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5"><option>USD</option><option>EUR</option><option>TRY</option></select></label>
-                  <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-4">Ödeme Koşulları<input value={form.paymentTerms} onChange={e => setForm({ ...form, paymentTerms: e.target.value })} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="%50 avans / %50 teslimde" /></label>
                   <label className="text-[11px] text-slate-500 col-span-2">Dahil Olan Hizmetler<textarea value={form.includedServices} onChange={e => setForm({ ...form, includedServices: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
                   <label className="text-[11px] text-slate-500 col-span-2">Hariç Tutulan Hizmetler<textarea value={form.excludedServices} onChange={e => setForm({ ...form, excludedServices: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
                   <label className="text-[11px] text-slate-500 col-span-2 sm:col-span-4">Açıklama<textarea value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} rows={2} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>

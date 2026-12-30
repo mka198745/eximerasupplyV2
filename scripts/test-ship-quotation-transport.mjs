@@ -135,7 +135,11 @@ try {
   const rfq = await request(
     "/rfqs",
     "POST",
-    { title: "TEST ONLY quote transport", ...common },
+    {
+      title: "TEST ONLY quote transport",
+      customer: "TEST ONLY PRIVATE CUSTOMER",
+      ...common,
+    },
     "admin",
     201,
   );
@@ -188,6 +192,8 @@ try {
     extraAmount: 5,
     currency: "EUR",
     notes: "TEST ONLY private note",
+    validity: "2028-06-30",
+    paymentTerms: "30 gün vadeli",
     transportPlan: plan,
   };
   const a = await request("/quotations", "POST", quoteBody, "agency", 201);
@@ -262,6 +268,29 @@ try {
       400,
     );
   }
+  for (const invalidCommercial of [
+    { validity: "2027-02-29" },
+    { validity: "2028-02-30" },
+    { validity: {} },
+    { validity: 42 },
+    { paymentTerms: {} },
+    { paymentTerms: "x".repeat(501) },
+  ]) {
+    await request(
+      "/quotations/" + a.id,
+      "PATCH",
+      invalidCommercial,
+      "agency",
+      400,
+    );
+    await request(
+      "/quotations",
+      "POST",
+      { ...quoteBody, ...invalidCommercial },
+      "agency",
+      400,
+    );
+  }
   assert.equal(
     fingerprint(),
     before,
@@ -311,11 +340,19 @@ try {
   );
   assert(!JSON.stringify(own).includes("TEST ONLY B GEMİ"));
   assert(!Object.hasOwn(own, "quotations"));
+  assert(!Object.hasOwn(own, "customer"));
+  assert(
+    !JSON.stringify(own).includes("TEST ONLY PRIVATE CUSTOMER"),
+    "Admin customer stays internal-only",
+  );
+  assert.equal(own.myQuote.validity, quoteBody.validity);
+  assert.equal(own.myQuote.paymentTerms, quoteBody.paymentTerms);
   assert(
     !JSON.stringify(own).includes("TEST ONLY B PRIVATE LINE"),
     "Agency cannot read another agency item descriptions",
   );
   const compare = await request("/rfqs/" + rfq.id);
+  assert.equal(compare.customer, "TEST ONLY PRIVATE CUSTOMER");
   assert.deepEqual(
     compare.quotations.find((q) => q.id === a.id).transportPlan,
     plan,
@@ -337,6 +374,14 @@ try {
       lineTotal: 200,
     })),
     "Admin detail keeps agency B items separate",
+  );
+  assert.equal(
+    compare.quotations.find((q) => q.id === a.id).validity,
+    quoteBody.validity,
+  );
+  assert.equal(
+    compare.quotations.find((q) => q.id === a.id).paymentTerms,
+    quoteBody.paymentTerms,
   );
   const legacyCompare = await request("/rfqs/legacy-test");
   assert.deepEqual(
@@ -409,6 +454,13 @@ try {
     .prepare("SELECT * FROM ship_operations WHERE quotation_id=?")
     .get(rev.id);
   assert.equal(op.vessel_name, "TEST ONLY A REVISION");
+  const accepted = (await request("/rfqs/" + rfq.id)).quotations.find(
+    (q) => q.id === rev.id,
+  );
+  assert.equal(accepted.status, "awarded");
+  assert.equal(accepted.validity, quoteBody.validity);
+  assert.equal(accepted.paymentTerms, quoteBody.paymentTerms);
+  assert.equal(accepted.transportPlan.eta, plan.eta);
   assert.equal(op.port_name, "Mersin");
   assert.equal(op.port_country, "Türkiye");
   assert.equal(op.eta, plan.eta);
@@ -543,8 +595,32 @@ try {
   assert.equal(legacyOwn.items[0].lineTotal, 0, "Explicit zero is not dropped");
   assert.equal(legacyOwn.subtotal, 0);
   assert.equal(legacyOwn.total, 15);
+  ship.db
+    .prepare("UPDATE ship_quotations SET validity=?,payment_terms=? WHERE id=?")
+    .run("TEST ONLY legacy date", "TEST ONLY legacy terms", oldQ.id);
+  await request(
+    "/quotations/" + oldQ.id,
+    "PATCH",
+    {
+      validity: "TEST ONLY legacy date",
+      paymentTerms: "TEST ONLY legacy terms",
+      notes: "TEST ONLY commercial legacy edit",
+    },
+    "agency",
+  );
+  const legacyTerms = (
+    await request("/rfqs/" + old.id, "GET", undefined, "agency")
+  ).myQuote;
+  assert.equal(legacyTerms.validity, "TEST ONLY legacy date");
+  assert.equal(legacyTerms.paymentTerms, "TEST ONLY legacy terms");
+  await request(
+    "/quotations/" + oldQ.id,
+    "PATCH",
+    { validity: "2028-06-30", paymentTerms: "Peşin" },
+    "agency",
+  );
   console.log(
-    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

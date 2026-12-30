@@ -10,7 +10,7 @@ const pw = await import(require.resolve('playwright-core'));
 const { default: chromium } = await import(require.resolve('@sparticuz/chromium'));
 const browser = await (pw.default || pw).chromium.launch({ executablePath: await chromium.executablePath(), args: chromium.args, headless: true });
 const removed = ['pre_arrival', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'unberthing'];
-const remaining = ['created', 'agency_assigned', 'documents_pending', 'cargo_started', 'cargo_completed', 'documentation_completed', 'departure', 'final_accounts', 'settlement', 'closed', 'cancelled'];
+const remaining = ['created', 'agency_assigned', 'reservation_pending', 'reservation_created', 'documents_pending', 'cargo_started', 'cargo_completed', 'documentation_completed', 'departure', 'final_accounts', 'settlement', 'closed', 'cancelled'];
 try {
   const context = await browser.newContext({viewport:{width:1440,height:1100}});
   const loginResponse = await context.request.post(base+'/api/storage/login', {headers:{'X-WXM-Request':'1'}, data:{username:'admin',password:process.env.SMOKE_ADMIN_PASSWORD}});
@@ -23,7 +23,7 @@ try {
     eta:'2028-06-01',etb:null,etd:null,ata:null,atb:null,atd:null,imo:null,
     awardedTotal:100,awardedCurrency:'USD',agencyNotes:'TEST ONLY agency note',internalNotes:'TEST ONLY internal note',
     customer:'TEST ONLY customer',cargoDesc:'TEST ONLY cargo',quantity:1,unit:'TEST',
-    stages:['agency_assigned',...removed,'closed'],
+    stages:['agency_assigned','reservation_pending','reservation_created',...removed,'closed'],
     portCalls:[{id:'TEST_ONLY_PC',portCallNo:'TEST-ONLY-PORT-CALL',pilotStation:'TEST ONLY PILOT',events:[{event:'all_fast',eventAt:'2028-06-01T10:00',actor:'TEST ONLY actor',source:'admin'}]}],
     tasks:[{id:'TEST_ONLY_TASK',title:'TEST ONLY task',status:'open',assignedRole:'internal',dueDate:null,doneAt:null}],
     documents:[{id:'TEST_ONLY_DOC',docNo:'TEST-ONLY-DOC',title:'TEST ONLY document',category:'vessel_documents',categoryLabel:'Gemi Belgeleri',versionNo:1,fileSize:1024,createdAt:'2028-06-01',ownerSide:'agency',status:'uploaded'}],
@@ -100,8 +100,18 @@ try {
   }
   detail.stages=originalStages;
   await root.getByRole('button',{name:'← Geri',exact:true}).click();await open();
-  assert.deepEqual(await root.locator('[aria-label="Operasyon aşamaları"] > span').allTextContents(),['Acente Atandı','Kapandı']);
+  assert.deepEqual(await root.locator('[aria-label="Operasyon aşamaları"] > span').allTextContents(),['Acente Atandı','Rezervasyon Bekleniyor','Rezervasyon Oluşturuldu','Kapandı']);
   assert.equal(writes.length,0,'Opening old statuses never writes or auto-selects another status');
+  for(const [status,label] of [['reservation_pending','Rezervasyon Bekleniyor'],['reservation_created','Rezervasyon Oluşturuldu']]) {
+    await select.selectOption(status); await update.click();
+    await page.getByText('Operasyon durumu: '+label,{exact:true}).waitFor();
+    assert.equal(await select.inputValue(),status);
+    const stage=root.locator('[aria-label="Operasyon aşamaları"] > span').filter({hasText:label});
+    assert((await stage.getAttribute('class')).includes('bg-blue-600'),'Saved reservation stage is highlighted');
+    await root.getByRole('button',{name:'← Geri',exact:true}).click();await open();
+    assert.equal(await select.inputValue(),status,'Reservation stage persists across detail reopen');
+  }
+
   await select.selectOption('cargo_started');
   await management.getByPlaceholder('not (opsiyonel)',{exact:true}).fill('TEST ONLY status note');
   statusError=true;await update.click();
@@ -143,8 +153,9 @@ try {
   assert.deepEqual(unexpected,[]);assert.deepEqual(errors,[]);
   assert.deepEqual(writes.map(w=>w.method+' '+w.path),[
     'PATCH /operations/TEST_ONLY_OP/status','PATCH /operations/TEST_ONLY_OP/status',
+    'PATCH /operations/TEST_ONLY_OP/status','PATCH /operations/TEST_ONLY_OP/status',
     'PATCH /operations/TEST_ONLY_OP/notes','PATCH /tasks/TEST_ONLY_TASK',
     'POST /operations/TEST_ONLY_OP/tasks','POST /operations/TEST_ONLY_OP/requirements','POST /documents/TEST_ONLY_DOC/approve',
   ]);
-  console.log('PASS TEST ONLY admin operation detail: seven sequential section headings with original titles preserved, six status actions and upper stage chips absent, empty/omitted/removed-only stages keep numbering; historical status/timeline preserved without silent status change; port-call controls/handlers and inline messages absent, no message reads or removed mutations; remaining status error/retry, internal notes, task update/create, document requirement/approval/download/version controls retained; desktop/tablet/mobile and dark theme; independent header messenger retained; zero real ship writes and JS errors.');
+  console.log('PASS TEST ONLY admin operation detail: reservation stages immediately after agency assignment in strip and select; both save/highlight/reopen; seven sequential section headings with original titles preserved, six status actions and upper stage chips absent, empty/omitted/removed-only stages keep numbering; historical status/timeline preserved without silent status change; port-call controls/handlers and inline messages absent, no message reads or removed mutations; remaining status error/retry, internal notes, task update/create, document requirement/approval/download/version controls retained; desktop/tablet/mobile and dark theme; independent header messenger retained; zero real ship writes and JS errors.');
 } finally {await browser.close();}

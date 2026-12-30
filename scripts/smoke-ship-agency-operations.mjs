@@ -9,7 +9,7 @@ const pw=await import(require.resolve('playwright-core'));
 const {default:chromium}=await import(require.resolve('@sparticuz/chromium'));
 const browser=await (pw.default||pw).chromium.launch({executablePath:await chromium.executablePath(),args:chromium.args,headless:true});
 const hidden=['pre_arrival','pre_arrival_completed','arrival','pilot_boarding','berthing','unberthing'];
-const allowed=['created','agency_assigned','documents_pending','cargo_started','cargo_completed','documentation_completed','departure','final_accounts','settlement'];
+const allowed=['created','agency_assigned','reservation_pending','reservation_created','documents_pending','cargo_started','cargo_completed','documentation_completed','departure','final_accounts','settlement'];
 try {
   for(const role of ['ship_agency_admin','ship_agency_ops','ship_agency_docs','ship_agency_pricing']) {
     const canOps=['ship_agency_admin','ship_agency_ops'].includes(role),canDocs=canOps||role==='ship_agency_docs';
@@ -93,6 +93,7 @@ try {
       assert.deepEqual(await root.locator('dl dt').allTextContents(),['Gemi','Liman','ETA/ETB/ETD','ATA/ATB/ATD','Yük','Miktar','Seçilen Tutar','Acente Notu']);
       for(const text of ['TEST ONLY PRIVATE INTERNAL NOTE','TEST ONLY PRIVATE CUSTOMER','TEST ONLY HIDDEN PORT CALL','TEST ONLY HIDDEN FINANCE'])assert.equal(await root.getByText(text,{exact:true}).count(),0);
       const stages=root.locator('[aria-label="Operasyon aşamaları"]');
+      assert.deepEqual((await stages.locator(':scope > span').allTextContents()).slice(1,4),['Acente Atandı','Rezervasyon Bekleniyor','Rezervasyon Oluşturuldu']);
       for(const text of ['Pre-Arrival','Pre-Arrival Tamam','Gemi Varışı','Kılavuz/Rıhtım','Yanaşma','Sözme'])assert.equal(await stages.getByText(text,{exact:true}).count(),0);
       for(const name of ['Görev Ekle','Onayla','Reddet','İç Notları Kaydet','Ek Port Call','Gönder'])assert.equal(await root.getByRole('button',{name,exact:true}).count(),0);
       assert.equal(await root.getByRole('heading',{name:/Mesajlar|Finans \(PDA/}).count(),0);
@@ -105,6 +106,12 @@ try {
       assert.equal(await select.inputValue(),'');
       assert.deepEqual(await select.locator('option').evaluateAll(opts=>opts.map(o=>o.value).filter(Boolean)),allowed);
       const update=management.getByRole('button',{name:'Durumu Güncelle'});assert(await update.isDisabled());
+      for(const [status,label] of [['reservation_pending','Rezervasyon Bekleniyor'],['reservation_created','Rezervasyon Oluşturuldu']]) {
+        await select.selectOption(status);await update.click();
+        await page.getByText('Operasyon durumu: '+label,{exact:true}).waitFor();
+        assert.equal(await select.inputValue(),status);
+        assert((await root.locator('[aria-label="Operasyon aşamaları"] > span').filter({hasText:label}).getAttribute('class')).includes('bg-blue-600'));
+      }
       await select.selectOption('cargo_started');await management.getByRole('textbox',{name:'Durum notu'}).fill('TEST ONLY note');
       writeFail=true;await update.click();await page.getByText(/TEST ONLY write failed/).waitFor();
       assert.equal(await select.inputValue(),'cargo_started');writeFail=false;await update.click();
@@ -134,5 +141,5 @@ try {
     if(!canDocs)assert(!writes.some(write=>write.path==='/documents'));
     await context.close();
   }
-  console.log('PASS TEST ONLY agency operations: admin-matching first three sections/data labels, seven numbered panels and safe agency management; six stages removed, no inline port-call/chat/finance/admin actions or secrets; pagination/direction/search/empty/error/retry/stale detail guards; admin/ops/docs/pricing roles; status/schedule/notes/tasks/document upload+download preserved; mobile/tablet/desktop/dark; no unexpected API writes or JS errors.');
+  console.log('PASS TEST ONLY agency operations: ordered reservation stages/options, both save and highlight for admin+ops with read-only visibility for docs+pricing; admin-matching first three sections/data labels, seven numbered panels and safe agency management; six stages removed, no inline port-call/chat/finance/admin actions or secrets; pagination/direction/search/empty/error/retry/stale detail guards; admin/ops/docs/pricing roles; status/schedule/notes/tasks/document upload+download preserved; mobile/tablet/desktop/dark; no unexpected API writes or JS errors.');
 }finally{await browser.close();}

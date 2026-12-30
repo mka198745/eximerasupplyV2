@@ -543,6 +543,40 @@ try {
   await request('/tasks/'+internalTask.id,'PATCH',{status:'done'},'agency',403);
   await request('/operations/'+op.id+'/tasks','POST',{title:'TEST ONLY forbidden creation'},'agency',403);
   await request('/operations/'+op.id+'/requirements','POST',{category:'vessel_documents'},'agency',403);
+  // TEST ONLY: new reservation stages persist through the real, tenant-scoped API.
+  const {opStagesFor, OP_TYPES} = await import('../src/server/shipRouter.ts');
+  for(const type of [null,...OP_TYPES.map(([key])=>key)]) {
+    const stages=opStagesFor(type), assigned=stages.indexOf('agency_assigned');
+    assert.deepEqual(stages.slice(assigned,assigned+3),['agency_assigned','reservation_pending','reservation_created']);
+    if(type==='vessel_husbandry')assert(!stages.includes('cargo_started'));
+  }
+  const reservationSnapshot=await request('/reservations');
+  const opBeforeReservation=ship.db.prepare('SELECT * FROM ship_operations WHERE id=?').get(op.id);
+  for(const actor of ['admin','agency']) {
+    for(const [status,label] of [['reservation_pending','Rezervasyon Bekleniyor'],['reservation_created','Rezervasyon Oluşturuldu']]) {
+      await request('/operations/'+op.id+'/status','PATCH',{status},'none',401);
+      await request('/operations/'+op.id+'/status','PATCH',{status},'agencyB',404);
+      await request('/operations/'+op.id+'/status','PATCH',{status},'docs',403);
+      const result=await request('/operations/'+op.id+'/status','PATCH',{status},actor);
+      assert.equal(result.status,status);
+      for(const reader of ['admin','agency']) {
+        const result=await request('/operations/'+op.id,'GET',undefined,reader);
+        assert.equal(result.status,status);
+        assert.deepEqual(result.stages.slice(1,4),['agency_assigned','reservation_pending','reservation_created']);
+        assert(result.timeline.some(event=>event.event===status && event.note.includes(label)));
+        assert((await request('/operations?status='+status,'GET',undefined,reader)).operations.some(row=>row.id===op.id));
+      }
+      const events=ship.db.prepare('SELECT COUNT(*) n FROM ship_operation_events WHERE operation_id=? AND event=?').get(op.id,status).n;
+      assert.equal(events,actor==='admin'?1:2);
+      const notices=ship.db.prepare('SELECT * FROM ship_notifications WHERE event=? AND context_id=? AND target_side=?').all('operation_status',op.id,actor==='admin'?'agency':'internal');
+      assert(notices.some(notice=>notice.title.includes(label)));
+    }
+  }
+  const {status:oldReservationStatus,updated_at:oldUpdatedAt,...oldOpFields}=opBeforeReservation;
+  const {status:currentReservationStatus,updated_at:currentUpdatedAt,...currentOpFields}=ship.db.prepare('SELECT * FROM ship_operations WHERE id=?').get(op.id);
+  assert.deepEqual(currentOpFields,oldOpFields,'Reservation stage only changes status/update time, not commercial/operational values');
+  assert.deepEqual(await request('/reservations'),reservationSnapshot,'Status does not manufacture a booking reference or confirmed reservation');
+  await request('/operations/'+op.id+'/status','PATCH',{status:'reservation_invalid'},'admin',400);
   const beforeAgencyStatus=await request('/operations/'+op.id,'GET',undefined,'agency');
   await request('/operations/'+op.id+'/status','PATCH',{status:'cargo_started',note:'TEST ONLY agency update'},'agency');
   await request('/operations/'+op.id+'/notes','PATCH',{agencyNotes:'TEST ONLY saved agency note'},'agency');
@@ -720,7 +754,7 @@ try {
     "agency",
   );
   console.log(
-    "PASS TEST ONLY isolated quote transport: operation agency scoping, admin-only note/customer/task privacy, read-only role and internal-action denials, permitted status/schedule/note/task persistence; revision request authorization/tenant-specific notification and audit/duplicate suppression/rollback/immutable snapshot/latest revision guards; active comparison before pagination including 55 closed RFQs and date-only deadline boundary; commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: reservation stage order/all operation types, admin↔agency status/list/timeline/notification persistence and denied foreign/read-only writes, no invented booking; operation agency scoping, admin-only note/customer/task privacy, read-only role and internal-action denials, permitted status/schedule/note/task persistence; revision request authorization/tenant-specific notification and audit/duplicate suppression/rollback/immutable snapshot/latest revision guards; active comparison before pagination including 55 closed RFQs and date-only deadline boundary; commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

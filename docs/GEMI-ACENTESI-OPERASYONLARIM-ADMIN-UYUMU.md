@@ -51,3 +51,7 @@ Adminin kaldırdığı altı aşama (`pre_arrival`, `pre_arrival_completed`, `ar
 - `scripts/smoke-ship-quotation-transport.mjs`, `scripts/smoke-ship-agency-quote-navigation.mjs`: mevcut teklif akışı ve acente menü/rol/mobil regresyonları başarılı.
 
 Tüm iş verileri geçici veya intercept edilen açık TEST ONLY verileridir. Gerçek operasyon, görev, belge onayı/yüklemesi veya mesaj oluşturulmadı. MySQL çalışma zamanı ve canlı ortam test edilmedi. Canlıya dağıtım yapılmadı; runtime DB dosyaları commit dışında tutulur.
+
+## Rezervasyon aşamaları
+
+Admin ve acentede **Acente Atandı → Rezervasyon Bekleniyor → Rezervasyon Oluşturuldu** sıralaması ve yönetim seçenekleri ortak kataloğa eklendi. Sunucu aşamaları ve kayıt davranışı için [Rezervasyon Operasyon Aşamaları](GEMI-ACENTESI-REZERVASYON-ASAMALARI.md).

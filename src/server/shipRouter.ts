@@ -15,6 +15,7 @@
  *  - Acente yüzeyinde EXIMERA iç notları (internal_notes) asla döndürülmez.
  *  - Tüm yazma işlemleri ship_audit'e kaydedilir.
  */
+import { SHIP_OPERATION_DEFAULT_STAGES } from '../shared/shipOperations';
 import { isShipRfqActive } from '../shared/shipRfqComparison';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID, createHash } from 'node:crypto';
@@ -58,7 +59,9 @@ export const QUOTE_STATUS_LABELS: Record<string, string> = {
   awarded: 'Kazandı', rejected: 'Kazanamadı', expired: 'Süresi Doldu',
 };
 export const OP_STATUS_LABELS: Record<string, string> = {
-  created: 'Operasyon Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival Planlama',
+  created: 'Operasyon Oluşturuldu', agency_assigned: 'Acente Atandı',
+  reservation_pending: 'Rezervasyon Bekleniyor', reservation_created: 'Rezervasyon Oluşturuldu',
+  pre_arrival: 'Pre-Arrival Planlama',
   documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamamlandı',
   arrival: 'Gemi Varışı', pilot_boarding: 'Rıhtım/Kılavuz', berthing: 'Yanaşma',
   cargo_started: 'Yük Operasyonu Başladı', cargo_completed: 'Yük Operasyonu Bitti',
@@ -86,7 +89,7 @@ export const PORT_CALL_EVENTS: [string, string][] = [
 ];
 export const PORT_CALL_EVENT_KEYS = new Set(PORT_CALL_EVENTS.map(([k]) => k));
 export const TASK_STATUS_LABELS: Record<string, string> = { open: 'Açık', done: 'Tamamlandı', cancelled: 'İptal Edildi' };
-const DEFAULT_OP_STAGES = ['created', 'agency_assigned', 'pre_arrival', 'documents_pending', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'cargo_started', 'cargo_completed', 'documentation_completed', 'unberthing', 'departure', 'final_accounts', 'settlement', 'closed'];
+const DEFAULT_OP_STAGES = SHIP_OPERATION_DEFAULT_STAGES;
 /** Aşamalar operasyon tipine göre özelleştirilir (§6): husbandry'de yük aşamaları uygulanmaz. */
 export function opStagesFor(opType: string | null | undefined): string[] {
   if (opType === 'vessel_husbandry') return DEFAULT_OP_STAGES.filter(x => x !== 'cargo_started' && x !== 'cargo_completed');

@@ -23,11 +23,11 @@ import { ShipReservationsView } from './ShipReservationsView';
 import { SHIP_QUOTE_TRANSPORT_FIELDS, newShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportSummary } from '../../components/portal/ShipQuotationTransport';
 import { ShipAgencyMessenger } from '../../components/portal/ShipAgencyMessenger';
+import { ShipQuotationCards, type QuoteCompare } from '../components/ShipQuotationCards';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number; customer?: string | null }
-interface QuoteCompare { transportPlan?: ShipQuotationTransport | null; id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; agencyName: string; agencyId: string; items: { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }[] }
 interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; customer?: string | null; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { agencyId?: string; name: string; status: string }[]; quotations?: QuoteCompare[] }
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
@@ -172,7 +172,7 @@ export function ShipAgencyView({ initialTab, onTabChange }: { initialTab?: strin
       {tab === 'rfq' && <RfqTab flash={flash} onCreate={() => switchTab('rfq_olustur')} onView={id => { setSelectedRfqId(id); switchTab('rfq_detay'); }} onGoCompare={() => switchTab('teklifler')} />}
       {tab === 'rfq_detay' && <RfqDetailEditor key={selectedRfqId} id={selectedRfqId} onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
       {tab === 'rfq_olustur' && <NewRfqForm onCancel={() => switchTab('rfq')} onDone={() => { switchTab('rfq'); void loadDash(); }} flash={flash} />}
-      {tab === 'teklifler' && <CompareTab flash={flash} />}
+      {tab === 'teklifler' && <CompareTab flash={flash} onBack={() => switchTab('ozet')} />}
       {tab === 'operasyonlar' && <OpsTab flash={flash} />}
       {tab === 'gemi_rezervasyonlari' && <ShipReservationsView onBack={() => switchTab('operasyonlar')} />}
       {tab === 'belgeler' && <DocsTab flash={flash} />}
@@ -773,129 +773,90 @@ function ExtraOpModal({ rfq, onClose, onDone, flash }: { rfq: RfqRow; onClose: (
 }
 
 /* ── Teklif Karşılaştırma ── */
-function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
+function CompareTab({ flash, onBack }: { flash: (m: string, err?: boolean) => void; onBack: () => void }) {
   const [rfqs, setRfqs] = useState<RfqRow[]>([]);
   const [rfqId, setRfqId] = useState('');
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    (async () => {
-      try { const r = await apiRequest('/api/shipagency/rfqs?page=1&pageSize=50'); setRfqs(r.rfqs || []); }
-      catch (e) { flash(e instanceof Error ? e.message : 'Talepler alınamadı.', true); }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  const [loading, setLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState('');
+  const [detailError, setDetailError] = useState('');
+  const requestVersion = useRef(0);
+  const awardPending = useRef(false);
+  const loadList = useCallback(async () => {
+    setListLoading(true); setListError('');
+    try { const r = await apiRequest('/api/shipagency/rfqs?page=1&pageSize=50'); setRfqs(r.rfqs || []); }
+    catch (e) { setListError(e instanceof Error ? e.message : 'Talepler alınamadı.'); }
+    finally { setListLoading(false); }
   }, []);
+  useEffect(() => { loadList(); return () => { requestVersion.current++; }; }, [loadList]);
   const loadDetail = useCallback(async (id: string) => {
-    setRfqId(id);
-    try { setDetail(await apiRequest(`/api/shipagency/rfqs/${id}`)); }
-    catch (e) { flash(e instanceof Error ? e.message : 'Talep detayı alınamadı.', true); }
-  }, [flash]);
+    const version = ++requestVersion.current;
+    setRfqId(id); setDetail(null); setDetailError(''); setLoading(!!id);
+    if (!id) return;
+    try {
+      const result = await apiRequest(`/api/shipagency/rfqs/${id}`);
+      if (version === requestVersion.current) setDetail(result);
+    } catch (e) {
+      if (version === requestVersion.current) setDetailError(e instanceof Error ? e.message : 'Talep detayı alınamadı.');
+    } finally { if (version === requestVersion.current) setLoading(false); }
+  }, []);
   const award = async (q: QuoteCompare) => {
+    if (awardPending.current || loading || !detail || detail.id !== rfqId || q.status !== 'submitted' || ['awarded', 'cancelled', 'rejected', 'expired'].includes(detail.status)) return;
     if (!window.confirm(`${q.agencyName} teklifi (${q.quoteNo}, ${fmtMoney(q.total, q.currency)}) seçilecek ve operasyon açılacak. Onaylıyor musunuz?`)) return;
+    awardPending.current = true;
     setBusy(true);
     try {
       const r = await apiRequest(`/api/shipagency/quotations/${q.id}/award`, { method: 'POST', body: JSON.stringify({}) });
       flash(`Operasyon açıldı: ${r.opNo} — diğer teklifler 'Kazanamadı' işaretlendi.`);
       await loadDetail(rfqId);
     } catch (e) { flash(e instanceof Error ? e.message : 'Seçim yapılamadı.', true); }
-    finally { setBusy(false); }
+    finally { setBusy(false); awardPending.current = false; }
   };
   const submitted = (detail?.quotations || []).filter(q => ['submitted', 'awarded'].includes(q.status));
-  // karşılaştırma satırları: tüm kalemlerin birleşimi (kalem açıklaması + hizmet)
-  const lineKeys: string[] = [];
-  const lineMap = new Map<string, Map<string, string>>();
-  for (const q of submitted) {
-    for (const it of q.items || []) {
-      const key = `${it.serviceKey || ''}::${it.description}`;
-      if (!lineMap.has(key)) { lineMap.set(key, new Map()); lineKeys.push(key); }
-      lineMap.get(key)!.set(q.id, fmtMoney(it.lineTotal, q.currency));
-    }
-  }
-  const minTotal = submitted.length ? Math.min(...submitted.map(q => q.total)) : null;
+  const currencyCount = new Set(submitted.map(q => q.currency)).size;
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <select value={rfqId} onChange={e => loadDetail(e.target.value)} className="flex-1 min-w-[280px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm">
-          <option value="">Karşılaştırılacak RFQ seçin…</option>
-          {rfqs.filter(r => r.quotesCount > 0).map(r => <option key={r.id} value={r.id}>{r.rfqNo} — {r.title} ({r.quotesCount} teklif)</option>)}
-        </select>
-        <button onClick={() => rfqId && loadDetail(rfqId)} className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900"><RefreshCw size={14} /></button>
+    <section aria-labelledby="ship-compare-heading" className="min-w-0 space-y-5">
+      <button type="button" onClick={onBack} className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 dark:text-blue-400"><ChevronLeft size={14} aria-hidden="true" /> Acente Özetine Dön</button>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h2 id="ship-compare-heading" className="text-xl font-extrabold tracking-tight text-slate-900 dark:text-white">Teklif Karşılaştırma</h2><p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Acente tekliflerini inceleyin, kapsamı değerlendirin ve seçiminizi yapın.</p></div>
+        <span className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-[10px] font-bold text-blue-700 dark:border-blue-900 dark:bg-blue-500/10 dark:text-blue-300">Yalnız EXIMERA iç birimi</span>
       </div>
-      {!detail ? <p className="text-sm text-slate-400 py-6 text-center">RFQ seçin — gelen teklifler yan yana karşılaştırılır; en düşük toplam otomatik işaretlenir, SON KARAR sizindir.</p> : (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">{detail.rfqNo}</span>
-              <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span>
-              <span className="text-sm text-slate-600 dark:text-slate-300">{detail.title}</span>
-              <span className="text-xs text-slate-500 ml-auto">{detail.vessel.name || '—'} · {detail.port.name || '—'}, {detail.port.country || ''} · Son tarih {fmtDay(detail.deadline)}</span>
-            </div>
+      <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-950">
+        <label htmlFor="ship-compare-rfq" className="mb-2 block text-xs font-bold text-slate-700 dark:text-slate-200">Karşılaştırılacak talep</label>
+        <div className="flex min-w-0 gap-2">
+          <select id="ship-compare-rfq" value={rfqId} disabled={busy || listLoading} onChange={e => loadDetail(e.target.value)} className="w-0 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800 focus:outline-blue-500 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
+            <option value="">{listLoading ? 'Talepler yükleniyor…' : 'Karşılaştırılacak RFQ seçin…'}</option>
+            {rfqs.filter(r => r.quotesCount > 0).map(r => <option key={r.id} value={r.id}>{r.rfqNo} — {r.title} ({r.quotesCount} teklif)</option>)}
+          </select>
+          <button type="button" aria-label="Teklifleri yenile" disabled={busy || loading || listLoading} onClick={() => rfqId ? loadDetail(rfqId) : loadList()} className="shrink-0 rounded-xl border border-slate-200 p-3 text-slate-600 transition hover:bg-slate-100 focus-visible:outline-blue-500 disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-900"><RefreshCw size={16} aria-hidden="true" className={loading || listLoading ? 'animate-spin' : ''} /></button>
+        </div>
+        {listError && <p role="alert" className="mt-3 text-xs text-red-600 dark:text-red-400">{listError} Yenile düğmesiyle tekrar deneyebilirsiniz.</p>}
+        {!listLoading && !listError && !rfqs.some(r => r.quotesCount > 0) && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Henüz teklif alınmış bir RFQ bulunmuyor.</p>}
+      </div>
+      {loading ? <p role="status" className="rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-500 dark:border-slate-800">Teklifler yükleniyor…</p> : detailError ? <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-6 text-sm text-red-700 dark:border-red-900 dark:bg-red-500/10 dark:text-red-400">{detailError}<p className="mt-1 text-xs">Teklifleri yenileyerek tekrar deneyebilirsiniz.</p></div> : !detail ? <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/60 px-6 py-12 text-center dark:border-slate-700 dark:bg-slate-900/40"><Files size={28} aria-hidden="true" className="mx-auto mb-3 text-blue-500" /><h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Karşılaştırmaya bir talep seçerek başlayın</h3><p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">Gelen teklifler ayrı kartlarda listelenir. Fiyat dökümünü, kapsamı ve acente planını açarak inceleyebilirsiniz.</p></div> : (
+        <div className="min-w-0 space-y-5">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-slate-50 to-blue-50/60 p-5 dark:border-slate-800 dark:from-slate-900 dark:to-blue-950/30 [overflow-wrap:anywhere]">
+            <div className="flex flex-wrap items-center gap-2"><span className="font-mono text-xs font-bold text-blue-700 dark:text-blue-300">{detail.rfqNo}</span><span className={cn('rounded-full border px-2 py-0.5 text-[10px] font-bold', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span></div>
+            <h3 className="mt-2 text-base font-bold text-slate-900 dark:text-white">{detail.title}</h3>
+            <dl className="mt-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              {([['Gemi', detail.vessel.name || 'Belirtilmedi'], ['Liman', [detail.port.name, detail.port.country].filter(Boolean).join(', ') || 'Belirtilmedi'], ['Son teklif tarihi', fmtDay(detail.deadline)]] as const).map(([label, value]) => <div key={label}><dt className="text-slate-500 dark:text-slate-400">{label}</dt><dd className="mt-1 font-semibold text-slate-700 dark:text-slate-200">{value}</dd></div>)}
+            </dl>
           </div>
-          {submitted.length === 0 ? <p className="text-sm text-slate-400 py-6 text-center">Bu RFQ için gönderilmiş teklif yok.</p> : (
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-950">
-              <table className="w-full text-sm min-w-[640px]">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-slate-900 text-left text-xs uppercase tracking-wider text-slate-500">
-                    <th className="px-4 py-3">Hizmet / Kalem</th>
-                    {submitted.map(q => <th key={q.id} className="px-4 py-3">{q.agencyName}<div className="text-[10px] font-normal normal-case text-slate-400">{q.quoteNo} · rev {q.revision} {q.status === 'awarded' ? '· SEÇİLDİ' : ''}</div></th>)}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {lineKeys.map(key => {
-                    const [sk, desc] = key.split('::');
-                    return (
-                      <tr key={key}>
-                        <td className="px-4 py-2 font-semibold text-slate-800 dark:text-slate-200">{desc}{sk && sk !== 'other' ? <span className="ml-2 text-[10px] text-slate-400">{sk}</span> : ''}</td>
-                        {submitted.map(q => <td key={q.id} className="px-4 py-2 text-slate-600 dark:text-slate-300 font-mono text-xs">{lineMap.get(key)!.get(q.id) || '—'}</td>)}
-                      </tr>
-                    );
-                  })}
-                  <tr className="bg-slate-50 dark:bg-slate-900">
-                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Vergi + Ek Masraf</td>
-                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-xs text-slate-500 font-mono">+{fmtMoney(q.taxAmount, q.currency)} / +{fmtMoney(q.extraAmount, q.currency)}</td>)}
-                  </tr>
-                  <tr className="bg-slate-50 dark:bg-slate-900">
-                    <td className="px-4 py-3 font-bold text-slate-900 dark:text-slate-100">TOPLAM</td>
-                    {submitted.map(q => (
-                      <td key={q.id} className={cn('px-4 py-3 font-extrabold', q.total === minTotal ? 'text-emerald-600' : 'text-slate-900 dark:text-slate-100')}>
-                        {fmtMoney(q.total, q.currency)}
-                        {q.total === minTotal && <span className="ml-1.5 text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">EN DÜŞÜK</span>}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Geçerlilik / Ödeme</td>
-                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-xs text-slate-500">{q.validity ? `geçerlilik ${fmtDay(q.validity)}` : '—'}<div>{q.paymentTerms || ''}</div></td>)}
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-2 text-xs font-bold text-slate-500">Kapsam Notu</td>
-                    {submitted.map(q => <td key={q.id} className="px-4 py-2 text-[11px] text-slate-500">{q.includedServices ? <div>✓ dahil: {q.includedServices}</div> : ''}{q.excludedServices ? <div>✗ hariç: {q.excludedServices}</div> : ''}{q.notes ? <div className="mt-1">{q.notes}</div> : ''}</td>)}
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3 text-xs font-bold text-slate-500">Acente Gemi / Liman Planı</td>
-                    {submitted.map(q => <td key={q.id} className="px-4 py-3 align-top min-w-[260px]"><ShipQuotationTransportSummary value={q.transportPlan} /></td>)}
-                  </tr>
-                  <tr>
-                    <td className="px-4 py-3 text-xs font-bold text-slate-500">Karar</td>
-                    {submitted.map(q => (
-                      <td key={q.id} className="px-4 py-3">
-                        {q.status === 'awarded' ? <span className="text-xs font-bold text-emerald-600">Operasyon açıldı</span> : (
-                          <button disabled={busy || detail.status === 'awarded'} onClick={() => award(q)} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold disabled:opacity-40"><Trophy size={13} /> Bu Teklifi Seç</button>
-                        )}
-                      </td>
-                    ))}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Gelen teklifler <span className="ml-1 rounded-md bg-slate-100 px-2 py-1 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">{submitted.length}</span></h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{new Set(submitted.map(q => q.agencyId)).size} acente · {currencyCount} para birimi</p>
+          </div>
+          {submitted.length > 0 && <p className="rounded-xl border border-blue-100 bg-blue-50/50 px-4 py-3 text-[11px] leading-relaxed text-blue-800 dark:border-blue-900 dark:bg-blue-500/5 dark:text-blue-300">En düşük tutar yalnız aynı para birimindeki en az iki teklif arasında işaretlenir; kur dönüşümü yapılmaz. Fiyat tek başına seçim önerisi değildir. Son karar EXIMERA onayına bağlıdır.</p>}
+          {submitted.length === 0 ? <p className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">Bu RFQ için gönderilmiş teklif yok.</p> : <ShipQuotationCards key={detail.id} quotes={submitted} rfqStatus={detail.status} busy={busy} onAward={award} />}
           {detail.agencies && detail.agencies.length > 0 && (
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
               <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Dağıtım Durumu</h4>
               <div className="flex flex-wrap gap-2">
                 {detail.agencies.map((a, i) => <span key={i} className="text-xs font-bold px-2.5 py-1 rounded-full border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300">{a.name} — {a.status === 'sent' ? 'gönderildi' : a.status === 'viewed' ? 'görüntüledi' : a.status === 'quoted' ? 'teklif verdi' : a.status === 'awarded' ? 'seçildi' : a.status}</span>)}
               </div>
-              <p className="text-[11px] text-slate-400 mt-2">Acenteler yalnız kendi tekliflerini görür — karşılaştırma bu ekranda iç birıma özeldir.</p>
+              <p className="text-[11px] text-slate-400 mt-2">Acenteler yalnız kendi tekliflerini görür — karşılaştırma bu ekranda iç birime özeldir.</p>
             </div>
           )}
           {detail.agencies && detail.agencies.length > 0 && (
@@ -903,7 +864,7 @@ function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 

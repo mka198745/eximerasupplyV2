@@ -659,12 +659,14 @@ try {
     .getByRole("button", { name: "Teklif Karşılaştırma", exact: true })
     .click();
   await admin.getByRole("combobox").selectOption(detail.id);
-  const row = admin.getByRole("row").filter({
-    has: admin.getByRole("cell", {
-      name: "Acente Gemi / Liman Planı",
-      exact: true,
-    }),
+  const row = admin.getByRole("list", {
+    name: "Karşılaştırılan teklifler",
+    exact: true,
   });
+  await row.waitFor();
+  for (const card of await row.getByRole("article").all()) {
+    await card.getByText("Acente gemi / liman planı", { exact: true }).click();
+  }
   await row.getByText(plan.vesselName, { exact: true }).waitFor();
   await row.getByText("TEST ONLY RIVAL VESSEL", { exact: true }).waitFor();
   await row.getByText(plan.loadingAddress, { exact: true }).first().waitFor();

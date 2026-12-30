@@ -38,3 +38,21 @@ Admin → Gemi Acentesi → Operasyon ve Dokümantasyon → Operasyonlar → ope
 - `scripts/smoke-ship-admin-messenger.mjs`: bağımsız admin/acente mesajlaşması, yetki hataları, taslak/yeniden deneme ve mobil yerleşim regresyonu başarılı.
 
 Gerçek operasyon/görev/belge/mesaj kaydı değiştirilmedi. Canlıya dağıtım yapılmadı; runtime DB dosyaları commit dışında bırakıldı.
+
+## Takip düzenlemesi — üst aşama şeridi ve bölüm numaraları
+
+Kullanıcının ek talebiyle aynı altı durum (`pre_arrival`, `pre_arrival_completed`, `arrival`, `pilot_boarding`, `berthing`, `unberthing`) **üstteki operasyon aşama şeridinden de** çıkarıldı. Durum seçimindeki mevcut filtreyle aynı küme kullanılır. Diğer aşamalar sıraları ve mevcut durum vurgularıyla korunur. Bu, kayıtlı durumu veya tarihî Timeline olaylarını değiştirmez; mevcut durum rozeti kayıtlı gerçeği göstermeye devam eder.
+
+Detay ekranının bütün ana alanları sabit sıralı başlıklarla numaralandırıldı:
+
+1. **Operasyon Özeti** — operasyon numarası, mevcut durum, acente/müşteri ve geri dönüş.
+2. **Operasyon Aşamaları** — filtrelenmiş üst aşama şeridi.
+3. **Operasyon Bilgileri** — gemi, liman, tarihler, yük, miktar, seçilen tutar ve acente notu.
+4. **İç Birim Yönetimi** — mevcut başlık korunur, yalnız `4.` eklenir.
+5. **Görevler** — mevcut başlık ve sayaç korunur, yalnız `5.` eklenir.
+6. **Belgeler** — mevcut başlık ve sayaç korunur, yalnız `6.` eklenir.
+7. **Timeline** — mevcut başlık korunur, yalnız `7.` eklenir.
+
+Aşama verisi boş/eksik veya yalnız kaldırılan altı öğeden oluşuyorsa 2. bölümde “Gösterilecek operasyon aşaması yok.” görünür; sonraki bölüm numaraları kaymaz. Mevcut bilgi alanlarının etiketleri, form işlevleri, API ve DB değişmez. Detay bütünü erişilebilir `Operasyon detayı` bölgesiyle etiketlendi; özet satırı dar ekranda sarılabilir.
+
+Güncellenmiş `smoke-ship-operation-detail.mjs`, yedi başlığın sırası/metni, mevcut alan etiketlerinin değişmemesi, altı üst aşamanın yokluğu, kalan aşamaların korunması, boş/eksik/yalnız kaldırılan aşamalar, değişmeyen tarihî durum ve Timeline ile önceki durum/not/görev/belge kontrollerini 1440/768/390 ve koyu temada doğrular. Build, TypeScript ve diff kontrolleri de başarılıdır. Yalnız TEST ONLY tarayıcı fixture'ları kullanıldı; gerçek operasyon değiştirilmedi ve canlıya dağıtım yapılmadı.

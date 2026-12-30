@@ -1657,25 +1657,31 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
     finally { setBusy(false); }
   };
   if (detail) {
+    const visibleStages = (detail.stages || []).filter(status => !ADMIN_OP_REMOVED_STATUSES.has(status));
     return (
-      <div className="space-y-4">
-        <div className="flex items-center gap-3">
-          <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">← Geri</button>
-          <h3 className="font-mono font-bold text-lg text-slate-900 dark:text-slate-100">{detail.opNo}</h3>
-          <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
-          <span className="ml-auto text-xs text-slate-500">{detail.agencyName}{detail.customer ? ` · Müşteri: ${detail.customer}` : ''}</span>
+      <section aria-label="Operasyon detayı" className="space-y-4">
+        <div className="space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">1. Operasyon Özeti</h4>
+          <div className="flex flex-wrap items-center gap-3">
+            <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">← Geri</button>
+            <h3 className="font-mono font-bold text-lg text-slate-900 dark:text-slate-100">{detail.opNo}</h3>
+            <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
+            <span className="ml-auto text-xs text-slate-500">{detail.agencyName}{detail.customer ? ` · Müşteri: ${detail.customer}` : ''}</span>
+          </div>
         </div>
-        {detail.stages && detail.stages.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {detail.stages.map(st => (
+        <div className="space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">2. Operasyon Aşamaları</h4>
+          {visibleStages.length > 0 ? <div aria-label="Operasyon aşamaları" className="flex flex-wrap items-center gap-1.5">
+            {visibleStages.map(st => (
               <span key={st} className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap',
                 st === detail.status ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-400 border-slate-200 dark:bg-slate-950 dark:border-slate-800')}>
                 {OP_STATUS_LABELS[st] || st}
               </span>
             ))}
-          </div>
-        )}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
+          </div> : <p className="text-xs text-slate-400">Gösterilecek operasyon aşaması yok.</p>}
+        </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">3. Operasyon Bilgileri</h4>
           <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 text-sm">
             <div><dt className="text-xs text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.vesselName || '—'} {detail.imo ? `(IMO ${detail.imo})` : ''}</dd></div>
             <div><dt className="text-xs text-slate-500">Liman</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.portName || '—'}, {detail.portCountry || ''}</dd></div>
@@ -1688,7 +1694,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
           </dl>
         </div>
         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/20 bg-blue-50/40 dark:bg-blue-500/10 p-4 space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">İç Birim Yönetimi</h4>
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">4. İç Birim Yönetimi</h4>
           <div className="flex flex-wrap items-center gap-2">
             <select aria-label="Operasyon durumu" value={newStatus} onChange={e => setNewStatus(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs">
               <option value="" disabled>Durum seçin…</option>
@@ -1705,7 +1711,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
         {/* ── S2: Görevler ── */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
           <div className="flex items-center gap-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><ClipboardList size={14} /> Görevler ({(detail.tasks || []).length})</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><ClipboardList size={14} /> 5. Görevler ({(detail.tasks || []).length})</h4>
             <button onClick={() => setShowNewTask(!showNewTask)} className="ml-auto flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold text-slate-600 dark:text-slate-300"><Plus size={11} /> Görev Ekle</button>
           </div>
           {showNewTask && (
@@ -1747,7 +1753,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
         {/* ── S3: Operasyon belgeleri + gereksinimler ── */}
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
           <div className="flex items-center gap-2">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><Files size={14} /> Belgeler ({(detail.documents || []).length})</h4>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><Files size={14} /> 6. Belgeler ({(detail.documents || []).length})</h4>
             <div className="ml-auto flex items-center gap-1.5">
               <select value={newReqCat} onChange={e => setNewReqCat(e.target.value)} className="px-2 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px]">
                 <option value="">Gereksinim ekle…</option>
@@ -1825,7 +1831,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
           </div>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Timeline</h4>
+          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">7. Timeline</h4>
           {detail.timeline.length === 0 ? <p className="text-sm text-slate-400">Kronolojik kayıt yok.</p> : (
             <ol className="relative border-l-2 border-slate-200 dark:border-slate-800 ml-2 space-y-4">
               {detail.timeline.map((t, i) => (
@@ -1842,7 +1848,7 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
             </ol>
           )}
         </div>
-      </div>
+      </section>
     );
   }
   return (

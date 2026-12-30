@@ -63,16 +63,21 @@ try {
   const open = async()=>{
     const row=page.getByRole('row').filter({hasText:'TEST-ONLY-OP'});
     await row.waitFor();await row.locator('td').last().click();
-    await page.getByRole('heading',{name:'İç Birim Yönetimi',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'4. İç Birim Yönetimi',exact:true}).waitFor();
   };
   await open();
-  const root=page.getByRole('heading',{name:'TEST-ONLY-OP',exact:true}).locator('../..');
-  const management=root.getByRole('heading',{name:'İç Birim Yönetimi',exact:true}).locator('..');
+  const root=page.getByRole('region',{name:'Operasyon detayı',exact:true});
+  const management=root.getByRole('heading',{name:'4. İç Birim Yönetimi',exact:true}).locator('..');
   const select=management.getByRole('combobox',{name:'Operasyon durumu',exact:true});
   const update=management.getByRole('button',{name:'Durumu Güncelle',exact:true});
   const assertSections=async()=>{
-    assert.deepEqual((await root.getByRole('heading',{level:4}).allTextContents()).map(x=>x.trim()),['İç Birim Yönetimi',` Görevler (${detail.tasks.length})`,` Belgeler (${detail.documents.length})`,'Timeline'].map(x=>x.trim()),'Only requested detail sections remain');
+    assert.deepEqual((await root.getByRole('heading',{level:4}).allTextContents()).map(x=>x.trim()),['1. Operasyon Özeti','2. Operasyon Aşamaları','3. Operasyon Bilgileri','4. İç Birim Yönetimi',`5. Görevler (${detail.tasks.length})`,`6. Belgeler (${detail.documents.length})`,'7. Timeline'].map(x=>x.trim()),'Only requested detail sections remain');
     assert.deepEqual(await select.locator('option').evaluateAll(options=>options.map(x=>x.value).filter(Boolean)),remaining);
+    const stageBlock=root.getByRole('heading',{name:'2. Operasyon Aşamaları',exact:true}).locator('..');
+    const chips=stageBlock.locator('[aria-label="Operasyon aşamaları"] > span');
+    assert.equal(await chips.count(),(detail.stages || []).filter(status=>!removed.includes(status)).length);
+    for(const text of ['Pre-Arrival','Pre-Arrival Tamam','Gemi Varışı','Kılavuz/Rıhtım','Yanaşma','Sözme']) assert.equal(await stageBlock.getByText(text,{exact:true}).count(),0,'Removed stage cannot be displayed in the upper strip');
+    assert.deepEqual(await root.locator('dl dt').allTextContents(),['Gemi','Liman','ETA/ETB/ETD','ATA/ATB/ATD','Yük','Miktar','Seçilen Tutar','Acente Notu'],'Existing field titles unchanged');
     for(const text of ['TEST-ONLY-PORT-CALL','NOR Verildi','Pilot Gemiye Geldi','Tam Bağlandı (All Fast)']) assert.equal(await root.getByText(text,{exact:true}).count(),0);
     for(const name of ['Ek Port Call','Port Call Aç','+ Gir','Düzelt','Gönder']) assert.equal(await root.getByRole('button',{name,exact:true}).count(),0);
     assert.equal(await root.getByRole('heading',{name:/Mesajlar/}).count(),0);
@@ -86,6 +91,16 @@ try {
     await root.getByRole('button',{name:'← Geri',exact:true}).click();await open();
     assert.equal(await select.inputValue(),''); assert(await update.isDisabled());await assertSections();
   }
+  // The same seven numbered areas remain when all/any stages are absent.
+  const originalStages=detail.stages;
+  for(const stages of [[],undefined,[...removed]]) {
+    detail.stages=stages;
+    await root.getByRole('button',{name:'← Geri',exact:true}).click();await open();
+    await root.getByText('Gösterilecek operasyon aşaması yok.',{exact:true}).waitFor();await assertSections();
+  }
+  detail.stages=originalStages;
+  await root.getByRole('button',{name:'← Geri',exact:true}).click();await open();
+  assert.deepEqual(await root.locator('[aria-label="Operasyon aşamaları"] > span').allTextContents(),['Acente Atandı','Kapandı']);
   assert.equal(writes.length,0,'Opening old statuses never writes or auto-selects another status');
   await select.selectOption('cargo_started');
   await management.getByPlaceholder('not (opsiyonel)',{exact:true}).fill('TEST ONLY status note');
@@ -98,14 +113,14 @@ try {
   await notes.fill('TEST ONLY edited internal note');
   await management.getByRole('button',{name:'İç Notları Kaydet',exact:true}).click();
   await page.getByText('İç notlar kaydedildi (acente görmez).',{exact:true}).waitFor();
-  const taskSection=root.getByRole('heading',{name:/^Görevler/}).locator('../..');
+  const taskSection=root.getByRole('heading',{name:/^5\. Görevler/}).locator('../..');
   await taskSection.getByTitle('Tamamlandı işaretle',{exact:true}).click();
   await taskSection.getByTitle('Geri al',{exact:true}).waitFor();
   await taskSection.getByRole('button',{name:'Görev Ekle',exact:true}).click();
   await taskSection.getByPlaceholder('görev başlığı *',{exact:true}).fill('TEST ONLY new task');
   await taskSection.getByRole('button',{name:'Ekle',exact:true}).click();
   await root.getByText('TEST ONLY new task',{exact:true}).waitFor();
-  const docs=root.getByRole('heading',{name:/^Belgeler/}).locator('../..');
+  const docs=root.getByRole('heading',{name:/^6\. Belgeler/}).locator('../..');
   await docs.getByRole('combobox').selectOption('vessel_documents');
   await docs.getByRole('button',{name:'Ekle',exact:true}).click();
   await docs.getByTitle('Gereksinimi kaldır',{exact:true}).waitFor();
@@ -131,5 +146,5 @@ try {
     'PATCH /operations/TEST_ONLY_OP/notes','PATCH /tasks/TEST_ONLY_TASK',
     'POST /operations/TEST_ONLY_OP/tasks','POST /operations/TEST_ONLY_OP/requirements','POST /documents/TEST_ONLY_DOC/approve',
   ]);
-  console.log('PASS TEST ONLY admin operation detail: six status actions absent; historical status/timeline preserved without silent status change; port-call controls/handlers and inline messages absent, no message reads or removed mutations; remaining status error/retry, internal notes, task update/create, document requirement/approval/download/version controls retained; desktop/tablet/mobile and dark theme; independent header messenger retained; zero real ship writes and JS errors.');
+  console.log('PASS TEST ONLY admin operation detail: seven sequential section headings with original titles preserved, six status actions and upper stage chips absent, empty/omitted/removed-only stages keep numbering; historical status/timeline preserved without silent status change; port-call controls/handlers and inline messages absent, no message reads or removed mutations; remaining status error/retry, internal notes, task update/create, document requirement/approval/download/version controls retained; desktop/tablet/mobile and dark theme; independent header messenger retained; zero real ship writes and JS errors.');
 } finally {await browser.close();}

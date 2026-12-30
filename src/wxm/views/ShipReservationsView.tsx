@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Anchor, ChevronLeft, RefreshCw, Search } from "lucide-react";
 import { apiRequest } from "../../utils/databaseState";
 import { SHIP_COUNTRIES } from "../../shared/shipRfqRouting";
+import type { ShipQuotationTransport } from "../../shared/shipQuotationTransport";
+import { ShipQuotationTransportSummary } from "../../components/portal/ShipQuotationTransport";
 
 interface ReservationLink {
   quotationId: string;
@@ -19,6 +21,7 @@ interface ReservationLink {
     dischargeCountry: string | null;
     dischargePort: string | null;
   };
+  quotationPlan?: ShipQuotationTransport | null;
   agencyBooking: null;
 }
 interface ReservationList {
@@ -225,7 +228,8 @@ export function ShipReservationsView({ onBack }: { onBack: () => void }) {
                         </div>
                       </td>
                       <td className="px-4 py-3 text-slate-500">
-                        Acente rezervasyon bilgisi bekleniyor
+                        {row.quotationPlan && <details className="mb-2 min-w-[240px]"><summary className="cursor-pointer font-semibold text-blue-600">Kabul edilen acente teklifindeki gemi / liman planı</summary><div className="mt-2"><ShipQuotationTransportSummary value={row.quotationPlan} /></div></details>}
+                        <p>Acente rezervasyon bilgisi bekleniyor</p>
                       </td>
                     </tr>
                   ))}

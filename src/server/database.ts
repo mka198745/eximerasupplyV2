@@ -374,6 +374,7 @@ export class SQLiteStore {
       this.ensureColumn('ship_rfqs', 'free_storage_entry', 'free_storage_entry TEXT');
       this.ensureColumn('ship_rfqs', 'instructions_cut_off', 'instructions_cut_off TEXT');
       this.ensureColumn('ship_rfqs', 'customs_cut_off', 'customs_cut_off TEXT');
+      this.ensureColumn('ship_quotations', 'transport_plan', 'transport_plan TEXT');
       this.ensureColumn('ship_operations', 'customer', 'customer TEXT');
       // S4: mevcut v4 ship DB'lerine (migration'lı kurulum) para toplamı bayrak kolonları
       this.ensureColumn('ship_pdas', 'missing_rate', 'missing_rate INTEGER NOT NULL DEFAULT 0');

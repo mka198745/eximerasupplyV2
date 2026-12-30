@@ -17,13 +17,15 @@ import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
 import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
-import { SHIP_COUNTRIES, SHIP_INCOTERMS, portsForCountry } from '../../shared/shipRfqRouting';
+import { SHIP_COUNTRIES, SHIP_INCOTERMS } from '../../shared/shipRfqRouting';
 import { ShipReservationsView } from './ShipReservationsView';
+import { SHIP_QUOTE_TRANSPORT_FIELDS, newShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
+import { ShipQuotationTransportSummary } from '../../components/portal/ShipQuotationTransport';
 
 interface AgencyRow { id: string; name: string; legalName?: string | null; country?: string | null; city?: string | null; email?: string | null; phone?: string | null; contactPerson?: string | null; taxId?: string | null; currency: string; ports?: string | null; serviceRegions?: string | null; operationTypes?: string | null; certificates?: string | null; swift?: string | null; bankInfo?: string | null; website?: string | null; address?: string | null; notes?: string | null; active: boolean; createdAt: string; users: number; rfqs: number; operations: number }
 interface AgencyUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; status: string; vesselName: string | null; portName: string | null; portCountry: string | null; deadline: string | null; createdAt: string; agenciesCount: number; quotesCount: number; minTotal?: number; customer?: string | null }
-interface QuoteCompare { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; agencyName: string; agencyId: string; items: { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }[] }
+interface QuoteCompare { transportPlan?: ShipQuotationTransport | null; id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; agencyName: string; agencyId: string; items: { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }[] }
 interface RfqDetail { id: string; rfqNo: string; title: string; status: string; deadline: string | null; currency: string; customer?: string | null; vessel: { name: string | null; imo: string | null }; port: { name: string | null; country: string | null }; agencies?: { agencyId?: string; name: string; status: string }[]; quotations?: QuoteCompare[] }
 interface PortCallBox { id: string; portCallNo: string; pilotStation: string | null; prevPort: string | null; nextPort: string | null; cargoOpType: string | null; ata: string | null; atb: string | null; atd: string | null; createdAt: string; events: { event: string; eventAt: string; source: string | null; note: string | null; actor: string; role: string | null; createdAt: string }[] }
 interface TaskRow { id: string; title: string; assignedRole: string; dueDate: string | null; status: string; doneAt: string | null; doneBy: string | null; createdBy: string | null; createdAt: string }
@@ -541,7 +543,7 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         ...Object.fromEntries(Object.entries(form).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(initialForm[key as keyof typeof initialForm]))),
         ...(JSON.stringify(services) !== JSON.stringify(initialServices()) ? { services: selectedServices } : {}),
         expectedVersion: record.editVersion,
-      } : { ...form, services: selectedServices };
+      } : { ...Object.fromEntries(Object.entries(form).filter(([key]) => !SHIP_QUOTE_TRANSPORT_FIELDS.some(([field]) => field === key) || ['loadingCountry','incoterm','loadingAddress'].includes(key))), services: selectedServices };
       if (record && Object.keys(body).length === 1) { setError('Kaydedilecek değişiklik yok.'); return; }
       const r = await apiRequest(record ? `/api/shipagency/rfqs/${encodeURIComponent(record.id)}` : '/api/shipagency/rfqs', { method: record ? 'PATCH' : 'POST', body: JSON.stringify(body) });
       flash(record ? `RFQ güncellendi: ${record.rfqNo}` : `RFQ oluşturuldu: ${r.rfqNo} — şimdi acentelere gönderin.`);
@@ -550,7 +552,6 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
     finally { setBusy(false); }
   };
   const countryOptions = Object.entries(SHIP_COUNTRIES).sort((a, b) => a[1].localeCompare(b[1], 'tr'));
-  const loadingPorts = portsForCountry(form.loadingCountry), dischargePorts = portsForCountry(form.deliveryCountry);
   const inp = 'w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm';
   const lbl = 'block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1';
   return (
@@ -594,36 +595,17 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
       </section>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-          <label className="sm:col-span-2"><span className={lbl}>Gemi Adı</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>IMO Numarası</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Gemi Tipi</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Bayrak</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Tam Boy (LOA)</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Genişlik</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Su Çekimi</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Gros Tonaj (GT)</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Taşıma Kapasitesi (DWT)</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
-        </div>
+        <p className="text-sm text-slate-500">Gemi bilgileri acente tarafından teklif verme aşamasında doldurulur. Her acentenin gemi ve liman planını Teklif Karşılaştırma ekranından görebilirsiniz.</p>
+        {record && SHIP_QUOTE_TRANSPORT_FIELDS.some(([key]) => !['loadingCountry','incoterm','loadingAddress'].includes(key) && form[key]) && <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-slate-500">Önceki talepte kayıtlı gemi / liman planı (salt okunur)</summary><ShipQuotationTransportSummary value={{ ...newShipQuotationTransport(), ...Object.fromEntries(SHIP_QUOTE_TRANSPORT_FIELDS.map(([key]) => [key, form[key]])) }} /></details>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div id="ship-rfq-routing-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>
         <div role="group" aria-labelledby="ship-rfq-routing-heading" className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           <label className="min-w-0"><span className={lbl}>Yükleme Ülkesi</span><select value={form.loadingCountry} onChange={e => setForm({ ...form, loadingCountry: e.target.value, loadingPort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
           <label className="min-w-0"><span className={lbl}>Teslim Şekli</span><select value={form.incoterm} onChange={e => setForm({ ...form, incoterm: e.target.value })} className={inp}><option value="">Seçiniz</option>{SHIP_INCOTERMS.map(value => <option key={value}>{value}</option>)}</select></label>
-          <label className="sm:col-span-2"><span className={lbl}>Yükleme Adresi</span><textarea value={form.loadingAddress} maxLength={2000} onChange={e => setForm({ ...form, loadingAddress: e.target.value })} rows={2} className={inp} /></label>
-          <label className="min-w-0"><span className={lbl}>Yükleme Limanı</span><select value={form.loadingPort} onChange={e => setForm({ ...form, loadingPort: e.target.value })} disabled={!form.loadingCountry || !loadingPorts.length} className={inp}><option value="">{!form.loadingCountry ? 'Önce yükleme ülkesi seçin' : !loadingPorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{loadingPorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
-          <label><span className={lbl}>Aktarma Limanı</span><input value={form.transshipmentPort} maxLength={120} onChange={e => setForm({ ...form, transshipmentPort: e.target.value })} className={inp} /></label>
-          <label className="min-w-0"><span className={lbl}>Teslim Ülkesi</span><select value={form.deliveryCountry} onChange={e => setForm({ ...form, deliveryCountry: e.target.value, dischargePort: '' })} className={inp}><option value="">Seçiniz</option>{countryOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label>
-          <label className="min-w-0"><span className={lbl}>Tahliye Limanı</span><select value={form.dischargePort} onChange={e => setForm({ ...form, dischargePort: e.target.value })} disabled={!form.deliveryCountry || !dischargePorts.length} className={inp}><option value="">{!form.deliveryCountry ? 'Önce teslim ülkesi seçin' : !dischargePorts.length ? 'Katalogda liman bulunmuyor' : 'Seçiniz'}</option>{dischargePorts.map(([code, name]) => <option key={code} value={code}>{name} ({code})</option>)}</select></label>
-          <label className="sm:col-span-2"><span className={lbl}>Gemi Adı / Seferi</span><input value={form.vesselVoyage} maxLength={200} onChange={e => setForm({ ...form, vesselVoyage: e.target.value })} className={inp} /></label>
-          <label className="min-w-0"><span className={lbl}>Ardiyesiz Giriş</span><input type="datetime-local" value={form.freeStorageEntry} onChange={e => setForm({ ...form, freeStorageEntry: e.target.value })} className={inp + ' min-w-0'} /></label>
-          <label className="min-w-0"><span className={lbl}>Talimat Cut Off</span><input type="datetime-local" value={form.instructionsCutOff} onChange={e => setForm({ ...form, instructionsCutOff: e.target.value })} className={inp + ' min-w-0'} /></label>
-          <label className="min-w-0"><span className={lbl}>Beyanname Cut Off</span><input type="datetime-local" value={form.customsCutOff} onChange={e => setForm({ ...form, customsCutOff: e.target.value })} className={inp + ' min-w-0'} /></label>
-          <label className="min-w-0"><span className={lbl}>ETD</span><input type="datetime-local" value={form.etd} onChange={e => setForm({ ...form, etd: e.target.value })} className={inp + ' min-w-0'} /></label>
-          <label className="min-w-0"><span className={lbl}>ETA</span><input type="datetime-local" value={form.eta} onChange={e => setForm({ ...form, eta: e.target.value })} className={inp + ' min-w-0'} /></label>
+          <label className="sm:col-span-2"><span className={lbl}>Yükleme Adresi</span><textarea aria-label="Yükleme Adresi" value={form.loadingAddress} maxLength={2000} onChange={e => setForm({ ...form, loadingAddress: e.target.value })} rows={2} className={inp} /></label>
         </div>
-        <p className="mt-2 text-xs text-slate-500">Liman seçenekleri sabit referans katalogdan gelir; sefer veya hizmet uygunluğu garantisi değildir. Tarih ve saatler girildiği yerel değerle saklanır; saat dilimi dönüşümü yapılmaz.</p>
+        <p className="mt-2 text-xs text-slate-500">Yükleme ülkesi, teslim şekli ve yükleme adresi EXIMERA tarafından da girilir ve acenteye iletilir. Diğer liman/sefer bilgileri acente teklifinde doldurulur; teklif değerleri ortak talebi değiştirmez.</p>
         {record && !record.routing?.loadingCountry && Boolean(record.port.country || record.port.name) && <p className="mt-2 text-xs text-slate-500">Önceki liman kaydı: {String(record.port.country || '—')} / {String(record.port.name || '—')}. Eski terminal, rıhtım ve önceki/sonraki liman bilgileri kayıtta korunur.</p>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
@@ -884,6 +866,10 @@ function CompareTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
                   <tr>
                     <td className="px-4 py-2 text-xs font-bold text-slate-500">Kapsam Notu</td>
                     {submitted.map(q => <td key={q.id} className="px-4 py-2 text-[11px] text-slate-500">{q.includedServices ? <div>✓ dahil: {q.includedServices}</div> : ''}{q.excludedServices ? <div>✗ hariç: {q.excludedServices}</div> : ''}{q.notes ? <div className="mt-1">{q.notes}</div> : ''}</td>)}
+                  </tr>
+                  <tr>
+                    <td className="px-4 py-3 text-xs font-bold text-slate-500">Acente Gemi / Liman Planı</td>
+                    {submitted.map(q => <td key={q.id} className="px-4 py-3 align-top min-w-[260px]"><ShipQuotationTransportSummary value={q.transportPlan} /></td>)}
                   </tr>
                   <tr>
                     <td className="px-4 py-3 text-xs font-bold text-slate-500">Karar</td>

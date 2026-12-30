@@ -161,7 +161,7 @@ try {
   );
   const directSignature = await fieldSignature();
   assert(
-    directSignature.length > 40,
+    directSignature.length > 25,
     "The full existing RFQ form must be present",
   );
   await page
@@ -324,15 +324,6 @@ try {
   }
   await operationType.selectOption({ label: "İhracat Liman Acenteliği" });
   const translatedFields = [
-    ["Gemi Adı", "vesselName", "TEST ONLY GEMİ"],
-    ["IMO Numarası", "imo", "TEST ONLY IMO"],
-    ["Gemi Tipi", "vesselType", "TEST ONLY Dökme yük gemisi"],
-    ["Bayrak", "flag", "TEST ONLY Türkiye"],
-    ["Tam Boy (LOA)", "loa", "100"],
-    ["Genişlik", "beam", "20"],
-    ["Su Çekimi", "draft", "5"],
-    ["Gros Tonaj (GT)", "gt", "1000"],
-    ["Taşıma Kapasitesi (DWT)", "dwt", "2000"],
     ["Yük Açıklaması", "cargoDesc", "TEST ONLY Yük"],
     ["Emtia", "commodity", "TEST ONLY Emtia"],
     ["Armonize Sistem Kodu (HS Kodu)", "hsCode", "TEST ONLY HS"],
@@ -372,94 +363,30 @@ try {
     name: "Yükleme Ülkesi",
     exact: true,
   });
-  const loadingPort = routingGroup.getByRole("combobox", {
-    name: "Yükleme Limanı",
-    exact: true,
-  });
-  const deliveryCountry = routingGroup.getByRole("combobox", {
-    name: "Teslim Ülkesi",
-    exact: true,
-  });
-  const dischargePort = routingGroup.getByRole("combobox", {
-    name: "Tahliye Limanı",
-    exact: true,
-  });
   assert.deepEqual(
     await routingGroup.locator("label > span").allTextContents(),
-    [
-      "Yükleme Ülkesi",
-      "Teslim Şekli",
-      "Yükleme Adresi",
-      "Yükleme Limanı",
-      "Aktarma Limanı",
-      "Teslim Ülkesi",
-      "Tahliye Limanı",
-      "Gemi Adı / Seferi",
-      "Ardiyesiz Giriş",
-      "Talimat Cut Off",
-      "Beyanname Cut Off",
-      "ETD",
-      "ETA",
-    ],
+    ["Yükleme Ülkesi", "Teslim Şekli", "Yükleme Adresi"],
   );
-  assert.equal(await loadingPort.isDisabled(), true);
-  assert.equal(await dischargePort.isDisabled(), true);
   assert.equal(await loadingCountry.locator("option").count(), 250);
-  await loadingCountry.selectOption("AF");
-  assert.equal(await loadingPort.isDisabled(), true);
-  assert.match(await loadingPort.textContent(), /Katalogda liman bulunmuyor/);
   await loadingCountry.selectOption("TR");
-  assert(
-    (
-      await loadingPort
-        .locator("option")
-        .evaluateAll((options) => options.map((o) => o.value).filter(Boolean))
-    ).every((code) => code.startsWith("TR")),
-  );
-  await loadingPort.selectOption("TRMER");
-  await deliveryCountry.selectOption("NL");
-  await dischargePort.selectOption("NLRTM");
-  await loadingCountry.selectOption("NL");
-  assert.equal(await loadingPort.inputValue(), "");
-  assert.equal(await dischargePort.inputValue(), "NLRTM");
-  await loadingCountry.selectOption("TR");
-  await loadingPort.selectOption("TRMER");
-  await deliveryCountry.selectOption("DE");
-  assert.equal(await dischargePort.inputValue(), "");
-  assert.equal(await loadingPort.inputValue(), "TRMER");
-  assert(
-    (
-      await dischargePort
-        .locator("option")
-        .evaluateAll((options) => options.map((o) => o.value).filter(Boolean))
-    ).every((code) => code.startsWith("DE")),
-  );
-  await deliveryCountry.selectOption("NL");
-  await dischargePort.selectOption("NLRTM");
   await routingGroup
     .getByRole("combobox", { name: "Teslim Şekli", exact: true })
     .selectOption("FOB");
   await routingGroup
     .getByLabel("Yükleme Adresi", { exact: true })
     .fill("TEST ONLY loading address");
-  await routingGroup
-    .getByLabel("Aktarma Limanı", { exact: true })
-    .fill("TEST ONLY transshipment");
-  await routingGroup
-    .getByLabel("Gemi Adı / Seferi", { exact: true })
-    .fill("TEST ONLY VESSEL / 001");
-  const routeDates = {
-    "Ardiyesiz Giriş": "2027-01-01T08:30",
-    "Talimat Cut Off": "2027-01-02T10:00",
-    "Beyanname Cut Off": "2027-01-02T12:00",
-    ETD: "2027-01-03T15:00",
-    ETA: "2027-01-10T09:30",
-  };
-  for (const [label, value] of Object.entries(routeDates)) {
-    const input = routingGroup.getByLabel(label, { exact: true });
-    assert.equal(await input.getAttribute("type"), "datetime-local");
-    await input.fill(value);
-  }
+  for (const label of [
+    "Gemi Adı",
+    "Yükleme Limanı",
+    "Tahliye Limanı",
+    "ETA",
+    "ETD",
+  ])
+    assert.equal(
+      await createSection.getByLabel(label, { exact: true }).count(),
+      0,
+      label + " moved to agency quotation",
+    );
   for (const label of requestedServiceLabels)
     await serviceGroup
       .getByRole("checkbox", { name: label, exact: true })
@@ -531,10 +458,6 @@ try {
       containerType,
       containerCount,
       loadingCountry,
-      loadingPort,
-      deliveryCountry,
-      dischargePort,
-      routingGroup.getByLabel("Talimat Cut Off", { exact: true }),
     ]) {
       await field.scrollIntoViewIfNeeded();
       const fieldBox = await field.boundingBox();
@@ -585,6 +508,19 @@ try {
     })
     .waitFor();
   assert.equal(captured.length, 1);
+  for (const key of [
+    "vesselName",
+    "imo",
+    "loadingPort",
+    "deliveryCountry",
+    "dischargePort",
+    "eta",
+    "etd",
+  ])
+    assert(
+      !Object.hasOwn(captured[0], key),
+      key + " is not authored by admin create form",
+    );
   assert.equal(captured[0].opType, "export_port_agency");
   assert.equal(captured[0].dangerousGoods, true);
   for (const [, key, value] of translatedFields)
@@ -596,18 +532,8 @@ try {
   assert.deepEqual(captured[0].containerFeatures, ["food_grade"]);
   for (const [key, value] of Object.entries({
     loadingCountry: "TR",
-    loadingPort: "TRMER",
-    deliveryCountry: "NL",
-    dischargePort: "NLRTM",
     incoterm: "FOB",
     loadingAddress: "TEST ONLY loading address",
-    transshipmentPort: "TEST ONLY transshipment",
-    vesselVoyage: "TEST ONLY VESSEL / 001",
-    freeStorageEntry: routeDates["Ardiyesiz Giriş"],
-    instructionsCutOff: routeDates["Talimat Cut Off"],
-    customsCutOff: routeDates["Beyanname Cut Off"],
-    etd: routeDates.ETD,
-    eta: routeDates.ETA,
   }))
     assert.equal(
       captured[0][key],
@@ -659,8 +585,6 @@ try {
     "Cancel resets selected services",
   );
   assert.equal(await loadingCountry.inputValue(), "");
-  assert.equal(await loadingPort.inputValue(), "");
-  assert.equal(await dischargePort.isDisabled(), true);
   // Simulated 201 verifies success navigation/refresh without writing preview data.
   const mockSuccess = async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -851,7 +775,7 @@ try {
   );
   assert.equal(mockedWrites.length, 2);
   console.log(
-    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has three; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; 13 replacement routing fields, 249 countries, country-filtered ports and independent resets, empty-catalog state and local date-times verified; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
+    "PASS ship nested navigation: pricing immediately after Notifications; Operations and Documentation immediately after pricing; pricing has three unique tabs and operations has three; independent expanded state; inline create tab and New RFQ shortcut open the identical full form; heading focus, active navigation, cancel and simulated success return to refreshed RFQ list; RFQ/comparison/operations/documents content and active markers preserved; Enter/Space, internal/return navigation auto-expands, manual/parent collapse preserved; 1440/768/390 toggles; optional RFQ date field in General Information, calendar deadline; ordered A-F sections, container type/count and keyboard multi-feature selection, independent deselection; cancellation reset and responsive controls; only three shared routing inputs remain in admin, 249 countries, vessel and remaining port fields moved to agency quotation; exactly eight new requested services, no legacy choices in create, multi-select/keyboard independence and full payload verified; invalid counts blocked, exact form payload verified via intercepted POSTs (400 + 201), API errors preserve inputs; 0 JS errors and 0 real ship mutation requests. No new RFQ/quotes/documents/operations or approval fixtures.",
   );
 } finally {
   await browser.close();

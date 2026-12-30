@@ -1,5 +1,7 @@
 # Gemi Rezervasyonları — ilk aşama
 
+> Güncel ek: [Teklif aşamasında acente gemi / liman planı](GEMI-ACENTESI-TEKLIF-GEMI-LIMAN-PLANI.md) ile kazanan teklifin `quotationPlan` özeti bu ekrana ayrıca bağlandı. `rfqPlan` ve `agencyBooking: null` ayrımı korunur; teklif planı kesin rezervasyon sayılmaz. Aşağıdaki metin ilk aşamanın başlangıç kapsamını belgeler.
+
 ## Kapsam
 
 Admin → Gemi Acentesi → Operasyon ve Dokümantasyon:

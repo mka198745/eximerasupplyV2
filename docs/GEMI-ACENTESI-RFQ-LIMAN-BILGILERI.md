@@ -1,5 +1,7 @@
 # RFQ — D. Liman Bilgileri revizyonu
 
+> Güncel alan sahipliği: Admin formunda yalnız Yükleme Ülkesi, Teslim Şekli ve Yükleme Adresi girişe açıktır. Gemi ve diğer liman/sefer alanları artık acentenin teklif aşamasında doldurulur. Eski RFQ verileri korunur. Bkz. [Teklif Gemi / Liman Planı](GEMI-ACENTESI-TEKLIF-GEMI-LIMAN-PLANI.md). Aşağıdaki metin önceki RFQ rota alanlarının veri/katalog sözleşmesini ve tarihsel uygulamasını belgeler.
+
 ## Form
 
 Önceki Ülke/Liman/Terminal/Berth/Previous Port/Next Port girişleri yeni formdan kaldırılmıştır. Oluşturma ve ortak görüntüle/düzenle formunda sıra şöyledir:

@@ -440,6 +440,7 @@ export class MySQLStore {
     await this.ensureColumn('ship_rfqs', 'free_storage_entry', 'free_storage_entry VARCHAR(19) NULL');
     await this.ensureColumn('ship_rfqs', 'instructions_cut_off', 'instructions_cut_off VARCHAR(19) NULL');
     await this.ensureColumn('ship_rfqs', 'customs_cut_off', 'customs_cut_off VARCHAR(19) NULL');
+    await this.ensureColumn('ship_quotations', 'transport_plan', 'transport_plan TEXT NULL');
   }
 
   /** İş portalı şeması (P0 iskelet + P1.1 üretici v2) — uretici/hizmet DB'leri ortak yapı. */

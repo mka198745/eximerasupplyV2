@@ -26,6 +26,7 @@ import { isAdminMode, resolveAdminSession } from './adminAuth';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../shared/shipRfqContainers';
 import { ALL_SHIP_SERVICES } from '../shared/shipRfqServices';
 import { SHIP_COUNTRIES, SHIP_INCOTERMS, SHIP_RFQ_ROUTE_FIELDS, portsForCountry, isRfqLocalDateTime } from '../shared/shipRfqRouting';
+import { readShipQuotationTransport, validateShipQuotationTransport } from '../shared/shipQuotationTransport';
 
 export const SHIP_ROLES = new Set([
   'ship_agency_admin', 'ship_agency_ops', 'ship_agency_pricing',
@@ -765,8 +766,9 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     const now = new Date().toISOString();
     await db.db.prepare("UPDATE ship_rfq_agencies SET status='viewed', viewed_at=COALESCE(viewed_at,?) WHERE rfq_id=? AND agency_id=? AND status='sent'").run(now, String(rfq.id), String(s.agencyId));
     await db.db.prepare("UPDATE ship_rfqs SET status='viewed', updated_at=? WHERE id=? AND status='sent' AND (SELECT COUNT(*) FROM ship_quotations WHERE rfq_id=?)=0").run(now, String(rfq.id), String(rfq.id));
-    const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
-    payload.myQuote = myQuote ? mapQuote(myQuote) : null;
+    const myQuote = await db.db.prepare('SELECT id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,transport_plan,created_at FROM ship_quotations WHERE rfq_id=? AND agency_id=? ORDER BY revision DESC LIMIT 1').get(String(rfq.id), String(s.agencyId)) as Record<string, unknown> | undefined;
+    const ownItems = myQuote ? await db.db.prepare('SELECT service_key,description,quantity,unit,unit_price,line_total FROM ship_quotation_items WHERE quotation_id=?').all(String(myQuote.id)) as Record<string, unknown>[] : [];
+    payload.myQuote = myQuote ? { ...mapQuote(myQuote), items: ownItems.map(it => ({ serviceKey: it.service_key, description: it.description, quantity: it.quantity, unit: it.unit, unitPrice: it.unit_price, lineTotal: it.line_total })) } : null;
     // S3: RFQ belgeleri — iç birimin ekledikleri + kendi yükledikleri (diğer acentenin belgesi GÖRÜNMEZ)
     const rfqDocs = await db.db.prepare("SELECT * FROM ship_documents WHERE scope='rfq' AND rfq_id=? AND deleted_at IS NULL AND (owner_side='internal' OR agency_id=?) ORDER BY created_at DESC").all(String(rfq.id), String(s.agencyId)) as Record<string, unknown>[];
     payload.documents = rfqDocs.map(mapDoc);
@@ -789,7 +791,7 @@ function mapQuote(q: Record<string, unknown>) {
     id: q.id, quoteNo: q.quote_no, revision: q.revision, status: q.status, currency: q.currency,
     subtotal: q.subtotal, taxAmount: q.tax_amount, extraAmount: q.extra_amount, total: q.total,
     validity: q.validity, paymentTerms: q.payment_terms, includedServices: q.included_services,
-    excludedServices: q.excluded_services, notes: q.notes, createdAt: q.created_at, updatedAt: q.updated_at,
+    excludedServices: q.excluded_services, notes: q.notes, transportPlan: readShipQuotationTransport(q.transport_plan), createdAt: q.created_at, updatedAt: q.updated_at,
   };
 }
 
@@ -819,6 +821,12 @@ async function saveItems(db: ReturnType<typeof getShipStore>, quotationId: strin
   }
 }
 
+function quotationTransportInput(b: Record<string, unknown>, res: Response, previous: unknown = null): { json: string | null } | undefined {
+  if (!Object.hasOwn(b, 'transportPlan')) return { json: typeof previous === 'string' ? previous : null };
+  try { return { json: JSON.stringify(validateShipQuotationTransport(b.transportPlan, readShipQuotationTransport(previous))) }; }
+  catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'Gemi ve liman bilgileri geçersiz.' }); }
+}
+
 shipRouter.post('/quotations', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   if (!requireAgencyPerm(req, res, CAN_QUOTE)) return;
@@ -829,6 +837,8 @@ shipRouter.post('/quotations', async (req, res) => {
   const { rfq, assigned } = await loadRfqFor(s, rfqId);
   if (!rfq || !assigned) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
   if (['cancelled', 'awarded', 'rejected', 'expired'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep teklif kabul etmiyor.' }); return; }
+  const transport = quotationTransportInput(b, res);
+  if (!transport) return;
   const submitNow = b.status === 'submitted';
   const items = Array.isArray(b.items) ? b.items : [];
   if (submitNow && !items.length) { res.status(400).json({ error: 'En az bir teklif kalemi girin.' }); return; }
@@ -852,6 +862,7 @@ shipRouter.post('/quotations', async (req, res) => {
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(quotationId, rfqId, s.agencyId, quoteNo, revision, submitNow ? 'submitted' : 'draft', currency, subtotal, tax, extra, total,
         str(b.validity, 30), str(b.paymentTerms, 500), str(b.includedServices, 1000), str(b.excludedServices, 1000), str(b.notes, 2000), s.username, now, now);
+    await db.db.prepare('UPDATE ship_quotations SET transport_plan=? WHERE id=?').run(transport.json, quotationId);
     await saveItems(db, String(quotationId), rows);
     await db.db.prepare(submitNow ? "UPDATE ship_rfq_agencies SET status='quoted', quoted_at=? WHERE rfq_id=? AND agency_id=?" : "UPDATE ship_rfq_agencies SET status='in_preparation' WHERE rfq_id=? AND agency_id=?")
       .run(...(submitNow ? [now, rfqId, s.agencyId] : [rfqId, s.agencyId]));
@@ -872,17 +883,29 @@ shipRouter.patch('/quotations/:id', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   if (!requireAgencyPerm(req, res, CAN_QUOTE)) return;
   const db = getShipStore();
-  const q = await db.db.prepare('SELECT id,rfq_id,agency_id,status,revision,quote_no FROM ship_quotations WHERE id=?').get(String(req.params.id)) as { id: string; rfq_id: string; agency_id: string; status: string; revision: number; quote_no: string } | undefined;
+  const q = await db.db.prepare('SELECT * FROM ship_quotations WHERE id=?').get(String(req.params.id)) as Record<string, unknown> | undefined;
   if (!q || q.agency_id !== s.agencyId) { res.status(404).json({ error: 'Teklif bulunamadı.' }); return; }
   if (q.status !== 'draft') { res.status(400).json({ error: 'Gönderilmiş teklif değiştirilemez — revizyon oluşturun.' }); return; }
+  const { rfq, assigned } = await loadRfqFor(s, String(q.rfq_id));
+  if (!rfq || !assigned) { res.status(404).json({ error: 'Talep bulunamadı.' }); return; }
+  if (['cancelled', 'awarded', 'rejected', 'expired'].includes(String(rfq.status))) { res.status(400).json({ error: 'Bu talep artık teklif kabul etmiyor.' }); return; }
   const b = req.body || {};
-  const { subtotal, rows } = calcItems(Array.isArray(b.items) ? b.items : []);
-  await saveItems(db, String(q.id), rows);
-  const tax = money2(num(b.taxAmount) ?? 0); const extra = money2(num(b.extraAmount) ?? 0);
-  await db.db.prepare(`UPDATE ship_quotations SET currency=?, subtotal=?, tax_amount=?, extra_amount=?, total=?, validity=?, payment_terms=?, included_services=?, excluded_services=?, notes=?, updated_at=? WHERE id=?`)
-    .run(str(b.currency, 10) || 'USD', subtotal, tax, extra, money2(subtotal + tax + extra), str(b.validity, 30), str(b.paymentTerms, 500), str(b.includedServices, 1000), str(b.excludedServices, 1000), str(b.notes, 2000), new Date().toISOString(), q.id);
-  audit('ship.quotation.updated', { quoteNo: q.quote_no, revision: q.revision }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
-  res.json({ ok: true });
+  const transport = quotationTransportInput(b, res, q.transport_plan);
+  if (!transport) return;
+  const items = Object.hasOwn(b, 'items') ? calcItems(Array.isArray(b.items) ? b.items : []) : null;
+  const subtotal = items ? items.subtotal : Number(q.subtotal);
+  const tax = Object.hasOwn(b, 'taxAmount') ? money2(num(b.taxAmount) ?? 0) : Number(q.tax_amount);
+  const extra = Object.hasOwn(b, 'extraAmount') ? money2(num(b.extraAmount) ?? 0) : Number(q.extra_amount);
+  const text = (key: string, column: string, max: number): string | null => Object.hasOwn(b, key) ? str(b[key], max) : str(q[column], max);
+  await db.transaction(async () => {
+    // Keep submitted snapshots immutable even if submission raced this edit.
+    const changed = await db.db.prepare(`UPDATE ship_quotations SET currency=?, subtotal=?, tax_amount=?, extra_amount=?, total=?, validity=?, payment_terms=?, included_services=?, excluded_services=?, notes=?, transport_plan=?, updated_at=? WHERE id=? AND status='draft'`)
+      .run(text('currency', 'currency', 10) || 'USD', subtotal, tax, extra, money2(subtotal + tax + extra), text('validity', 'validity', 30), text('paymentTerms', 'payment_terms', 500), text('includedServices', 'included_services', 1000), text('excludedServices', 'excluded_services', 1000), text('notes', 'notes', 2000), transport.json, new Date().toISOString(), String(q.id));
+    if (!changed.changes) { res.status(409).json({ error: 'Teklif durumu değişti; kaydı yeniden açın.' }); return; }
+    if (items) await saveItems(db, String(q.id), items.rows);
+    audit('ship.quotation.updated', { quoteNo: q.quote_no, revision: q.revision, transportPlanUpdated: Object.hasOwn(b, 'transportPlan') }, { agencyId: s.agencyId, agencyName: s.agencyName, actor: s.username });
+  });
+  if (!res.headersSent) res.json({ ok: true });
 });
 
 shipRouter.post('/quotations/:id/submit', async (req, res) => {
@@ -924,6 +947,7 @@ shipRouter.post('/quotations/:id/revise', async (req, res) => {
     await db.db.prepare(`INSERT INTO ship_quotations(id,rfq_id,agency_id,quote_no,revision,status,currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,created_by,created_at,updated_at)
       SELECT ?,rfq_id,agency_id,quote_no,?,'draft',currency,subtotal,tax_amount,extra_amount,total,validity,payment_terms,included_services,excluded_services,notes,?, ?, ? FROM ship_quotations WHERE id=?`)
       .run(newId, newRev, s.username, now, now, String(q.id));
+    await db.db.prepare('UPDATE ship_quotations SET transport_plan=? WHERE id=?').run(typeof q.transport_plan === 'string' ? q.transport_plan : null, newId);
     const prevItems = await db.db.prepare('SELECT service_key,description,quantity,unit,unit_price,line_total FROM ship_quotation_items WHERE quotation_id=?').all(String(q.id)) as Array<{ service_key: string | null; description: string; quantity: number; unit: string | null; unit_price: number; line_total: number }>;
     for (const it of prevItems) {
       await db.db.prepare('INSERT INTO ship_quotation_items(id,quotation_id,service_key,description,quantity,unit,unit_price,line_total) VALUES(?,?,?,?,?,?,?,?)')
@@ -980,6 +1004,14 @@ async function insertPortCall(db: ReturnType<typeof getShipStore>, operationId: 
 async function insertOperation(db: ReturnType<typeof getShipStore>, rfq: Record<string, unknown>, agencyId: string,
   quotationId: string | null, awardedTotal: number | null, currency: string, username: string, createdNote: string) {
   const now = new Date().toISOString();
+  if (quotationId) {
+    const quote = await db.db.prepare('SELECT transport_plan FROM ship_quotations WHERE id=? AND agency_id=? AND rfq_id=?').get(quotationId, agencyId, String(rfq.id)) as Record<string, unknown> | undefined;
+    const plan = readShipQuotationTransport(quote?.transport_plan);
+    if (plan) rfq = { ...rfq, vessel_name: plan.vesselName || null, imo: plan.imo || null,
+      port_country: plan.loadingCountry ? SHIP_COUNTRIES[plan.loadingCountry] : null,
+      port_name: portsForCountry(plan.loadingCountry).find(([code]) => code === plan.loadingPort)?.[1] || null,
+      eta: plan.eta || null, etd: plan.etd || null };
+  }
   const opId = randomUUID();
   const opNo = await nextShipNo(db, 'ship_operations', 'op_no', 'EXM-SHIP');
   await db.db.prepare(`INSERT INTO ship_operations(id,op_no,rfq_id,quotation_id,agency_id,status,op_type,direction,
@@ -1227,7 +1259,7 @@ shipRouter.get('/reservations', requireInternal, async (req, res) => {
   const from = `FROM ship_quotations qt JOIN ship_rfqs r ON r.id=qt.rfq_id JOIN ship_agencies a ON a.id=qt.agency_id ${where}`;
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c ${from}`).get(...params) as { c: number }).c) || 0;
   const rows = await db.db.prepare(`SELECT qt.id AS quotation_id,qt.quote_no,qt.revision,r.id AS rfq_id,r.rfq_no,
-    a.id AS agency_id,a.name AS agency_name,r.vessel_name,r.vessel_voyage,r.port_name,r.port_country,
+    a.id AS agency_id,a.name AS agency_name,qt.transport_plan,r.vessel_name,r.vessel_voyage,r.port_name,r.port_country,
     r.loading_country,r.loading_port,r.delivery_country,r.discharge_port
     ${from} ORDER BY qt.updated_at DESC,qt.id LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
   const portLabel = (country: unknown, code: unknown) => code ?
@@ -1239,6 +1271,7 @@ shipRouter.get('/reservations', requireInternal, async (req, res) => {
       loadingCountry: row.loading_country || row.port_country || null,
       loadingPort: portLabel(row.loading_country, row.loading_port) || row.port_name || null,
       dischargeCountry: row.delivery_country || null, dischargePort: portLabel(row.delivery_country, row.discharge_port) },
+    quotationPlan: readShipQuotationTransport(row.transport_plan),
     agencyBooking: null,
   })), total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
 });

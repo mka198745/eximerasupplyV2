@@ -193,7 +193,7 @@ try {
         containerCount: Number(body.containerCount),
         containerFeatures: body.containerFeatures,
         services: body.services,
-        routing: { ...saved.routing, loadingPort: body.loadingPort },
+        routing: { ...saved.routing, loadingAddress: body.loadingAddress },
         editVersion: "2026-01-02T00:00:00.000Z",
       };
       return json(route, 200, {
@@ -264,10 +264,13 @@ try {
     await page.getByLabel("Son Teklif Tarihi", { exact: true }).inputValue(),
     original.deadline,
   );
-  assert.equal(
-    await page.getByLabel("Gemi Adı", { exact: true }).inputValue(),
-    original.vessel.name,
-  );
+  assert.equal(await page.getByLabel("Gemi Adı", { exact: true }).count(), 0);
+  await page
+    .getByText("Önceki talepte kayıtlı gemi / liman planı (salt okunur)", {
+      exact: true,
+    })
+    .click();
+  await page.getByText(original.vessel.name, { exact: true }).waitFor();
   assert.equal(
     await page
       .getByLabel("Müşteri (yalnız iç birim — acente görmez)", { exact: true })
@@ -284,18 +287,18 @@ try {
   assert.equal(await title.isDisabled(), false);
   await title.fill("TEST ONLY edited request");
   await count.fill("3");
-  const loadingPort = page.getByRole("combobox", {
-    name: "Yükleme Limanı",
-    exact: true,
-  });
-  assert.equal(await loadingPort.inputValue(), "TRMER");
+  const loadingAddress = page.getByLabel("Yükleme Adresi", { exact: true });
+  assert.equal(
+    await loadingAddress.inputValue(),
+    original.routing.loadingAddress,
+  );
   assert.equal(
     await page
-      .getByRole("combobox", { name: "Tahliye Limanı", exact: true })
-      .inputValue(),
-    "NLRTM",
+      .getByRole("combobox", { name: "Yükleme Limanı", exact: true })
+      .count(),
+    0,
   );
-  await loadingPort.selectOption("TRISK");
+  await loadingAddress.fill("TEST ONLY updated address");
   await page
     .getByLabel("Gıda taşımacılığına uygunluk", { exact: true })
     .check();
@@ -340,10 +343,10 @@ try {
   assert.equal(patches.length, 1);
   assert.equal(patches[0].expectedVersion, original.editVersion);
   assert.equal(patches[0].title, "TEST ONLY edited request");
-  assert.equal(patches[0].loadingPort, "TRISK");
+  assert.equal(patches[0].loadingAddress, "TEST ONLY updated address");
   assert(
-    !Object.hasOwn(patches[0], "loadingAddress"),
-    "Untouched loading address is preserved",
+    !Object.hasOwn(patches[0], "loadingPort"),
+    "Historical loading port is preserved",
   );
   assert.equal(patches[0].containerCount, "3");
   assert.deepEqual(patches[0].containerFeatures, ["ventilation", "food_grade"]);
@@ -378,7 +381,7 @@ try {
     .click();
   await heading.waitFor();
   assert.equal(await title.inputValue(), "TEST ONLY edited request");
-  assert.equal(await loadingPort.inputValue(), "TRISK");
+  assert.equal(await loadingAddress.inputValue(), "TEST ONLY updated address");
   assert.equal(await title.isDisabled(), true);
   await page.getByRole("button", { name: "Düzenle", exact: true }).click();
   await title.fill("TEST ONLY discard");
@@ -431,7 +434,7 @@ try {
   assert.deepEqual(writes, intercepted);
   assert.equal(intercepted.length, 2);
   console.log(
-    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; new services and stored legacy services coexist without loss; routing fields preload and loading-port edit persists without overwriting address; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
+    "PASS RFQ view/edit browser: per-row View + existing Send; correct stored data, read-only first, draft Edit, partial PATCH + version, service flags preserved; new services and stored legacy services coexist without loss; shared routing fields preload and address edit persists without overwriting historical ports; historical vessel/port plan read-only; 409 retains inputs; simulated success refreshes same row; cancel no write; sent read-only; 403/404 fail closed + retry; 1440/768/390 no form overflow; active RFQ nav and heading focus; zero JS errors and zero real writes. TEST ONLY intercepted fixtures.",
   );
 } finally {
   await browser.close();

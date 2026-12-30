@@ -1,0 +1,444 @@
+/** TEST ONLY: isolated SQLite + real ship router. No live data or external calls.
+ * Run: node --import tsx scripts/test-ship-quotation-transport.mjs */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+import express from "express";
+const root = fs.mkdtempSync(
+  path.join(os.tmpdir(), "ship-quote-transport-test-"),
+);
+process.env.DB_ENGINE = "sqlite";
+process.env.ADMIN_MODE = "false";
+process.env.SQLITE_MAIN_PATH = path.join(root, "main.sqlite");
+process.env.SQLITE_SHIP_PATH = path.join(root, "ship.sqlite");
+let server, main, ship;
+try {
+  const stores = await import("../src/server/database.ts");
+  // Simulate a pre-change DB with an existing record; migration must preserve it.
+  let legacy = new stores.SQLiteStore(process.env.SQLITE_SHIP_PATH, "ship");
+  legacy.db.exec("ALTER TABLE ship_quotations DROP COLUMN transport_plan");
+  legacy.db
+    .prepare(
+      "INSERT INTO ship_rfqs(id,rfq_no,title,created_at) VALUES(?,?,?,?)",
+    )
+    .run(
+      "legacy-test",
+      "SHIP-RFQ-TEST-000001",
+      "TEST ONLY legacy",
+      "2020-01-02T03:04:05.000Z",
+    );
+  legacy.db
+    .prepare("INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)")
+    .run(
+      "TEST_ONLY_LEGACY_AGENCY",
+      "TEST ONLY legacy agency",
+      "2020-01-02T03:04:05.000Z",
+    );
+  legacy.db
+    .prepare(
+      "INSERT INTO ship_quotations(id,rfq_id,agency_id,quote_no,total,created_at) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      "TEST_ONLY_LEGACY_QUOTE",
+      "legacy-test",
+      "TEST_ONLY_LEGACY_AGENCY",
+      "TEST_ONLY_LEGACY_QUOTE",
+      123,
+      "2020-01-02T03:04:05.000Z",
+    );
+  legacy.db.close();
+  legacy = new stores.SQLiteStore(process.env.SQLITE_SHIP_PATH, "ship");
+  assert.equal(
+    legacy.db
+      .prepare("SELECT request_date FROM ship_rfqs WHERE id=?")
+      .get("legacy-test").request_date,
+    null,
+  );
+  legacy.db.close();
+  // Repeat boot proves idempotency.
+  ship = stores.getShipStore();
+  main = stores.getMainStore();
+  const migratedQuote = ship.db
+    .prepare("SELECT * FROM ship_quotations WHERE id=?")
+    .get("TEST_ONLY_LEGACY_QUOTE");
+  assert.equal(migratedQuote.transport_plan, null);
+  assert.equal(migratedQuote.total, 123);
+  assert.equal(migratedQuote.created_at, "2020-01-02T03:04:05.000Z");
+
+  const now = new Date().toISOString();
+  ship.db
+    .prepare("INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)")
+    .run("agency-test", "TEST ONLY agency", now);
+  ship.db
+    .prepare("INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)")
+    .run("agency-b", "TEST ONLY agency B", now);
+  const tokens = {};
+  for (const [name, role, company] of [
+    ["admin", "admin", null],
+    ["agency", "ship_agency_admin", "agency-test"],
+    ["agencyB", "ship_agency_admin", "agency-b"],
+    ["docs", "ship_agency_docs", "agency-test"],
+  ]) {
+    main.db
+      .prepare(
+        "INSERT INTO users(id,username,password_hash,role,company_id,created_at) VALUES(?,?,?,?,?,?)",
+      )
+      .run(name, `TEST_ONLY_${name}`, "NO PASSWORD LOGIN", role, company, now);
+    tokens[name] = randomBytes(32).toString("hex");
+    main.db
+      .prepare(
+        "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
+      )
+      .run(stores.tokenHash(tokens[name]), name, Date.now() + 60000);
+  }
+  const { shipRouter } = await import("../src/server/shipRouter.ts");
+  const app = express();
+  app.use(express.json());
+  app.use("/api/shipagency", shipRouter);
+  // Intentionally triggered rollback errors must not leak paths into test responses.
+  app.use((_error, _req, res, _next) =>
+    res.status(500).json({ error: "TEST ONLY transaction failure" }),
+  );
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const base = `http://127.0.0.1:${server.address().port}/api/shipagency`;
+  async function request(
+    route,
+    method = "GET",
+    data,
+    role = "admin",
+    status = 200,
+  ) {
+    const res = await fetch(base + route, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(tokens[role] ? { Authorization: `Bearer ${tokens[role]}` } : {}),
+      },
+      ...(data ? { body: JSON.stringify(data) } : {}),
+    });
+    const body = await res.json();
+    assert.equal(res.status, status, JSON.stringify(body));
+    return body;
+  }
+
+  const { newShipQuotationTransport } = await import(
+    "../src/shared/shipQuotationTransport.ts"
+  );
+  const common = {
+    loadingCountry: "TR",
+    incoterm: "FOB",
+    loadingAddress: "TEST ONLY EXIMERA address",
+  };
+  const rfq = await request(
+    "/rfqs",
+    "POST",
+    { title: "TEST ONLY quote transport", ...common },
+    "admin",
+    201,
+  );
+  // Explicit TEST ONLY assignments; no distribution or external integrations.
+  for (const agency of ["agency-test", "agency-b"])
+    ship.db
+      .prepare(
+        "INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)",
+      )
+      .run("TEST_ONLY_" + agency, rfq.id, agency, now);
+  ship.db.prepare("UPDATE ship_rfqs SET status='sent' WHERE id=?").run(rfq.id);
+  const plan = {
+    ...newShipQuotationTransport(),
+    ...common,
+    vesselName: "TEST ONLY A GEMİ",
+    imo: "TEST ONLY IMO",
+    vesselType: "TEST ONLY Tip",
+    flag: "TEST ONLY Bayrak",
+    loa: "100",
+    beam: "20",
+    draft: "5",
+    gt: "1000",
+    dwt: "2000",
+    loadingPort: "TRMER",
+    transshipmentPort: "TEST ONLY Aktarma",
+    deliveryCountry: "NL",
+    dischargePort: "NLRTM",
+    vesselVoyage: "TEST ONLY A / 001",
+    freeStorageEntry: "2028-02-29T08:30",
+    instructionsCutOff: "2028-02-29T10:00",
+    customsCutOff: "2028-02-29T11:00",
+    eta: "2028-03-02T12:00",
+    etd: "2028-03-01T13:00",
+  };
+  const items = [
+    {
+      serviceKey: "base_freight",
+      description: "TEST ONLY Freight",
+      quantity: 2,
+      unit: "TEST",
+      unitPrice: 100,
+    },
+  ];
+  const quoteBody = {
+    rfqId: rfq.id,
+    items,
+    taxAmount: 10,
+    extraAmount: 5,
+    currency: "EUR",
+    notes: "TEST ONLY private note",
+    transportPlan: plan,
+  };
+  const a = await request("/quotations", "POST", quoteBody, "agency", 201);
+  const bPlan = {
+    ...plan,
+    vesselName: "TEST ONLY B GEMİ",
+    loadingCountry: "DE",
+    loadingPort: "DEHAM",
+    loadingAddress: "TEST ONLY B address",
+  };
+  const b = await request(
+    "/quotations",
+    "POST",
+    { ...quoteBody, transportPlan: bPlan, status: "submitted" },
+    "agencyB",
+    201,
+  );
+  const fingerprint = () =>
+    JSON.stringify(
+      ["ship_quotations", "ship_quotation_items", "ship_audit"].map((table) =>
+        ship.db.prepare("SELECT * FROM " + table + " ORDER BY id").all(),
+      ),
+    );
+  const before = fingerprint();
+  const invalid = [
+    null,
+    [],
+    "bad",
+    { nope: "bad" },
+    { loa: -1 },
+    { gt: "Infinity" },
+    { dwt: "1e309" },
+    { beam: {} },
+    { vesselName: "x".repeat(121) },
+    { loadingAddress: "x".repeat(2001) },
+    { loadingCountry: "NL", loadingPort: "TRMER" },
+    { deliveryCountry: "TR", dischargePort: "NLRTM" },
+    { loadingCountry: "__proto__" },
+    { incoterm: "BAD" },
+    { eta: "2027-02-29T12:00" },
+    { etd: "2028-03-01T25:00" },
+    { freeStorageEntry: "2028-03-01T12:00Z" },
+  ];
+  for (const bad of invalid) {
+    await request(
+      "/quotations/" + a.id,
+      "PATCH",
+      { transportPlan: bad, items: [] },
+      "agency",
+      400,
+    );
+    await request(
+      "/quotations",
+      "POST",
+      { ...quoteBody, transportPlan: bad },
+      "agency",
+      400,
+    );
+  }
+  assert.equal(
+    fingerprint(),
+    before,
+    "Invalid snapshots never mutate prices/items/audit",
+  );
+  await request("/quotations", "POST", quoteBody, "admin", 403);
+  await request("/quotations", "POST", quoteBody, "none", 401);
+  await request("/quotations", "POST", quoteBody, "docs", 403);
+  await request(
+    "/quotations/" + a.id,
+    "PATCH",
+    { transportPlan: plan },
+    "agencyB",
+    404,
+  );
+  await request(
+    "/quotations/" + b.id,
+    "PATCH",
+    { transportPlan: plan },
+    "agencyB",
+    400,
+  );
+  await request("/quotations/" + a.id + "/award", "POST", {}, "agency", 403);
+  ship.db.exec(
+    `CREATE TRIGGER test_transport_rollback BEFORE INSERT ON ship_quotation_items BEGIN SELECT RAISE(ABORT, 'TEST ONLY rollback'); END`,
+  );
+  const rollbackBefore = fingerprint();
+  await request(
+    "/quotations/" + a.id,
+    "PATCH",
+    { transportPlan: { vesselName: "TEST ONLY rollback" }, items },
+    "agency",
+    500,
+  );
+  assert.equal(
+    fingerprint(),
+    rollbackBefore,
+    "Items, pricing, snapshot and audit roll back together",
+  );
+  ship.db.exec("DROP TRIGGER test_transport_rollback");
+  const own = await request("/rfqs/" + rfq.id, "GET", undefined, "agency");
+  assert.deepEqual(own.myQuote.transportPlan, plan);
+  assert.equal(
+    own.myQuote.items[0].unitPrice,
+    100,
+    "Draft reopens with its own pricing items",
+  );
+  assert(!JSON.stringify(own).includes("TEST ONLY B GEMİ"));
+  assert(!Object.hasOwn(own, "quotations"));
+  const compare = await request("/rfqs/" + rfq.id);
+  assert.deepEqual(
+    compare.quotations.find((q) => q.id === a.id).transportPlan,
+    plan,
+  );
+  assert.deepEqual(
+    compare.quotations.find((q) => q.id === b.id).transportPlan,
+    bPlan,
+  );
+  assert.equal(compare.routing.loadingAddress, common.loadingAddress);
+  assert.equal(compare.vessel.name, null, "Shared RFQ vessel untouched");
+  await request(
+    "/quotations/" + a.id,
+    "PATCH",
+    { transportPlan: { vesselName: "TEST ONLY A EDITED" } },
+    "agency",
+  );
+  const stored = ship.db
+    .prepare("SELECT * FROM ship_quotations WHERE id=?")
+    .get(a.id);
+  assert.equal(stored.total, 215, "Transport-only PATCH preserves money");
+  assert.equal(stored.currency, "EUR");
+  assert.equal(
+    ship.db
+      .prepare(
+        "SELECT COUNT(*) n FROM ship_quotation_items WHERE quotation_id=?",
+      )
+      .get(a.id).n,
+    1,
+  );
+  assert.equal(
+    JSON.parse(stored.transport_plan).loadingPort,
+    "TRMER",
+    "Partial plan PATCH preserves omitted fields",
+  );
+  await request("/quotations/" + a.id + "/submit", "POST", {}, "agency");
+  const rev = await request(
+    "/quotations/" + a.id + "/revise",
+    "POST",
+    {},
+    "agency",
+    201,
+  );
+  assert.equal(
+    ship.db
+      .prepare("SELECT transport_plan FROM ship_quotations WHERE id=?")
+      .get(rev.id).transport_plan,
+    stored.transport_plan,
+  );
+  await request(
+    "/quotations/" + rev.id,
+    "PATCH",
+    { transportPlan: { vesselName: "TEST ONLY A REVISION" } },
+    "agency",
+  );
+  assert.equal(
+    ship.db
+      .prepare("SELECT transport_plan FROM ship_quotations WHERE id=?")
+      .get(a.id).transport_plan,
+    stored.transport_plan,
+    "Revision never overwrites original",
+  );
+  await request("/quotations/" + rev.id + "/submit", "POST", {}, "agency");
+  await request("/quotations/" + rev.id + "/award", "POST", {}, "admin", 201);
+  const op = ship.db
+    .prepare("SELECT * FROM ship_operations WHERE quotation_id=?")
+    .get(rev.id);
+  assert.equal(op.vessel_name, "TEST ONLY A REVISION");
+  assert.equal(op.port_name, "Mersin");
+  assert.equal(op.port_country, "Türkiye");
+  assert.equal(op.eta, plan.eta);
+  assert.equal(op.etd, plan.etd);
+  const reservations = await request("/reservations");
+  assert.equal(
+    reservations.reservations[0].quotationPlan.vesselName,
+    "TEST ONLY A REVISION",
+  );
+  assert.equal(
+    reservations.reservations[0].agencyBooking,
+    null,
+    "Quote proposal is not a confirmed booking",
+  );
+  assert.equal(
+    (await request("/rfqs/" + rfq.id)).routing.loadingAddress,
+    common.loadingAddress,
+  );
+  await request(
+    "/quotations/" + rev.id,
+    "PATCH",
+    { transportPlan: plan },
+    "agency",
+    400,
+  );
+  const bOwn = await request("/rfqs/" + rfq.id, "GET", undefined, "agencyB");
+  assert.equal(bOwn.myQuote.transportPlan.vesselName, bPlan.vesselName);
+  assert(!JSON.stringify(bOwn).includes("TEST ONLY A REVISION"));
+  // A newly reopened legacy request/quote can still omit the additive plan.
+  const old = await request(
+    "/rfqs",
+    "POST",
+    { title: "TEST ONLY legacy quote" },
+    "admin",
+    201,
+  );
+  ship.db
+    .prepare(
+      "INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)",
+    )
+    .run("TEST_ONLY_legacy", old.id, "agency-test", now);
+  await request(
+    "/quotations",
+    "POST",
+    { rfqId: old.id, items, transportPlan: plan },
+    "agencyB",
+    404,
+  );
+  const oldQ = await request(
+    "/quotations",
+    "POST",
+    { rfqId: old.id, items },
+    "agency",
+    201,
+  );
+  assert.equal(
+    (await request("/rfqs/" + old.id, "GET", undefined, "agency")).myQuote
+      .transportPlan,
+    null,
+  );
+  await request(
+    "/quotations/" + oldQ.id,
+    "PATCH",
+    { notes: "TEST ONLY old client" },
+    "agency",
+  );
+  assert.equal(
+    ship.db
+      .prepare("SELECT transport_plan FROM ship_quotations WHERE id=?")
+      .get(oldQ.id).transport_plan,
+    null,
+  );
+  console.log(
+    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all 22 fields persist/read; per-agency isolation; internal comparison; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible. MySQL runtime not tested.",
+  );
+} finally {
+  if (server) await new Promise((r) => server.close(r));
+  for (const store of [main, ship]) store?.db.close();
+  fs.rmSync(root, { recursive: true, force: true });
+}

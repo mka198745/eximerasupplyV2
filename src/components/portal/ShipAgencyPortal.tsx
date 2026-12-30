@@ -1,3 +1,5 @@
+"use client";
+
 /**
  * EXIMERA Ship Agency Portal — Acente yüzü (v43, S1 Paket 1)
  *
@@ -17,12 +19,15 @@ import {
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
+import { newShipQuotationTransport, validateShipQuotationTransport, shipTransportLabel, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
+import { ShipQuotationTransportForm, ShipQuotationTransportSummary } from './ShipQuotationTransport';
 
 interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
 interface RfqDetail {
   id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; description: string | null; status: string;
   vessel: { name: string | null; imo: string | null; mmsi: string | null; type: string | null; flag: string | null; loa: number | null; beam: number | null; draft: number | null; gt: number | null; dwt: number | null; callSign: string | null };
+  routing?: Partial<ShipQuotationTransport>;
   port: { country: string | null; name: string | null; terminal: string | null; berth: string | null; eta: string | null; etd: string | null; prevPort: string | null; nextPort: string | null };
   cargo: { description: string | null; commodity: string | null; hsCode: string | null; quantity: number | null; unit: string | null; weight: number | null; volume: number | null; packageType: string | null; dangerousGoods: boolean; imoClass: string | null; specialHandling: string | null };
   services: { serviceKey: string; description: string | null; quantity: number | null; unit: string | null; required: boolean }[];
@@ -30,7 +35,7 @@ interface RfqDetail {
   myQuote?: QuoteRow | null;
   documents?: DocRow[];
 }
-interface QuoteRow { id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
+interface QuoteRow { transportPlan?: ShipQuotationTransport | null; id: string; quoteNo: string; revision: number; status: string; currency: string; subtotal: number; taxAmount: number; extraAmount: number; total: number; validity: string | null; paymentTerms: string | null; includedServices: string | null; excludedServices: string | null; notes: string | null; createdAt?: string; updatedAt?: string; items?: QuoteItem[]; agencyName?: string; rfqNo?: string; rfqTitle?: string; vesselName?: string; portName?: string }
 interface QuoteItem { serviceKey: string | null; description: string; quantity: number; unit: string | null; unitPrice: number; lineTotal: number }
 interface DocRow { id: string; docNo: string; category: string; categoryLabel: string; title: string; scope: string; versionNo: number; fileName: string | null; mimeType: string | null; fileSize: number | null; sha256: string | null; status: string; ownerSide: string; validUntil: string | null; description: string | null; uploadedBy: string | null; createdAt: string; reviewNote?: string | null; reviewedBy?: string | null }
 async function uploadShipDoc(url: string, fields: Record<string, string>, file: File) {
@@ -396,6 +401,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
   const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
     items: [{ serviceKey: 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
   });
+  const [transportPlan, setTransportPlan] = useState(newShipQuotationTransport);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -416,6 +422,11 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
   };
 
   const fillFromQuote = (q: QuoteRow | null) => {
+    // The RFQ's three shared fields are defaults, not a mutable shared booking.
+    setTransportPlan(q?.transportPlan ? { ...q.transportPlan } : {
+      ...newShipQuotationTransport(), loadingCountry: detail?.routing?.loadingCountry || '',
+      incoterm: detail?.routing?.incoterm || '', loadingAddress: detail?.routing?.loadingAddress || '',
+    });
     if (q?.items?.length) {
       setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: String(it.quantity), unit: it.unit || '', unitPrice: String(it.unitPrice) })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
     } else {
@@ -424,7 +435,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
   };
 
   const startQuote = (revision = false) => {
-    fillFromQuote(revision ? (detail?.myQuote || null) : null);
+    fillFromQuote(detail?.myQuote || null);
     if (revision && detail?.myQuote) {
       // revizyon: eski teklifin kalemleriyle YENİ taslak (eski silinmez)
       void (async () => {
@@ -449,12 +460,13 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
     if (submit && items.length === 0) { flash('En az bir teklif kalemi girin.', true); return; }
     setBusy(true);
     try {
+      const validatedTransport = validateShipQuotationTransport(transportPlan);
       if (detail.myQuote && detail.myQuote.status === 'draft') {
-        await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, items }) });
+        await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}`, { method: 'PATCH', body: JSON.stringify({ ...form, items, transportPlan: validatedTransport }) });
         if (submit) await apiRequest(`/api/shipagency/quotations/${detail.myQuote.id}/submit`, { method: 'POST', body: JSON.stringify({}) });
         flash(submit ? 'Teklif gönderildi — EXIMERA değerlendirmeye aldı.' : 'Taslak güncellendi.');
       } else {
-        const r = await apiRequest('/api/shipagency/quotations', { method: 'POST', body: JSON.stringify({ rfqId: detail.id, ...form, items, status: submit ? 'submitted' : 'draft' }) });
+        const r = await apiRequest('/api/shipagency/quotations', { method: 'POST', body: JSON.stringify({ rfqId: detail.id, ...form, items, transportPlan: validatedTransport, status: submit ? 'submitted' : 'draft' }) });
         flash(submit ? `Teklif gönderildi: ${r.quoteNo}` : `Taslak kaydedildi: ${r.quoteNo}`);
       }
       setQuoteFormOpen(false);
@@ -484,6 +496,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
             <div><dt className="text-slate-500">Yön</dt><dd className="font-semibold text-slate-900">{detail.direction === 'import' ? 'İthalat' : detail.direction === 'transit' ? 'Transit' : 'İhracat'}</dd></div>
             <div><dt className="text-slate-500">Son Teklif</dt><dd className="font-semibold text-slate-900">{fmtDay(detail.deadline)}</dd></div>
             <div><dt className="text-slate-500">Para Birimi</dt><dd className="font-semibold text-slate-900">{detail.currency}</dd></div>
+            <div className="sm:col-span-2"><dt className="text-slate-500">EXIMERA Talep Bilgileri — Yükleme Ülkesi / Teslim Şekli / Yükleme Adresi</dt><dd className="font-semibold text-slate-900 whitespace-pre-wrap break-words">{detail.routing?.loadingCountry ? shipTransportLabel('loadingCountry', detail.routing.loadingCountry) : '—'} / {detail.routing?.incoterm || '—'} / {detail.routing?.loadingAddress || '—'}</dd></div>
             <div><dt className="text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900">{detail.vessel.name || '—'} {detail.vessel.imo ? `(IMO ${detail.vessel.imo})` : ''}</dd></div>
             <div><dt className="text-slate-500">Tip/Bayrak</dt><dd className="font-semibold text-slate-900">{detail.vessel.type || '—'} / {detail.vessel.flag || '—'}</dd></div>
             <div><dt className="text-slate-500">LOA / Beam / Draft</dt><dd className="font-semibold text-slate-900">{detail.vessel.loa ?? '—'} / {detail.vessel.beam ?? '—'} / {detail.vessel.draft ?? '—'}</dd></div>
@@ -529,7 +542,8 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
           </div>
         </div>
 
-        {canQuote && !['awarded', 'cancelled', 'rejected'].includes(detail.status) && (
+        {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} /></div>}
+        {canQuote && !['awarded', 'cancelled', 'rejected', 'expired'].includes(detail.status) && (
           <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-5">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">Teklifim</h2>
@@ -555,6 +569,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
             )}
             {quoteFormOpen && (
               <div className="mt-3 space-y-3">
+                <ShipQuotationTransportForm value={transportPlan} onChange={setTransportPlan} disabled={busy} />
                 {form.items.map((it, idx) => (
                   <div key={idx} className="rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
                     <label className="text-[11px] text-slate-500 col-span-2">Hizmet

@@ -1296,6 +1296,17 @@ export class SQLiteStore {
         CREATE INDEX IF NOT EXISTS records_collection ON records(collection,owner,created_at);
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
       `);
+      if (this.role === 'uretici') {
+        this.ensureColumn('companies', 'legal_name', 'legal_name TEXT');
+        this.ensureColumn('companies', 'city', 'city TEXT');
+        this.ensureColumn('companies', 'product_groups', 'product_groups TEXT');
+        this.ensureColumn('companies', 'contact_person', 'contact_person TEXT');
+        this.ensureColumn('companies', 'email', 'email TEXT');
+        this.ensureColumn('companies', 'phone', 'phone TEXT');
+        this.ensureColumn('companies', 'swift', 'swift TEXT');
+        this.ensureColumn('companies', 'bank_info', 'bank_info TEXT');
+        this.ensureColumn('companies', 'certificates', 'certificates TEXT');
+      }
       // v2 — Manufacturer Portal FAZ 1 altyapısı (Master Prompt V1.0 / P1.1):
       // profil + fabrikalar + hatlar + kapasite tarihi + belge kasası + sertifika
       // süre olayları + modül bazlı RBAC matrisi. Alan bazlı DOĞRULAMA endpoint'te.

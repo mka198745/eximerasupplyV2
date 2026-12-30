@@ -801,6 +801,17 @@ export class MySQLStore {
         deleted_at VARCHAR(30) NULL
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
+    if (this.config.role === 'uretici') {
+      await this.ensureColumn('companies', 'legal_name', 'legal_name TEXT NULL');
+      await this.ensureColumn('companies', 'city', 'city TEXT NULL');
+      await this.ensureColumn('companies', 'product_groups', 'product_groups TEXT NULL');
+      await this.ensureColumn('companies', 'contact_person', 'contact_person TEXT NULL');
+      await this.ensureColumn('companies', 'email', 'email TEXT NULL');
+      await this.ensureColumn('companies', 'phone', 'phone TEXT NULL');
+      await this.ensureColumn('companies', 'swift', 'swift TEXT NULL');
+      await this.ensureColumn('companies', 'bank_info', 'bank_info TEXT NULL');
+      await this.ensureColumn('companies', 'certificates', 'certificates TEXT NULL');
+    }
     await this.pool.query(`
       CREATE TABLE IF NOT EXISTS records (
         id VARCHAR(64) PRIMARY KEY,

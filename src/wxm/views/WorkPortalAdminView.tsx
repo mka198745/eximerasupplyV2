@@ -7,6 +7,8 @@
  * (tek doğruluk kaynağı — workPortalRouter).
  */
 import { useState, useEffect, useCallback } from 'react';
+import { NewProducerCompanyModal } from '../components/NewProducerCompanyModal';
+import { PRODUCER_COMPANY_FIELDS, type ProducerCompanyDetails } from '../../shared/producerCompany';
 import { apiRequest } from '../../utils/databaseState';
 import { sectorsOfGroup, GROUP_LABELS, adminTitleOf, type PortalGroup } from '../../lib/sectorProfiles';
 import {
@@ -16,7 +18,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-interface CompanyRow { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
+interface CompanyRow extends Partial<ProducerCompanyDetails> { id: string; name: string; taxId: string | null; country: string | null; currency: string; sector: string; createdAt: string; active: boolean; users: number; }
 interface PortalUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
 interface AuditEntry { id: string; action: string; payload: Record<string, unknown>; companyId: string; companyName: string | null; createdAt: string; }
 
@@ -975,7 +977,12 @@ export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group:
                 {companies.length === 0 && !loading && <tr><td colSpan={6} className="px-4 py-8 text-center text-slate-400">Firma yok — "Yeni Firma" ile açın.</td></tr>}
                 {companies.map(c => (
                   <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
-                    <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div></td>
+                    <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div>
+                      {group === 'uretici' && PRODUCER_COMPANY_FIELDS.some(({ key }) => c[key]) && <details className="mt-1 max-w-sm text-xs text-slate-600 dark:text-slate-300">
+                        <summary className="cursor-pointer font-semibold">Firma Bilgileri</summary>
+                        <dl className="mt-2 space-y-1 break-words">{PRODUCER_COMPANY_FIELDS.map(({key,label}) => c[key] ? <div key={key}><dt className="font-semibold">{label}</dt><dd className="whitespace-pre-wrap">{c[key]}</dd></div> : null)}</dl>
+                      </details>}
+                    </td>
                     <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{sectorLabel(c.sector)}</td>
                     <td className="px-4 py-3">{c.active
                       ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">Aktif</span>
@@ -1037,7 +1044,9 @@ export function WorkPortalAdminView({ group, initialTab, onTabChange }: { group:
         </div>
       )}
 
-      {showNew && <NewCompanyModal apiBase={apiBase} sectors={sectors.map(s => ({ id: s.id, label: s.label }))} onClose={() => setShowNew(false)} onDone={() => { loadCompanies(1); loadStats(); }} flash={flash} />}
+      {showNew && (group === 'uretici'
+        ? <NewProducerCompanyModal sectors={sectors.map(s => ({ id: s.id, label: s.label }))} onClose={() => setShowNew(false)} onDone={() => { loadCompanies(1); loadStats(); }} flash={flash} />
+        : <NewCompanyModal apiBase={apiBase} sectors={sectors.map(s => ({ id: s.id, label: s.label }))} onClose={() => setShowNew(false)} onDone={() => { loadCompanies(1); loadStats(); }} flash={flash} />)}
       {usersCompany && <CompanyUsersModal apiBase={apiBase} sectorLabel={sectorLabel(usersCompany.sector)} company={usersCompany} onClose={() => setUsersCompany(null)} flash={flash} roles={roles} />}
       {detailCompany && <ProducerDetailModal apiBase={apiBase} company={detailCompany} onClose={() => setDetailCompany(null)} flash={flash} />}
     </div>

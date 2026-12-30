@@ -14,6 +14,8 @@
  *    (`/api/portal/passkey`) tüm portal kullanıcılarına açıktır.
  */
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { parseProducerCompanyDetails } from '../shared/producerCompany';
+import { normalizeEmail } from './mailer';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -266,13 +268,14 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
     const total = Number((await workDb.db.prepare(`SELECT COUNT(*) c FROM companies c ${where}`).get(...params) as { c: number }).c) || 0;
     // users ANA DB'de (çapraz-DB join yok) — ayrı sorgu + harita ile birleştirilir
-    const rows = await workDb.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.sector,c.created_at,c.deleted_at
+    const rows = await workDb.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.sector,c.created_at,c.deleted_at${kind === 'uretici' ? ',c.legal_name,c.city,c.product_groups,c.contact_person,c.email,c.phone,c.swift,c.bank_info,c.certificates' : ''}
       FROM companies c ${where} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`).all(...params, pageSize, offset) as Record<string, unknown>[];
     const roleKeys = Object.keys(WORK_ROLE_LABELS[kind]);
     const userCounts = new Map<string, number>(((await getMainStore().db.prepare('SELECT company_id, COUNT(*) c FROM users WHERE company_id IS NOT NULL AND role IN (SELECT value FROM json_each(?)) GROUP BY company_id').all(JSON.stringify(roleKeys)) as { company_id: string; c: number }[]).map(r => [r.company_id, Number(r.c)])));
     res.json({
       companies: rows.map(r => ({
         id: r.id, name: r.name, taxId: r.tax_id, country: r.country, currency: r.currency, sector: r.sector, createdAt: r.created_at,
+        ...(kind === 'uretici' ? { legalName: r.legal_name, city: r.city, productGroups: r.product_groups, contactPerson: r.contact_person, email: r.email, phone: r.phone, swift: r.swift, bankInfo: r.bank_info, certificates: r.certificates } : {}),
         active: r.deleted_at === null, users: userCounts.get(String(r.id)) || 0,
       })),
       total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)),
@@ -284,19 +287,23 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
     if (session.role !== 'admin') { res.status(403).json({ error: 'Firma açma yalnızca EXIMERA iç birimi içindir.' }); return; }
     try {
       const name = str(req.body?.name, 200, true)!;
+      const details = kind === 'uretici' ? parseProducerCompanyDetails(req.body || {}) : null;
+      if (details && !name.trim()) throw new Error('Firma adı zorunludur.');
       const sector = str(req.body?.sector, 40, true)!;
       if (!WORK_SECTORS[kind].has(sector)) throw new Error('Geçersiz sektör.');
       const taxId = str(req.body?.taxId, 100);
       const country = str(req.body?.country, 100);
       const currency = (str(req.body?.currency, 10) || 'USD').toUpperCase();
+      if (details && !/^[A-Z]{3}$/.test(currency)) throw new Error('Para birimi üç harfli olmalı.');
       const ownerUsername = str(req.body?.ownerUsername, 100, true)!;
       if (!/^[a-zA-Z0-9_@.\-]{3,100}$/.test(ownerUsername)) throw new Error('Kullanıcı adı en az 3 karakter, harf/rakam/_/@/./- içermeli.');
+      if (details && req.body?.ownerPassword != null && typeof req.body.ownerPassword !== 'string') throw new Error('Parola metin olmalı.');
       let ownerPassword = String(req.body?.ownerPassword || '');
       let generated = false;
       if (!ownerPassword) { ownerPassword = randomUUID().slice(0, 12) + 'Ax!'; generated = true; }
       if (ownerPassword.length < 12 || ownerPassword.length > 1024) throw new Error('Parola en az 12 karakter olmalı.');
       const emailRaw = req.body?.ownerEmail;
-      const ownerEmail = typeof emailRaw === 'string' && emailRaw.trim() ? emailRaw.trim().toLowerCase().slice(0, 200) : null;
+      const ownerEmail = details ? normalizeEmail(emailRaw) : (typeof emailRaw === 'string' && emailRaw.trim() ? emailRaw.trim().toLowerCase().slice(0, 200) : null);
       const exists = await getMainStore().db.prepare('SELECT id FROM users WHERE username=?').get(ownerUsername);
       if (exists) throw new Error('Bu kullanıcı adı zaten mevcut.');
       if (ownerEmail) {
@@ -307,8 +314,21 @@ export function createWorkPortalRouter(kind: WorkPortalKind): Router {
       const ownerId = randomUUID();
       const now = new Date().toISOString();
       const ownerRole = Object.keys(WORK_ROLE_LABELS[kind])[0]; // *_owner
-      await getWorkStore(kind).db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(companyId, name, taxId, country, currency, sector, now, now);
-      await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(ownerId, ownerUsername, hashPassword(ownerPassword), ownerRole, ownerEmail, now, companyId);
+      const db = getWorkStore(kind).db;
+      if (details) {
+        await db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at,legal_name,city,product_groups,contact_person,email,phone,swift,bank_info,certificates) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+          .run(companyId, name.trim(), taxId, country, currency, sector, now, now, details.legalName, details.city, details.productGroups, details.contactPerson, details.email, details.phone, details.swift, details.bankInfo, details.certificates);
+      } else {
+        await db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,sector,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)').run(companyId, name, taxId, country, currency, sector, now, now);
+      }
+      try {
+        await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(ownerId, ownerUsername, hashPassword(ownerPassword), ownerRole, ownerEmail, now, companyId);
+      } catch (error) {
+        if (!details) throw error; // Hizmet portalının mevcut davranışını değiştirme.
+        // Telafi: henüz bağımlı verisi bulunmayan bu isteğin üretici kaydını kaldır.
+        await db.prepare('DELETE FROM companies WHERE id=?').run(companyId);
+        throw new Error('Firma yöneticisi oluşturulamadı. Firma kaydı geri alındı.');
+      }
       audit(kind, 'company.created', { by: session.username, companyId, name, sector, ownerUsername }, companyId);
       res.status(201).json({ ok: true, companyId, ownerUsername, ownerPassword: generated ? ownerPassword : undefined, generated });
     } catch (e) { res.status(400).json({ error: e instanceof Error ? e.message : 'Firma oluşturulamadı.' }); }

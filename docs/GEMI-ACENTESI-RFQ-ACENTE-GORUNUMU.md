@@ -1,5 +1,7 @@
 # Acente RFQ detayında admin talep bilgilerinin görünürlüğü
 
+> Güncel RFQ detay hizalaması, kaldırılan hizmet detayları ve sadeleştirilmiş teklif girişleri (Sefer No / Gemi Yapım Yılı / tek Fiyat) için bkz. [Teklif Formu Sadeleştirmesi](GEMI-ACENTESI-TEKLIF-FORMU-SADELESTIRME.md). Aşağıdaki önceki alan listeleri bu güncellemeyle birlikte değerlendirilmelidir.
+
 ## Kapsam
 
 Gemi Acentesi Portalı → RFQ Talepleri → talep detayı artık adminin mevcut Fiyat Teklifi Oluştur formundaki **acente ile paylaşılabilir bütün alanları** salt okunur gösterir:

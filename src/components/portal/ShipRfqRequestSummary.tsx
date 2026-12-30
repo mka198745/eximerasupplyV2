@@ -78,14 +78,16 @@ function Field({
   label,
   value,
   wide = false,
+  full = false,
 }: {
   label: string;
   value?: ReactNode;
   wide?: boolean;
+  full?: boolean;
 }) {
   return (
     <div
-      className={`min-w-0 [overflow-wrap:anywhere] ${wide ? "sm:col-span-2" : ""}`}
+      className={`min-w-0 [overflow-wrap:anywhere] ${full ? "sm:col-span-full" : wide ? "sm:col-span-2" : ""}`}
     >
       <dt className="text-xs text-slate-500">{label}</dt>
       <dd className="mt-1 whitespace-pre-wrap text-sm font-semibold text-slate-900">
@@ -198,23 +200,23 @@ export function ShipRfqRequestSummary({
         </p>
       </Group>
       <Group id={`${id}-routing`} title="D. Liman Bilgileri">
-        <dl className={grid}>
+        <dl className={grid + " sm:grid-cols-3"}>
           <Field
             label="Yükleme Ülkesi"
             value={labelFor(SHIP_COUNTRIES, detail.routing?.loadingCountry)}
           />
           <Field label="Teslim Şekli" value={detail.routing?.incoterm} />
           <Field
-            label="Yükleme Adresi"
-            value={detail.routing?.loadingAddress}
-            wide
-          />
-          <Field
             label="Yükleme Limanı"
             value={portLabel(
               detail.routing?.loadingCountry,
               detail.routing?.loadingPort,
             )}
+          />
+          <Field
+            label="Yükleme Adresi"
+            value={detail.routing?.loadingAddress}
+            full
           />
           <Field
             label="Teslim Ülkesi"
@@ -234,7 +236,7 @@ export function ShipRfqRequestSummary({
                 ? detail.routing?.deliveryAddress
                 : "Bu teslim şeklinde kullanılmaz"
             }
-            wide
+            full
           />
         </dl>
       </Group>
@@ -277,9 +279,6 @@ export function ShipRfqRequestSummary({
                   {labelFor(SHIP_SERVICE_LABELS, service.serviceKey)}
                 </h4>
                 <dl className={grid}>
-                  <Field label="Miktar" value={service.quantity} />
-                  <Field label="Birim" value={service.unit} />
-                  <Field label="Açıklama" value={service.description} wide />
                   <Field
                     label="Zorunluluk"
                     value={service.required ? "Zorunlu" : "İsteğe bağlı"}

@@ -7,6 +7,8 @@ import {
 import {
   SHIP_QUOTE_VESSEL_FIELDS,
   SHIP_QUOTE_ROUTE_FIELDS,
+  SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  SHIP_QUOTE_ROUTE_FORM_FIELDS,
   SHIP_TRANSPORT_DATES,
   SHIP_TRANSPORT_NUMBERS,
   shipTransportLabel,
@@ -122,7 +124,13 @@ export function ShipQuotationTransportForm({
         {...common}
         maxLength={max}
         type={SHIP_TRANSPORT_DATES.has(key) ? "datetime-local" : "text"}
-        inputMode={SHIP_TRANSPORT_NUMBERS.has(key) ? "decimal" : undefined}
+        inputMode={
+          key === "buildYear"
+            ? "numeric"
+            : SHIP_TRANSPORT_NUMBERS.has(key)
+              ? "decimal"
+              : undefined
+        }
       />
     );
   };
@@ -137,14 +145,14 @@ export function ShipQuotationTransportForm({
       <p className="text-xs text-slate-500">
         Bu bilgiler yalnız kendi teklifinize kaydedilir ve EXIMERA tarafından
         görülür; ortak talebi veya diğer acentelerin tekliflerini değiştirmez.
-        Ülke/liman seçimleri, teslim şekli ve yükleme adresi talepteki değerlerle
-        başlatılır; değişiklikler teklifinizde ayrıca gösterilir. Kesinleşmiş
-        rezervasyon bildirimi değildir.
+        Ülke/liman seçimleri, teslim şekli ve yükleme adresi talepteki
+        değerlerle başlatılır; değişiklikler teklifinizde ayrıca gösterilir.
+        Kesinleşmiş rezervasyon bildirimi değildir.
       </p>
       {(
         [
-          ["vessel", "C. Gemi Bilgileri", SHIP_QUOTE_VESSEL_FIELDS],
-          ["routing", "D. Liman Bilgileri", SHIP_QUOTE_ROUTE_FIELDS],
+          ["vessel", "C. Gemi Bilgileri", SHIP_QUOTE_VESSEL_FORM_FIELDS],
+          ["routing", "D. Liman Bilgileri", SHIP_QUOTE_ROUTE_FORM_FIELDS],
         ] as const
       ).map(([group, title, fields]) => (
         <div key={group} role="group" aria-labelledby={`${id}-${group}`}>

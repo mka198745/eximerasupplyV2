@@ -5,8 +5,13 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import {
   newShipQuotationTransport,
-  SHIP_QUOTE_TRANSPORT_FIELDS,
+  SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  SHIP_QUOTE_ROUTE_FORM_FIELDS,
 } from "../src/shared/shipQuotationTransport.ts";
+const FORM_FIELDS = [
+  ...SHIP_QUOTE_VESSEL_FORM_FIELDS,
+  ...SHIP_QUOTE_ROUTE_FORM_FIELDS,
+];
 const base = process.env.SMOKE_BASE_URL || "http://localhost:3000";
 assert(
   ["localhost", "127.0.0.1"].includes(new URL(base).hostname),
@@ -95,16 +100,30 @@ try {
     revision: previous?.revision || 1,
     status: previous?.status || data.status || "draft",
     currency: data.currency,
-    subtotal: 100,
+    subtotal: data.items.reduce(
+      (sum, item) =>
+        sum + Math.round(item.quantity * item.unitPrice * 100) / 100,
+      0,
+    ),
     taxAmount: data.taxAmount || 0,
     extraAmount: data.extraAmount || 0,
-    total: 100,
+    total:
+      data.items.reduce(
+        (sum, item) =>
+          sum + Math.round(item.quantity * item.unitPrice * 100) / 100,
+        0,
+      ) +
+      Number(data.taxAmount || 0) +
+      Number(data.extraAmount || 0),
     validity: data.validity,
     paymentTerms: data.paymentTerms,
     notes: data.notes,
     includedServices: data.includedServices,
     excludedServices: data.excludedServices,
-    items: data.items,
+    items: data.items.map((item) => ({
+      ...item,
+      lineTotal: Math.round(item.quantity * item.unitPrice * 100) / 100,
+    })),
     transportPlan: data.transportPlan,
   });
   await context.route("**/api/shipagency/**", async (route) => {
@@ -284,13 +303,9 @@ try {
     ...newShipQuotationTransport(),
     vesselName: "TEST ONLY ACENTE GEMİ",
     imo: "TEST ONLY IMO",
-    vesselType: "TEST ONLY Tip",
+    voyageNumber: "TEST_ONLY_SEFER_001",
+    buildYear: "2020",
     flag: "TEST ONLY Bayrak",
-    loa: "100",
-    beam: "20",
-    draft: "5",
-    gt: "1000",
-    dwt: "2000",
     loadingCountry: "DE",
     incoterm: "CIF",
     loadingAddress: "TEST ONLY agency address",
@@ -298,14 +313,13 @@ try {
     transshipmentPort: "TEST ONLY Aktarma",
     deliveryCountry: "NL",
     dischargePort: "NLRTM",
-    vesselVoyage: "TEST ONLY VESSEL / 001",
     freeStorageEntry: "2028-02-29T08:30",
     instructionsCutOff: "2028-02-29T10:00",
     customsCutOff: "2028-02-29T11:00",
     eta: "2028-03-02T12:00",
     etd: "2028-03-01T13:00",
   };
-  for (const [key, label] of SHIP_QUOTE_TRANSPORT_FIELDS) {
+  for (const [key, label] of FORM_FIELDS) {
     const control = form.getByLabel(label, { exact: true });
     if (
       [
@@ -319,11 +333,61 @@ try {
     if (key === "incoterm") await control.selectOption(plan[key]);
     else await control.fill(plan[key]);
   }
-  await page
-    .getByPlaceholder("hizmet detayı", { exact: true })
-    .fill("TEST ONLY Freight");
+  for (const label of [
+    "Gemi Tipi",
+    "Tam Boy (LOA)",
+    "Genişlik",
+    "Su Çekimi",
+    "Gros Tonaj (GT)",
+    "Taşıma Kapasitesi (DWT)",
+    "Gemi Adı / Seferi",
+  ])
+    assert.equal(
+      await form.getByLabel(label, { exact: true }).count(),
+      0,
+      "Removed transport input " + label,
+    );
+  const priceLine = page.getByRole("group", {
+    name: "Fiyat kalemi 1",
+    exact: true,
+  });
+  for (const label of ["Açıklama", "Miktar", "Birim", "Birim Fiyat"])
+    assert.equal(
+      await priceLine.getByLabel(label, { exact: true }).count(),
+      0,
+      "Removed price input " + label,
+    );
+  const price = priceLine.getByLabel("Fiyat", { exact: true });
+  for (const invalid of ["", "-1"]) {
+    await price.fill(invalid);
+    await page
+      .getByRole("button", { name: "Taslak Kaydet", exact: true })
+      .click();
+    await page
+      .getByText(
+        "Her hizmet için sıfır veya pozitif geçerli bir fiyat girin.",
+        { exact: false },
+      )
+      .waitFor();
+    assert.equal(posts.length, 0);
+  }
+  await price.fill("120");
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
+    assert.equal(
+      await priceLine.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      true,
+      "Price row does not overflow",
+    );
+    for (const label of ["Hizmet", "Fiyat"]) {
+      const field = priceLine.getByLabel(label, { exact: true });
+      await field.scrollIntoViewIfNeeded();
+      const bounds = await field.boundingBox();
+      assert(
+        bounds && bounds.x >= 0 && bounds.x + bounds.width <= width,
+        label + " price control fits",
+      );
+    }
     const metrics = await form.evaluate((e) => ({
       client: e.clientWidth,
       scroll: e.scrollWidth,
@@ -332,7 +396,7 @@ try {
       metrics.scroll <= metrics.client + 1,
       "Quote transport form has no horizontal overflow",
     );
-    for (const [key, label] of SHIP_QUOTE_TRANSPORT_FIELDS) {
+    for (const [key, label] of FORM_FIELDS) {
       const field = form.getByLabel(label, { exact: true });
       assert.equal(await field.inputValue(), plan[key]);
       await field.scrollIntoViewIfNeeded();
@@ -343,17 +407,17 @@ try {
       );
     }
   }
-  await form.getByLabel("Tam Boy (LOA)", { exact: true }).fill("-1");
+  await form.getByLabel("Gemi Yapım Yılı", { exact: true }).fill("abcd");
   await page
     .getByRole("button", { name: "Taslak Kaydet", exact: true })
     .click();
   await page
-    .getByText("Tam Boy (LOA): sıfır veya pozitif geçerli bir sayı girin.", {
+    .getByText("Gemi Yapım Yılı: dört haneli geçerli bir yıl girin.", {
       exact: false,
     })
     .waitFor();
   assert.equal(posts.length, 0);
-  await form.getByLabel("Tam Boy (LOA)", { exact: true }).fill("100");
+  await form.getByLabel("Gemi Yapım Yılı", { exact: true }).fill("2020");
   await page
     .getByRole("button", { name: "Taslak Kaydet", exact: true })
     .click();
@@ -361,19 +425,23 @@ try {
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .waitFor();
   assert.deepEqual(posts[0].transportPlan, plan);
+  assert.equal(posts[0].items.length, 1);
+  assert.equal(posts[0].items[0].quantity, 1);
+  assert.equal(posts[0].items[0].unitPrice, 120);
+  assert.equal(
+    posts[0].items[0].description,
+    "Temel Deniz Navlunu (Base Freight)",
+  );
   assert.equal(detail.routing.loadingAddress, shared.loadingAddress);
   await page
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .click();
-  for (const [key, label] of SHIP_QUOTE_TRANSPORT_FIELDS)
+  for (const [key, label] of FORM_FIELDS)
     assert.equal(
       await form.getByLabel(label, { exact: true }).inputValue(),
       plan[key],
     );
-  assert.equal(
-    await page.getByPlaceholder("hizmet detayı", { exact: true }).inputValue(),
-    "TEST ONLY Freight",
-  );
+  assert.equal(await price.inputValue(), "120");
   apiError = true;
   await form
     .getByLabel("Gemi Adı", { exact: true })
@@ -410,6 +478,30 @@ try {
     .fill("TEST ONLY cancelled");
   await page.getByRole("button", { name: "Vazgeç", exact: true }).click();
   assert.equal(mutations.length, beforeCancel);
+  // TEST ONLY old draft with hidden vessel data and non-unit quantity.
+  Object.assign(plan, {
+    vesselType: "TEST_ONLY_LEGACY_TYPE",
+    loa: "123",
+    beam: "22",
+    draft: "6",
+    gt: "1200",
+    dwt: "2400",
+    vesselVoyage: "TEST_ONLY_OLD_COMBINED",
+  });
+  own.transportPlan = { ...plan };
+  own.items = [
+    {
+      serviceKey: "base_freight",
+      description: "TEST ONLY legacy description",
+      quantity: 3,
+      unit: "TEST UNIT",
+      unitPrice: 25,
+      lineTotal: 75,
+    },
+  ];
+  // Reopen detail to receive the changed fixture snapshot.
+  await page.getByRole("button", { name: "← Geri", exact: true }).click();
+  await page.getByText(detail.rfqNo, { exact: true }).click();
   await page
     .getByRole("button", { name: "Taslağı Düzenle", exact: true })
     .click();
@@ -417,6 +509,50 @@ try {
     await form.getByLabel("Gemi Adı", { exact: true }).inputValue(),
     plan.vesselName,
   );
+  assert.equal(
+    await price.inputValue(),
+    "75",
+    "Historical total, not old unit price, is displayed",
+  );
+  await page
+    .getByRole("button", { name: "Taslak Kaydet", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Taslağı Düzenle", exact: true })
+    .waitFor();
+  assert.deepEqual(
+    patches.at(-1).transportPlan,
+    plan,
+    "Hidden legacy vessel fields survive",
+  );
+  assert.equal(patches.at(-1).items[0].quantity, 3);
+  assert.equal(patches.at(-1).items[0].unitPrice, 25);
+  assert.equal(
+    patches.at(-1).items[0].description,
+    "TEST ONLY legacy description",
+  );
+  assert.equal(patches.at(-1).items[0].unit, "TEST UNIT");
+  await page
+    .getByRole("button", { name: "Taslağı Düzenle", exact: true })
+    .click();
+  await price.fill("80");
+  await page
+    .getByRole("button", { name: "Taslak Kaydet", exact: true })
+    .click();
+  await page
+    .getByRole("button", { name: "Taslağı Düzenle", exact: true })
+    .waitFor();
+  assert.equal(patches.at(-1).items[0].quantity, 1);
+  assert.equal(
+    patches.at(-1).items[0].unitPrice,
+    80,
+    "Edited flat price is not multiplied by hidden legacy quantity",
+  );
+  await page
+    .getByRole("button", { name: "Taslağı Düzenle", exact: true })
+    .click();
+  assert.equal(await price.inputValue(), "80");
+
   await page
     .getByRole("button", { name: "Teklifi Gönder", exact: true })
     .click();
@@ -453,6 +589,8 @@ try {
   await row.getByText(plan.vesselName, { exact: true }).waitFor();
   await row.getByText("TEST ONLY RIVAL VESSEL", { exact: true }).waitFor();
   await row.getByText(plan.loadingAddress, { exact: true }).first().waitFor();
+  await row.getByText(plan.voyageNumber, { exact: true }).first().waitFor();
+  await row.getByText(plan.buildYear, { exact: true }).first().waitFor();
   const beforeReservations = mutations.length;
   await admin
     .locator("#wxm-ship-submenu")
@@ -468,6 +606,8 @@ try {
     })
     .click();
   await admin.getByText(plan.vesselName, { exact: true }).waitFor();
+  await admin.getByText(plan.voyageNumber, { exact: true }).waitFor();
+  await admin.getByText(plan.buildYear, { exact: true }).waitFor();
   await admin
     .getByText("Acente rezervasyon bilgisi bekleniyor", { exact: true })
     .waitFor();
@@ -479,7 +619,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills all 22 vessel/port fields; admin country/port/address defaults synchronized but RFQ unchanged; country-filtered ports and independent resets; 1440/768/390 control fit; numeric validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; country-filtered ports and independent resets; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

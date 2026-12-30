@@ -152,6 +152,8 @@ try {
     ...common,
     vesselName: "TEST ONLY A GEMİ",
     imo: "TEST ONLY IMO",
+    voyageNumber: "TEST_ONLY_SEFER_001",
+    buildYear: "2020",
     vesselType: "TEST ONLY Tip",
     flag: "TEST ONLY Bayrak",
     loa: "100",
@@ -216,6 +218,13 @@ try {
     "bad",
     { nope: "bad" },
     { loa: -1 },
+    { voyageNumber: "x".repeat(101) },
+    { voyageNumber: [] },
+    { buildYear: "202" },
+    { buildYear: "0000" },
+    { buildYear: "2020.5" },
+    { buildYear: "2e03" },
+    { buildYear: {} },
     { gt: "Infinity" },
     { dwt: "1e309" },
     { beam: {} },
@@ -434,8 +443,70 @@ try {
       .get(oldQ.id).transport_plan,
     null,
   );
+  // Old JSON snapshots acquire blank additive fields without losing hidden legacy details.
+  const legacyPlan = Object.fromEntries(
+    Object.entries(plan).filter(
+      ([key]) => !["voyageNumber", "buildYear"].includes(key),
+    ),
+  );
+  ship.db
+    .prepare("UPDATE ship_quotations SET transport_plan=? WHERE id=?")
+    .run(JSON.stringify(legacyPlan), oldQ.id);
+  let legacyOwn = (await request("/rfqs/" + old.id, "GET", undefined, "agency"))
+    .myQuote;
+  assert.equal(legacyOwn.transportPlan.voyageNumber, "");
+  assert.equal(legacyOwn.transportPlan.buildYear, "");
+  assert.equal(legacyOwn.transportPlan.vesselType, plan.vesselType);
+  await request(
+    "/quotations/" + oldQ.id,
+    "PATCH",
+    {
+      transportPlan: { voyageNumber: "TEST_ONLY_NEW_SEFER", buildYear: "2015" },
+      items: [
+        {
+          serviceKey: "base_freight",
+          description: "Temel Deniz Navlunu (Base Freight)",
+          quantity: 1,
+          unitPrice: 120.25,
+        },
+      ],
+      taxAmount: 10,
+      extraAmount: 5,
+    },
+    "agency",
+  );
+  legacyOwn = (await request("/rfqs/" + old.id, "GET", undefined, "agency"))
+    .myQuote;
+  assert.equal(legacyOwn.transportPlan.buildYear, "2015");
+  assert.equal(legacyOwn.transportPlan.voyageNumber, "TEST_ONLY_NEW_SEFER");
+  assert.equal(legacyOwn.transportPlan.vesselVoyage, plan.vesselVoyage);
+  assert.equal(legacyOwn.items[0].quantity, 1);
+  assert.equal(legacyOwn.items[0].unitPrice, 120.25);
+  assert.equal(legacyOwn.items[0].lineTotal, 120.25);
+  assert.equal(legacyOwn.subtotal, 120.25);
+  assert.equal(legacyOwn.total, 135.25);
+  await request(
+    "/quotations/" + oldQ.id,
+    "PATCH",
+    {
+      items: [
+        {
+          serviceKey: "base_freight",
+          description: "Temel Deniz Navlunu (Base Freight)",
+          quantity: 1,
+          unitPrice: 0,
+        },
+      ],
+    },
+    "agency",
+  );
+  legacyOwn = (await request("/rfqs/" + old.id, "GET", undefined, "agency"))
+    .myQuote;
+  assert.equal(legacyOwn.items[0].lineTotal, 0, "Explicit zero is not dropped");
+  assert.equal(legacyOwn.subtotal, 0);
+  assert.equal(legacyOwn.total, 15);
   console.log(
-    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all 22 fields persist/read; per-agency isolation; internal comparison; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation; internal comparison; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

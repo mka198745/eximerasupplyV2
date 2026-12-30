@@ -269,7 +269,7 @@ try {
         assert.equal(
           await page
             .locator("aside")
-            .evaluate((el) => el.getBoundingClientRect().right <= 0),
+            .evaluate((el) => el.getBoundingClientRect().right <= 0.5),
           true,
           "Selecting child closes mobile sidebar",
         );

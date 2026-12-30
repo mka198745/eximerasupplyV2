@@ -265,15 +265,13 @@ try {
       exact: true,
     }),
   });
-  assert.equal(await field(freight, "Miktar").textContent(), "0");
-  assert.equal(
-    await field(freight, "Birim").textContent(),
-    "TEST SERVICE UNIT",
-  );
-  assert.equal(
-    await field(freight, "Açıklama").textContent(),
-    "TEST ONLY ADMIN FREIGHT",
-  );
+  for (const label of ["Miktar", "Birim", "Açıklama"])
+    assert.equal(
+      await services.locator("dt").getByText(label, { exact: true }).count(),
+      0,
+    );
+  assert(!(await services.textContent()).includes("TEST ONLY ADMIN FREIGHT"));
+  assert(!(await services.textContent()).includes("TEST SERVICE UNIT"));
   assert.equal(await field(freight, "Zorunluluk").textContent(), "Zorunlu");
   await services.getByText("İsteğe bağlı", { exact: true }).waitFor();
   assert.equal(
@@ -306,6 +304,22 @@ try {
   );
   for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
+    const positions = await Promise.all(
+      ["Yükleme Ülkesi", "Teslim Şekli", "Yükleme Limanı"].map((label) =>
+        routing.locator("dt").getByText(label, { exact: true }).boundingBox(),
+      ),
+    );
+    assert(positions.every(Boolean));
+    if (width >= 768)
+      assert(
+        positions.every((box) => Math.abs(box.y - positions[0].y) < 1),
+        "Country / Incoterm / loading port align on same row",
+      );
+    else
+      assert(
+        positions[0].y < positions[1].y && positions[1].y < positions[2].y,
+        "Mobile fields stack in reading order",
+      );
     for (const region of [
       summary,
       general,
@@ -399,7 +413,7 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(writes, []);
   console.log(
-    "PASS TEST ONLY RFQ request summary: all shareable admin A/B/D/E/F fields + attachment note visible, Turkish operation/container labels, service quantities/units/descriptions/required flags, multiline/zero preserved, calendar dates timezone-independent, seven legacy vessel/port summaries removed, old commodity/weight and internal customer/notes excluded, read-only view, agency quotation plan preserved, empty/legacy/XSS-safe text states, 1440/768/390 no overflow; zero JS errors and zero mutation requests. No real records or sessions created.",
+    "PASS TEST ONLY RFQ request summary: all shareable admin A/B/D/E/F fields + attachment note visible, Turkish operation/container labels, service labels/required flags with quantities/units/descriptions removed; loading port aligned with country and Incoterm, multiline/zero preserved, calendar dates timezone-independent, seven legacy vessel/port summaries removed, old commodity/weight and internal customer/notes excluded, read-only view, agency quotation plan preserved, empty/legacy/XSS-safe text states, 1440/768/390 no overflow; zero JS errors and zero mutation requests. No real records or sessions created.",
   );
 } finally {
   await browser.close();

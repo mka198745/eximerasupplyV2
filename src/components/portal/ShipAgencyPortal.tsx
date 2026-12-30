@@ -429,7 +429,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [quoteFormOpen, setQuoteFormOpen] = useState(false);
-  const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
+  const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string; originalPricing?: { quantity: number; unitPrice: number; lineTotal: number } }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
     items: [{ serviceKey: 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
   });
   const [transportPlan, setTransportPlan] = useState(newShipQuotationTransport);
@@ -460,7 +460,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
       loadingPort: detail?.routing?.loadingPort || '', deliveryCountry: detail?.routing?.deliveryCountry || '', dischargePort: detail?.routing?.dischargePort || '',
     });
     if (q?.items?.length) {
-      setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: String(it.quantity), unit: it.unit || '', unitPrice: String(it.unitPrice) })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
+      setForm({ items: q.items.map(it => ({ serviceKey: it.serviceKey || 'other', description: it.description, quantity: '1', unit: it.unit || '', unitPrice: String(it.lineTotal), originalPricing: { quantity: it.quantity, unitPrice: it.unitPrice, lineTotal: it.lineTotal } })), taxAmount: String(q.taxAmount || ''), extraAmount: String(q.extraAmount || ''), currency: q.currency, validity: q.validity || '', paymentTerms: q.paymentTerms || '', includedServices: q.includedServices || '', excludedServices: q.excludedServices || '', notes: q.notes || '' });
     } else {
       setForm({ items: [{ serviceKey: detail?.services[0]?.serviceKey || 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: detail?.currency || 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '' });
     }
@@ -488,7 +488,17 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
 
   const saveQuote = async (submit: boolean) => {
     if (!detail) return;
-    const items = form.items.filter(it => it.description.trim()).map(it => ({ serviceKey: it.serviceKey, description: it.description.trim(), quantity: Number(it.quantity) || 1, unit: it.unit || undefined, unitPrice: Number(it.unitPrice) || 0 }));
+    if (form.items.some(it => !it.unitPrice.trim() || !Number.isFinite(Number(it.unitPrice)) || Number(it.unitPrice) < 0)) {
+      flash('Her hizmet için sıfır veya pozitif geçerli bir fiyat girin.', true); return;
+    }
+    // Price is the complete service amount. Unchanged historical lines retain their original breakdown.
+    const items = form.items.map(it => {
+      const price = Number(it.unitPrice);
+      const original = it.originalPricing;
+      return { serviceKey: it.serviceKey, description: it.description.trim() || SERVICE_LABELS[it.serviceKey] || 'Diğer',
+        quantity: original && price === original.lineTotal ? original.quantity : 1,
+        unit: it.unit || undefined, unitPrice: original && price === original.lineTotal ? original.unitPrice : price };
+    });
     if (submit && items.length === 0) { flash('En az bir teklif kalemi girin.', true); return; }
     setBusy(true);
     try {
@@ -508,7 +518,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
     finally { setBusy(false); }
   };
 
-  const subtotal = form.items.reduce((acc, it) => acc + (Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), 0);
+  const subtotal = form.items.reduce((acc, it) => acc + (Math.round((Number(it.unitPrice) || 0) * 100) / 100), 0);
   const grand = subtotal + (Number(form.taxAmount) || 0) + (Number(form.extraAmount) || 0);
 
   if (detail) {
@@ -572,21 +582,16 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
             {quoteFormOpen && (
               <div className="mt-3 space-y-3">
                 <ShipQuotationTransportForm value={transportPlan} onChange={setTransportPlan} disabled={busy} />
+                <p className="text-xs text-slate-500">Fiyat, seçilen hizmetin toplam tutarıdır.</p>
                 {form.items.map((it, idx) => (
-                  <div key={idx} className="rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
-                    <label className="text-[11px] text-slate-500 col-span-2">Hizmet
-                      <select value={it.serviceKey} onChange={e => { const items = [...form.items]; items[idx].serviceKey = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5">
+                  <div key={idx} role="group" aria-label={`Fiyat kalemi ${idx + 1}`} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                    <label className="min-w-0 text-[11px] text-slate-500">Hizmet
+                      <select aria-label="Hizmet" value={it.serviceKey} onChange={e => { const items = [...form.items]; items[idx].serviceKey = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5">
                         {Object.entries(SERVICE_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                       </select></label>
-                    <label className="text-[11px] text-slate-500 col-span-2">Açıklama
-                      <input value={it.description} onChange={e => { const items = [...form.items]; items[idx].description = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="hizmet detayı" /></label>
-                    <label className="text-[11px] text-slate-500">Miktar
-                      <input type="number" min="0" step="any" value={it.quantity} onChange={e => { const items = [...form.items]; items[idx].quantity = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
-                    <label className="text-[11px] text-slate-500">Birim
-                      <input value={it.unit} onChange={e => { const items = [...form.items]; items[idx].unit = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" placeholder="adet/saat/gün" /></label>
-                    <label className="text-[11px] text-slate-500">Birim Fiyat
+                    <label className="min-w-0 text-[11px] text-slate-500">Fiyat
                       <input type="number" min="0" step="any" value={it.unitPrice} onChange={e => { const items = [...form.items]; items[idx].unitPrice = e.target.value; setForm({ ...form, items }); }} className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs mt-0.5" /></label>
-                    <div className="text-[11px] text-slate-500 col-span-2">Kalem Toplamı: <b className="text-slate-800">{fmtMoney((Number(it.quantity) || 0) * (Number(it.unitPrice) || 0), form.currency)}</b></div>
+                    <div className="text-[11px] text-slate-500">Kalem Toplamı: <b className="text-slate-800">{fmtMoney((Math.round((Number(it.unitPrice) || 0) * 100) / 100), form.currency)}</b></div>
                     {form.items.length > 1 && <button onClick={() => setForm({ ...form, items: form.items.filter((_, i) => i !== idx) })} className="text-[11px] font-bold text-red-600 hover:underline justify-self-end">Kalemi Sil</button>}
                   </div>
                 ))}

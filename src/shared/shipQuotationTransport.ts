@@ -11,6 +11,8 @@ export const SHIP_QUOTE_VESSEL_FIELDS = [
   ["imo", "IMO Numarası", 20],
   ["vesselType", "Gemi Tipi", 60],
   ["flag", "Bayrak", 60],
+  ["voyageNumber", "Sefer No", 100],
+  ["buildYear", "Gemi Yapım Yılı", 4],
   ["loa", "Tam Boy (LOA)", 30],
   ["beam", "Genişlik", 30],
   ["draft", "Su Çekimi", 30],
@@ -32,6 +34,13 @@ export const SHIP_QUOTE_ROUTE_FIELDS = [
   ["etd", "ETD", 19],
   ["eta", "ETA", 19],
 ] as const;
+/** Removed controls remain in the storage contract to preserve historical snapshots. */
+export const SHIP_QUOTE_VESSEL_FORM_FIELDS = SHIP_QUOTE_VESSEL_FIELDS.filter(
+  ([key]) => !["vesselType", "loa", "beam", "draft", "gt", "dwt"].includes(key),
+);
+export const SHIP_QUOTE_ROUTE_FORM_FIELDS = SHIP_QUOTE_ROUTE_FIELDS.filter(
+  ([key]) => key !== "vesselVoyage",
+);
 export const SHIP_QUOTE_TRANSPORT_FIELDS = [
   ...SHIP_QUOTE_VESSEL_FIELDS,
   ...SHIP_QUOTE_ROUTE_FIELDS,
@@ -91,6 +100,8 @@ export function validateShipQuotationTransport(
         Number(text) > 1e12)
     )
       throw new Error(`${label}: sıfır veya pozitif geçerli bir sayı girin.`);
+    if (key === "buildYear" && text && !/^[1-9]\d{3}$/.test(text))
+      throw new Error("Gemi Yapım Yılı: dört haneli geçerli bir yıl girin.");
     if (text && SHIP_TRANSPORT_DATES.has(key) && !isRfqLocalDateTime(text))
       throw new Error(`${label}: geçerli yerel tarih ve saat girin.`);
     result[key] = text;

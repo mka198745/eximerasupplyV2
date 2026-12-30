@@ -599,7 +599,7 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
         <p className="text-sm text-slate-500">Gemi bilgileri acente tarafından teklif verme aşamasında doldurulur. Her acentenin gemi ve liman planını Teklif Karşılaştırma ekranından görebilirsiniz.</p>
-        {record && SHIP_QUOTE_TRANSPORT_FIELDS.some(([key]) => !SHIP_RFQ_ADMIN_ROUTE_KEYS.includes(key) && form[key]) && <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-slate-500">Önceki talepte kayıtlı gemi / liman planı (salt okunur)</summary><ShipQuotationTransportSummary value={{ ...newShipQuotationTransport(), ...Object.fromEntries(SHIP_QUOTE_TRANSPORT_FIELDS.map(([key]) => [key, form[key]])) }} /></details>}
+        {record && SHIP_QUOTE_TRANSPORT_FIELDS.some(([key]) => !SHIP_RFQ_ADMIN_ROUTE_KEYS.includes(key) && key in form && form[key as keyof typeof form]) && <details className="mt-2"><summary className="cursor-pointer text-xs font-semibold text-slate-500">Önceki talepte kayıtlı gemi / liman planı (salt okunur)</summary><ShipQuotationTransportSummary value={{ ...newShipQuotationTransport(), ...Object.fromEntries(SHIP_QUOTE_TRANSPORT_FIELDS.map(([key]) => [key, key in form ? form[key as keyof typeof form] : ''])) }} /></details>}
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div id="ship-rfq-routing-heading" className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">D. Liman Bilgileri</div>

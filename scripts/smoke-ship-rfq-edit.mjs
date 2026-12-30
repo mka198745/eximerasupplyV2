@@ -256,6 +256,13 @@ try {
     count = page.getByLabel("Konteyner Adedi", { exact: true });
   assert.equal(await title.inputValue(), original.title);
   assert.equal(await title.isDisabled(), true);
+  for (const label of ["Emtia", "Ağırlık", "Armonize Sistem Kodu (HS Kodu)"])
+    assert.equal(await page.getByLabel(label, { exact: true }).count(), 0);
+  assert.equal(
+    await page.getByLabel("GTİP Kodu (HS Code)", { exact: true }).inputValue(),
+    original.cargo.hsCode,
+  );
+
   assert.equal(
     await page.getByLabel("Fiyat Talep Tarihi", { exact: true }).inputValue(),
     original.requestDate,
@@ -343,6 +350,12 @@ try {
   assert.equal(patches.length, 1);
   assert.equal(patches[0].expectedVersion, original.editVersion);
   assert.equal(patches[0].title, "TEST ONLY edited request");
+  for (const key of ["commodity", "weight"])
+    assert(
+      !Object.hasOwn(patches[0], key),
+      key + " must not be cleared in historical records",
+    );
+
   assert.equal(patches[0].loadingAddress, "TEST ONLY updated address");
   assert(
     !Object.hasOwn(patches[0], "loadingPort"),

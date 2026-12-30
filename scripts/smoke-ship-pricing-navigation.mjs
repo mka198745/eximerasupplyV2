@@ -323,13 +323,16 @@ try {
     assert.equal(await operationType.inputValue(), key);
   }
   await operationType.selectOption({ label: "İhracat Liman Acenteliği" });
+  for (const label of ["Emtia", "Ağırlık", "Armonize Sistem Kodu (HS Kodu)"])
+    assert.equal(
+      await createSection.getByLabel(label, { exact: true }).count(),
+      0,
+    );
   const translatedFields = [
     ["Yük Açıklaması", "cargoDesc", "TEST ONLY Yük"],
-    ["Emtia", "commodity", "TEST ONLY Emtia"],
-    ["Armonize Sistem Kodu (HS Kodu)", "hsCode", "TEST ONLY HS"],
+    ["GTİP Kodu (HS Code)", "hsCode", "TEST ONLY HS"],
     ["Miktar", "quantity", "10"],
     ["Birim", "unit", "ton"],
-    ["Ağırlık", "weight", "10"],
     ["Ambalaj Türü", "packageType", "TEST ONLY Çuval"],
     ["IMO Sınıfı", "imoClass", "TEST ONLY SINIF"],
     ["Özel Elleçleme Gereksinimleri", "specialHandling", "TEST ONLY Elleçleme"],
@@ -508,6 +511,12 @@ try {
     })
     .waitFor();
   assert.equal(captured.length, 1);
+  for (const key of ["commodity", "weight"])
+    assert(
+      !Object.hasOwn(captured[0], key),
+      key + " removed from new admin form payload",
+    );
+
   for (const key of [
     "vesselName",
     "imo",

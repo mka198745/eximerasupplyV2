@@ -467,7 +467,7 @@ const newRfqValues = () => ({
   vesselName: '', imo: '', vesselType: '', flag: '', loa: '', beam: '', draft: '', gt: '', dwt: '',
   portCountry: '', portName: '', terminal: '', berth: '', eta: '', etd: '', prevPort: '', nextPort: '',
   loadingCountry: '', incoterm: '', loadingAddress: '', loadingPort: '', transshipmentPort: '', deliveryCountry: '', dischargePort: '', vesselVoyage: '', freeStorageEntry: '', instructionsCutOff: '', customsCutOff: '',
-  cargoDesc: '', commodity: '', hsCode: '', quantity: '', unit: 'MT', weight: '', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
+  cargoDesc: '', hsCode: '', quantity: '', unit: 'MT', packageType: '', dangerousGoods: false, imoClass: '', specialHandling: '',
   attachmentsNote: '', customer: '',
 });
 function rfqEditValues(record: RfqEditData) {
@@ -481,7 +481,7 @@ function rfqEditValues(record: RfqEditData) {
     (values as unknown as Record<string, unknown>)[key] = text(record.vessel[source]);
   for (const [key, source] of Object.entries({ portCountry:'country', portName:'name', terminal:'terminal', berth:'berth', eta:'eta', etd:'etd', prevPort:'prevPort', nextPort:'nextPort' }))
     (values as unknown as Record<string, unknown>)[key] = text(record.port[source]);
-  for (const [key, source] of Object.entries({ cargoDesc:'description', commodity:'commodity', hsCode:'hsCode', quantity:'quantity', unit:'unit', weight:'weight', packageType:'packageType', imoClass:'imoClass', specialHandling:'specialHandling' }))
+  for (const [key, source] of Object.entries({ cargoDesc:'description', hsCode:'hsCode', quantity:'quantity', unit:'unit', packageType:'packageType', imoClass:'imoClass', specialHandling:'specialHandling' }))
     (values as unknown as Record<string, unknown>)[key] = text(record.cargo[source]);
   for (const key of ['loadingCountry','incoterm','loadingAddress','loadingPort','transshipmentPort','deliveryCountry','dischargePort','vesselVoyage','freeStorageEntry','instructionsCutOff','customsCutOff'] as const) values[key] = text(record.routing?.[key]);
   // Preserve original persisted strings through partial PATCH; inputs display the
@@ -612,11 +612,9 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
           <label className="sm:col-span-2"><span className={lbl}>Yük Açıklaması</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Emtia</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Armonize Sistem Kodu (HS Kodu)</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>GTİP Kodu (HS Code)</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
           <label><span className={lbl}>Miktar</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
           <label><span className={lbl}>Birim</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Ağırlık</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
           <label><span className={lbl}>Ambalaj Türü</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
           <label className="flex items-center gap-2 pt-5"><input type="checkbox" checked={form.dangerousGoods} onChange={e => setForm({ ...form, dangerousGoods: e.target.checked })} /> <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Tehlikeli Yük (DG)</span></label>
           {form.dangerousGoods && <label><span className={lbl}>IMO Sınıfı</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}

@@ -124,8 +124,13 @@ export function ShipAgencyPortal() {
   const [me, setMe] = useState<ShipMe | null>(null);
   const [activeNav, setActiveNav] = useState('dashboard');
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [quoteManagementOpen, setQuoteManagementOpen] = useState(true);
   const [flashMsg, setFlashMsg] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
+
+  useEffect(() => {
+    if (activeNav === 'rfqs' || activeNav === 'quotes') setQuoteManagementOpen(true);
+  }, [activeNav]);
 
   const flash = useCallback((m: string, err = false) => {
     setFlashMsg(err ? `⚠ ${m}` : m);
@@ -203,8 +208,10 @@ export function ShipAgencyPortal() {
   const canFin = CAN_FIN.has(me.user.role);
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: Gauge },
-    { id: 'rfqs', label: 'RFQ Talepleri', icon: FileText },
-    { id: 'quotes', label: 'Tekliflerim', icon: ReceiptText },
+    { id: 'quote-management', label: 'Teklif Yönetimi', icon: ReceiptText, children: [
+      { id: 'rfqs', label: 'RFQ Talepleri', icon: FileText },
+      { id: 'quotes', label: 'Tekliflerim', icon: ReceiptText },
+    ] },
     { id: 'operations', label: 'Operasyonlarım', icon: ShipIcon },
     { id: 'pdafda', label: 'PDA/FDA', icon: Calculator },
     { id: 'finance', label: 'Ödemelerim', icon: Wallet },
@@ -223,11 +230,34 @@ export function ShipAgencyPortal() {
           </div>
           <button className="ml-auto lg:hidden text-slate-500" onClick={() => setSidebarOpen(false)} aria-label="Menüyü kapat"><X size={18} /></button>
         </div>
-        <nav className="flex-1 p-3 space-y-1">
+        <nav aria-label="Acente ana menüsü" className="flex-1 min-h-0 overflow-y-auto p-3 space-y-1">
           {navItems.map(item => {
             const Icon = item.icon;
+            if (item.children) {
+              const groupActive = item.children.some(child => child.id === activeNav);
+              return (
+                <div key={item.id}>
+                  <button type="button" aria-expanded={quoteManagementOpen} aria-controls="ship-agency-quote-management"
+                    onClick={() => setQuoteManagementOpen(open => !open)}
+                    className={cn('w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors', groupActive ? 'bg-blue-600/15 text-blue-300' : 'text-slate-400 hover:text-white hover:bg-white/5')}>
+                    <Icon size={16} aria-hidden="true" /> {item.label}
+                    <ChevronRight size={14} aria-hidden="true" className={cn('ml-auto transition-transform', quoteManagementOpen && 'rotate-90')} />
+                  </button>
+                  <div id="ship-agency-quote-management" role="group" aria-label="Teklif Yönetimi" hidden={!quoteManagementOpen} className="ml-5 mt-1 space-y-1 border-l border-white/10 pl-2">
+                    {item.children.map(child => {
+                      const ChildIcon = child.icon;
+                      return <button key={child.id} type="button" aria-current={activeNav === child.id ? 'page' : undefined}
+                        onClick={() => { setActiveNav(child.id); setSidebarOpen(false); }}
+                        className={cn('w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors', activeNav === child.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-white/5')}>
+                        <ChildIcon size={16} aria-hidden="true" /> {child.label}
+                      </button>;
+                    })}
+                  </div>
+                </div>
+              );
+            }
             return (
-              <button key={item.id} onClick={() => { setActiveNav(item.id); setSidebarOpen(false); }}
+              <button key={item.id} aria-current={activeNav === item.id ? 'page' : undefined} onClick={() => { setActiveNav(item.id); setSidebarOpen(false); }}
                 className={cn('w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-semibold transition-colors', activeNav === item.id ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white hover:bg-white/5')}>
                 <Icon size={16} /> {item.label}
               </button>

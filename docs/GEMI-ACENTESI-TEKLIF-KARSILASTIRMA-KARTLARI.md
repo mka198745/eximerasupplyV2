@@ -28,7 +28,7 @@ Mobilde yalnız `teklifler` çalışma alanı, mevcut RFQ oluştur/detay ve reze
 - Seçilmiş, iptal, reddedilmiş veya süresi dolmuş RFQ'nun seçim düğmeleri istemci tarafında kapalıdır. Backend yetkileri ve endpoint davranışları değiştirilmedi; sunucu otoritesi korunur.
 - Talep değiştirilirken eski kartlar kaldırılır. İstek sıra numarası kontrolü, geç dönen önceki RFQ yanıtının yeni seçimi ezmesini engeller. Boş seçim, yükleniyor, liste/detay hatası, boş liste ve gönderilmiş teklifi olmayan RFQ durumları ayrıdır; yenileme ile tekrar denenebilir.
 - Finansal tutarlar API'de kayıtlı değerlerdir; UI yeniden fiyat hesaplamaz. Ortak RFQ, acente teklifi ve kesin rezervasyon verisi birbirine karıştırılmaz.
-- React güvenli metin çıktısı kullanılır; HTML yorumlama, yeni dış servis, public veri/dosya veya backend/DB şema değişikliği eklenmedi. İç birim karşılaştırması acente portalına taşınmadı.
+- React güvenli metin çıktısı kullanılır; HTML yorumlama, yeni dış servis, public veri/dosya veya DB şema değişikliği eklenmedi. İç birim RFQ detay API yanıtına teklif kalemleri aşağıdaki düzeltmeyle eklendi. İç birim karşılaştırması acente portalına taşınmadı.
 
 ## QA
 
@@ -42,3 +42,30 @@ Başarılı kontroller:
 - `node --import tsx scripts/smoke-ship-admin-messenger.mjs`: mevcut admin/acente mesajlaşması ve header responsive regresyonu geçti.
 
 Tarayıcı senaryoları yalnız açıkça TEST ONLY olarak işaretli, karşılanan API yanıtları kullanır. Gerçek RFQ, teklif, seçim veya operasyon oluşturulmadı. API testi geçici izole SQLite kullanır. Runtime DB dosyaları commit kapsamı dışındadır. **Canlı dağıtım ve MySQL runtime testi yapılmadı.** Ekran erişilebilirlik yapısı/klavye davranışı test edildi; bağımsız tam WCAG denetimi yapılmadı.
+
+
+## Talep seçiminde “This page couldn't load” düzeltmesi
+
+**Kök neden:** gerçek `GET /api/shipagency/rfqs/:id` iç birim yanıtındaki `quotations` yalnız teklif başlıklarını içeriyordu; `items` alanı yoktu. Yeni karttaki `q.items.map(...)` bu yanıtta `Cannot read properties of undefined (reading 'map')` hatasıyla sayfayı çökertiyordu. Önceki karşılanan tarayıcı testleri `items` verisini kendileri sağladığı için gerçek API ile bu sözleşme eksikliğini yakalamadı.
+
+**Düzeltme:**
+
+- İç birim RFQ detay yanıtında her teklif artık kendi `items` dizisini içerir: `serviceKey`, `description`, `quantity`, `unit`, `unitPrice`, `lineTotal`. Kalemi olmayan eski teklif `[]` döndürür.
+- Kalemler tek toplu sorguyla yalnız seçilen RFQ'ya bağlı teklifler için okunur ve teklif ID'siyle gruplanır. Her teklif için ayrı sorgu yapılmaz; başka RFQ'nun veya teklifin kalemi karışmaz. Yazma, fiyat hesaplama, seçim/onay ve yetki kuralları değişmedi. Acente kendi teklifini okumaya devam eder; rakibin kalemlerini alamaz.
+- Kart bileşeni eski/kısmi yanıtta eksik, `null` veya dizi olmayan `items` için artık `.map`/`.length` hatası vermez. Eksik döküm ile gerçekten boş dizi ayrılır: eksik dökümde **“Hizmet dökümü alınamadı. Teklifleri yenileyin.”** ve döküm sayısında `—` gösterilir. API'de kayıtlı toplamlar korunur; kalem veya fiyat uydurulmaz.
+- Kart tasarımı ve diğer ekranlar korunur; DB migration veya yeni endpoint gerekmez.
+
+**Yeni gerçek API + tarayıcı regresyonu:**
+
+`node --import tsx scripts/smoke-ship-quote-cards-real-api.mjs`
+
+Bu test geçici, izole SQLite depolarında açıkça TEST ONLY kayıtlar oluşturur; gerçek `shipRouter` yanıtını kalem eklemeden/değiştirmeden admin tarayıcısına aktarır. Düzeltme öncesinde `items: false` ve `.map` hatasıyla başarısız olduğu; düzeltme sonrasında aynı akışın geçtiği doğrulandı. İki kalemin açıklama/miktar/birim fiyat/satır toplamı, mali özet, aynı RFQ'daki boş kalemli teklif, başka RFQ'nun kalemlerinin dışarıda kalması ve sıfır tarayıcı hatası kontrol edilir. Gerçek gemi portalı yazımları engellenir; geçici DB ve oturumlar test sonunda temizlenir.
+
+**Diğer başarılı doğrulamalar:**
+
+- `test-ship-quotation-transport.mjs`: gerçek API yanıtındaki kalem alanları/değerleri, teklif bazında ayrım, boş tarihî teklif, RFQ izolasyonu ve acenteler arasında kalem açıklaması gizliliği eklendi; mevcut kayıt/revizyon/yetki/operasyon/rezervasyon testleri geçti.
+- `smoke-ship-quote-cards.mjs`: `items` eksik/`null`/dizi değilken ekranın çökmeden tutarları ve eksik döküm açıklamasını göstermesi eklendi; mevcut kart, minimum tutar, responsive ve seçim testleri geçti.
+- `smoke-ship-quotation-transport.mjs` ve `smoke-ship-pricing-navigation.mjs` regresyonları geçti.
+- TypeScript, diff kontrolü ve production build geçti.
+
+Canlı dağıtım ve MySQL runtime testi yapılmadı. Mevcut runtime DB dosyaları bu düzeltmenin commit kapsamına alınmadı.

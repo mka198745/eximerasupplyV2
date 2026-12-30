@@ -30,14 +30,16 @@ export interface QuoteCompare {
   notes: string | null;
   agencyName: string;
   agencyId: string;
-  items: {
-    serviceKey: string | null;
-    description: string;
-    quantity: number;
-    unit: string | null;
-    unitPrice: number;
-    lineTotal: number;
-  }[];
+  items?:
+    | {
+        serviceKey: string | null;
+        description: string;
+        quantity: number;
+        unit: string | null;
+        unitPrice: number;
+        lineTotal: number;
+      }[]
+    | null;
 }
 
 const money = (n: number, currency: string) =>
@@ -114,9 +116,12 @@ function QuotationCard({
 }) {
   const id = useId();
   const selected = q.status === "awarded";
+  // Older/partial API responses may omit items; recorded quote totals still render.
+  const hasItemBreakdown = Array.isArray(q.items);
+  const items = Array.isArray(q.items) ? q.items : [];
   const services = Array.from(
     new Set(
-      q.items.map(
+      items.map(
         (item) =>
           (item.serviceKey && SHIP_SERVICE_LABELS[item.serviceKey]) ||
           item.description ||
@@ -224,7 +229,9 @@ function QuotationCard({
           )}
           {!services.length && (
             <span className="text-xs text-slate-500">
-              Hizmet kalemi bulunmuyor.
+              {hasItemBreakdown
+                ? "Hizmet kalemi bulunmuyor."
+                : "Hizmet dökümü alınamadı. Teklifleri yenileyin."}
             </span>
           )}
         </div>
@@ -234,7 +241,7 @@ function QuotationCard({
           <summary className={disclosureHeading}>
             <FileText size={14} aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              Hizmet ve fiyat dökümü ({q.items.length})
+              Hizmet ve fiyat dökümü ({hasItemBreakdown ? items.length : "—"})
             </span>
             <ChevronDown
               size={14}
@@ -244,7 +251,7 @@ function QuotationCard({
           </summary>
           <div className="border-t border-slate-100 p-4 dark:border-slate-800">
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-              {q.items.map((item, i) => (
+              {items.map((item, i) => (
                 <li key={i} className="space-y-1 py-3 first:pt-0">
                   <div className="flex flex-wrap justify-between gap-2 text-xs">
                     <span className="min-w-0 flex-1 font-semibold text-slate-800 dark:text-slate-200">

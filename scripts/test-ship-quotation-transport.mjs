@@ -201,7 +201,15 @@ try {
   const b = await request(
     "/quotations",
     "POST",
-    { ...quoteBody, transportPlan: bPlan, status: "submitted" },
+    {
+      ...quoteBody,
+      transportPlan: bPlan,
+      status: "submitted",
+      items: items.map((item) => ({
+        ...item,
+        description: "TEST ONLY B PRIVATE LINE",
+      })),
+    },
     "agencyB",
     201,
   );
@@ -303,6 +311,10 @@ try {
   );
   assert(!JSON.stringify(own).includes("TEST ONLY B GEMİ"));
   assert(!Object.hasOwn(own, "quotations"));
+  assert(
+    !JSON.stringify(own).includes("TEST ONLY B PRIVATE LINE"),
+    "Agency cannot read another agency item descriptions",
+  );
   const compare = await request("/rfqs/" + rfq.id);
   assert.deepEqual(
     compare.quotations.find((q) => q.id === a.id).transportPlan,
@@ -311,6 +323,32 @@ try {
   assert.deepEqual(
     compare.quotations.find((q) => q.id === b.id).transportPlan,
     bPlan,
+  );
+  assert.deepEqual(
+    compare.quotations.find((q) => q.id === a.id).items,
+    items.map((item) => ({ ...item, lineTotal: 200 })),
+    "Admin detail includes exact own quote line items",
+  );
+  assert.deepEqual(
+    compare.quotations.find((q) => q.id === b.id).items,
+    items.map((item) => ({
+      ...item,
+      description: "TEST ONLY B PRIVATE LINE",
+      lineTotal: 200,
+    })),
+    "Admin detail keeps agency B items separate",
+  );
+  const legacyCompare = await request("/rfqs/legacy-test");
+  assert.deepEqual(
+    legacyCompare.quotations.find((q) => q.id === "TEST_ONLY_LEGACY_QUOTE")
+      .items,
+    [],
+    "Legacy quote without lines returns an empty array",
+  );
+  assert.equal(
+    legacyCompare.quotations.length,
+    1,
+    "No quotes or items leak across RFQs",
   );
   assert.equal(compare.routing.loadingAddress, common.loadingAddress);
   assert.equal(compare.vessel.name, null, "Shared RFQ vessel untouched");
@@ -506,7 +544,7 @@ try {
   assert.equal(legacyOwn.subtotal, 0);
   assert.equal(legacyOwn.total, 15);
   console.log(
-    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation; internal comparison; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

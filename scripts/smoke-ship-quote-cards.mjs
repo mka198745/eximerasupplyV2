@@ -386,6 +386,25 @@ try {
     );
   }
   await page.setViewportSize({ width: 1440, height: 1100 });
+  // A rolling deployment/older API response must not crash on missing/null items.
+  for (const missing of ["omitted", null, {}]) {
+    quotes = structuredClone(originals);
+    if (missing === "omitted") delete quotes[0].items;
+    else quotes[0].items = missing;
+    await refresh.click();
+    await waitCards();
+    await cardA
+      .getByText("Hizmet dökümü alınamadı. Teklifleri yenileyin.", {
+        exact: true,
+      })
+      .waitFor();
+    await cardA.getByText("120,00 USD", { exact: true }).first().waitFor();
+    await cardA
+      .locator("summary")
+      .filter({ hasText: "Hizmet ve fiyat dökümü (—)" })
+      .click();
+    await cardA.getByText("Genel toplam", { exact: true }).waitFor();
+  }
   // Ties and zero values are handled within each currency.
   quotes = structuredClone(originals);
   quotes[0].total = 0;
@@ -539,7 +558,7 @@ try {
   assert.deepEqual(unexpected, []);
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY admin quotation cards: clear card layout, per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope/legacy plan retained; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
+    "PASS TEST ONLY admin quotation cards: clear card layout, per-currency minimum/ties/zero, no cross-currency recommendation; accessible keyboard disclosures; full services/financials/scope/legacy plan retained; missing/null/non-array item breakdown without crash or invented lines; missing/long/XSS-safe values; 1440/768/390 fit; initial/loading/empty/error/retry states; stale response guard; cancelled/expired/rejected/awarded RFQ locks; explicit confirmation cancel/error/busy/success; no real ship writes or JS errors.",
   );
 } finally {
   await browser.close();

@@ -784,12 +784,26 @@ shipRouter.get('/rfqs/:id', async (req, res) => {
     payload.agencies = agencies.map(a => ({ agencyId: a.agency_id, name: a.name, status: a.status, viewedAt: a.viewed_at, quotedAt: a.quoted_at }));
     const quotes = await db.db.prepare(`SELECT qt.*, a.name AS agency_name FROM ship_quotations qt JOIN ship_agencies a ON a.id=qt.agency_id WHERE qt.rfq_id=? ORDER BY qt.total`).all(String(rfq.id)) as Record<string, unknown>[];
     payload.editable = payload.editable && quotes.length === 0;
-    payload.quotations = quotes.map(q => ({ ...mapQuote(q), agencyName: q.agency_name, agencyId: q.agency_id }));
+    // Comparison cards need item rows as well as quote headers. Load once,
+    // scoped to this RFQ, and group by quote to avoid N+1 queries/mixed plans.
+    const quoteItems = quotes.length ? await db.db.prepare(`SELECT qi.quotation_id, qi.service_key, qi.description, qi.quantity, qi.unit, qi.unit_price, qi.line_total
+      FROM ship_quotation_items qi JOIN ship_quotations qt ON qt.id=qi.quotation_id WHERE qt.rfq_id=?`).all(String(rfq.id)) as Record<string, unknown>[] : [];
+    const itemsByQuote = new Map<string, ReturnType<typeof mapQuoteItem>[]>();
+    for (const item of quoteItems) {
+      const key = String(item.quotation_id);
+      if (!itemsByQuote.has(key)) itemsByQuote.set(key, []);
+      itemsByQuote.get(key)!.push(mapQuoteItem(item));
+    }
+    payload.quotations = quotes.map(q => ({ ...mapQuote(q), agencyName: q.agency_name, agencyId: q.agency_id, items: itemsByQuote.get(String(q.id)) || [] }));
     const rfqDocs = await db.db.prepare("SELECT * FROM ship_documents WHERE scope='rfq' AND rfq_id=? AND deleted_at IS NULL ORDER BY created_at DESC").all(String(rfq.id)) as Record<string, unknown>[];
     payload.documents = rfqDocs.map(mapDoc);
   }
   res.json(payload);
 });
+
+function mapQuoteItem(item: Record<string, unknown>) {
+  return { serviceKey: item.service_key, description: item.description, quantity: item.quantity, unit: item.unit, unitPrice: item.unit_price, lineTotal: item.line_total };
+}
 
 function mapQuote(q: Record<string, unknown>) {
   return {

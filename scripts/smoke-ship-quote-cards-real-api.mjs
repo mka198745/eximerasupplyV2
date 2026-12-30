@@ -1,0 +1,289 @@
+/** TEST ONLY: actual isolated ship router + admin browser card integration.
+ * Temporary SQLite fixtures; no production ship data, no real awards/operations.
+ * Run: node --import tsx scripts/smoke-ship-quote-cards-real-api.mjs */
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
+import express from "express";
+const preview = process.env.SMOKE_BASE_URL || "http://localhost:3000";
+assert(
+  ["localhost", "127.0.0.1"].includes(new URL(preview).hostname),
+  "Local test only",
+);
+assert(process.env.SMOKE_ADMIN_PASSWORD);
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "ship-compare-real-api-"));
+process.env.DB_ENGINE = "sqlite";
+process.env.ADMIN_MODE = "false";
+process.env.SQLITE_MAIN_PATH = path.join(root, "main.sqlite");
+process.env.SQLITE_SHIP_PATH = path.join(root, "ship.sqlite");
+let main, ship, server, browser;
+const errors = [],
+  writes = [];
+try {
+  const stores = await import("../src/server/database.ts");
+  main = stores.getMainStore();
+  ship = stores.getShipStore();
+  const now = new Date().toISOString();
+  const token = randomBytes(32).toString("hex");
+  main.db
+    .prepare(
+      "INSERT INTO users(id,username,password_hash,role,created_at) VALUES(?,?,?,?,?)",
+    )
+    .run(
+      "TEST_ONLY_ADMIN",
+      "TEST_ONLY_ADMIN",
+      "NO PASSWORD LOGIN",
+      "admin",
+      now,
+    );
+  main.db
+    .prepare(
+      "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES(?,?,?)",
+    )
+    .run(stores.tokenHash(token), "TEST_ONLY_ADMIN", Date.now() + 300000);
+  ship.db
+    .prepare("INSERT INTO ship_agencies(id,name,created_at) VALUES(?,?,?)")
+    .run("TEST_ONLY_AGENCY", "TEST ONLY Gerçek API Acentesi", now);
+  for (const id of ["TEST_ONLY_RFQ", "TEST_ONLY_OTHER_RFQ"])
+    ship.db
+      .prepare(
+        "INSERT INTO ship_rfqs(id,rfq_no,title,status,created_at) VALUES(?,?,?,?,?)",
+      )
+      .run(id, id, "TEST ONLY Gerçek API Talebi", "under_evaluation", now);
+  const addQuote = (id, rfqId, subtotal, total) =>
+    ship.db
+      .prepare(
+        "INSERT INTO ship_quotations(id,rfq_id,agency_id,quote_no,status,currency,subtotal,tax_amount,extra_amount,total,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        id,
+        rfqId,
+        "TEST_ONLY_AGENCY",
+        id,
+        "submitted",
+        "USD",
+        subtotal,
+        10,
+        5,
+        total,
+        now,
+      );
+  addQuote("TEST_ONLY_QUOTE", "TEST_ONLY_RFQ", 240, 255);
+  addQuote("TEST_ONLY_EMPTY_QUOTE", "TEST_ONLY_RFQ", 0, 15);
+  addQuote("TEST_ONLY_OTHER_QUOTE", "TEST_ONLY_OTHER_RFQ", 900, 915);
+  const addItem = (
+    id,
+    quotationId,
+    key,
+    description,
+    quantity,
+    unitPrice,
+    total,
+  ) =>
+    ship.db
+      .prepare(
+        "INSERT INTO ship_quotation_items(id,quotation_id,service_key,description,quantity,unit,unit_price,line_total) VALUES(?,?,?,?,?,?,?,?)",
+      )
+      .run(
+        id,
+        quotationId,
+        key,
+        description,
+        quantity,
+        "TEST",
+        unitPrice,
+        total,
+      );
+  addItem(
+    "TEST_ONLY_ITEM_A",
+    "TEST_ONLY_QUOTE",
+    "base_freight",
+    "TEST ONLY Gerçek Navlun",
+    2,
+    100,
+    200,
+  );
+  addItem(
+    "TEST_ONLY_ITEM_B",
+    "TEST_ONLY_QUOTE",
+    "weighing",
+    "TEST ONLY Gerçek Tartım",
+    1,
+    40,
+    40,
+  );
+  addItem(
+    "TEST_ONLY_OTHER_ITEM",
+    "TEST_ONLY_OTHER_QUOTE",
+    "other",
+    "TEST ONLY BAŞKA RFQ GİZLİ KALEM",
+    1,
+    900,
+    900,
+  );
+  const { shipRouter } = await import("../src/server/shipRouter.ts");
+  const app = express();
+  app.use(express.json());
+  app.use("/api/shipagency", shipRouter);
+  app.use((err, req, res, next) =>
+    res.status(500).json({ error: "TEST ONLY router error" }),
+  );
+  server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const api = `http://127.0.0.1:${server.address().port}`;
+  const get = async (route) => {
+    const res = await fetch(api + "/api/shipagency" + route, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const payload = await get("/rfqs/TEST_ONLY_RFQ");
+  const quote = payload.quotations.find((q) => q.id === "TEST_ONLY_QUOTE");
+  console.log(
+    "TEST ONLY real RFQ detail includes items:",
+    Array.isArray(quote.items),
+  );
+  const require = createRequire(
+    process.env.SMOKE_BROWSER_PACKAGE_JSON ||
+      "/tmp/inspection-browser/package.json",
+  );
+  const pw = await import(require.resolve("playwright-core"));
+  const { default: chromium } = await import(
+    require.resolve("@sparticuz/chromium")
+  );
+  browser = await (pw.default || pw).chromium.launch({
+    executablePath: await chromium.executablePath(),
+    args: chromium.args,
+    headless: true,
+  });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1100 },
+  });
+  const loginResponse = await context.request.post(
+    preview + "/api/storage/login",
+    {
+      headers: { "X-WXM-Request": "1" },
+      data: { username: "admin", password: process.env.SMOKE_ADMIN_PASSWORD },
+    },
+  );
+  assert.equal(loginResponse.status(), 200);
+  const login = await loginResponse.json();
+  assert(login.token);
+  await context.addInitScript(
+    (t) => localStorage.setItem("eximera_auth_token", t),
+    login.token,
+  );
+  await context.route("**/api/shipagency/**", async (route) => {
+    const request = route.request(),
+      url = new URL(request.url());
+    if (request.method() !== "GET") {
+      writes.push(request.method() + " " + url.pathname);
+      return route.fulfill({
+        status: 403,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "TEST ONLY writes blocked" }),
+      });
+    }
+    // Pass the real router response unchanged. Do not enrich fixtures with items.
+    const response = await fetch(api + url.pathname + url.search, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return route.fulfill({
+      status: response.status,
+      contentType: "application/json",
+      body: await response.text(),
+    });
+  });
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(preview + "/wxm");
+  await page
+    .getByRole("button", { name: "Gemi Acentesi", exact: false })
+    .click();
+  await page
+    .locator("#wxm-ship-submenu")
+    .getByRole("button", { name: "Fiyat Teklifi Yönetimi", exact: true })
+    .click();
+  await page
+    .locator("#wxm-ship-pricing-submenu")
+    .getByRole("button", { name: "Teklif Karşılaştırma", exact: true })
+    .click();
+  const screen = page.getByRole("region", {
+    name: "Teklif Karşılaştırma",
+    exact: true,
+  });
+  await screen
+    .getByRole("combobox", { name: "Karşılaştırılacak talep", exact: true })
+    .selectOption("TEST_ONLY_RFQ");
+  const list = screen.getByRole("list", {
+    name: "Karşılaştırılan teklifler",
+    exact: true,
+  });
+  await list.waitFor({ timeout: 10000 });
+  const card = list
+    .getByRole("article")
+    .filter({ hasText: "TEST_ONLY_QUOTE ·" });
+  await card
+    .locator("summary")
+    .filter({ hasText: "Hizmet ve fiyat dökümü (2)" })
+    .click();
+  for (const text of [
+    "TEST ONLY Gerçek Navlun",
+    "TEST ONLY Gerçek Tartım",
+    "2 TEST × 100,00 USD",
+    "1 TEST × 40,00 USD",
+    "200,00 USD",
+    "40,00 USD",
+    "240,00 USD",
+    "10,00 USD",
+    "5,00 USD",
+  ])
+    await card.getByText(text, { exact: true }).waitFor();
+  await card.getByText("255,00 USD", { exact: true }).first().waitFor();
+  const empty = list
+    .getByRole("article")
+    .filter({ hasText: "TEST_ONLY_EMPTY_QUOTE ·" });
+  await empty.getByText("Hizmet kalemi bulunmuyor.", { exact: true }).waitFor();
+  assert.deepEqual(
+    payload.quotations.find((q) => q.id === "TEST_ONLY_EMPTY_QUOTE").items,
+    [],
+  );
+  assert.deepEqual(
+    quote.items.map((item) => item.description).sort(),
+    ["TEST ONLY Gerçek Navlun", "TEST ONLY Gerçek Tartım"].sort(),
+  );
+  assert(quote.items.every((item) => !Object.hasOwn(item, "quotation_id")));
+  assert(!JSON.stringify(payload).includes("BAŞKA RFQ GİZLİ KALEM"));
+  assert.equal(
+    await screen
+      .getByText("TEST ONLY BAŞKA RFQ GİZLİ KALEM", { exact: true })
+      .count(),
+    0,
+  );
+  assert.equal(
+    ship.db.prepare("SELECT COUNT(*) n FROM ship_operations").get().n,
+    0,
+  );
+  assert.equal(ship.db.prepare("SELECT COUNT(*) n FROM ship_audit").get().n, 0);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(writes, []);
+  console.log(
+    "PASS TEST ONLY real ship RFQ API → admin cards: submitted quotes and exact line mapping, per-quote/selected-RFQ scoping, empty item array, recorded totals and service prices, read-only with no JS errors or real ship writes. Isolated SQLite only.",
+  );
+} catch (error) {
+  console.error("TEST ONLY browser errors:", errors);
+  throw error;
+} finally {
+  if (browser) await browser.close();
+  if (server) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  main?.db.close();
+  ship?.db.close();
+  fs.rmSync(root, { recursive: true, force: true });
+}

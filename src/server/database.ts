@@ -1645,6 +1645,15 @@ export class SQLiteStore {
         CREATE TABLE IF NOT EXISTS companies(id TEXT PRIMARY KEY, name TEXT NOT NULL, tax_id TEXT, country TEXT, currency TEXT NOT NULL DEFAULT 'USD', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);
         INSERT OR IGNORE INTO schema_migrations VALUES(1,datetime('now'));
       `);
+      this.ensureColumn('companies', 'legal_name', 'legal_name TEXT');
+      this.ensureColumn('companies', 'city', 'city TEXT');
+      this.ensureColumn('companies', 'product_groups', 'product_groups TEXT');
+      this.ensureColumn('companies', 'contact_person', 'contact_person TEXT');
+      this.ensureColumn('companies', 'email', 'email TEXT');
+      this.ensureColumn('companies', 'phone', 'phone TEXT');
+      this.ensureColumn('companies', 'swift', 'swift TEXT');
+      this.ensureColumn('companies', 'bank_info', 'bank_info TEXT');
+      this.ensureColumn('companies', 'certificates', 'certificates TEXT');
       // FAZ 2
       this.db.exec(`
         CREATE TABLE IF NOT EXISTS quotation_requests(id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id), product_name TEXT NOT NULL, category TEXT, specifications TEXT, quantity REAL NOT NULL, unit TEXT NOT NULL, target_price REAL, origin_preference TEXT, delivery_country TEXT, delivery_point TEXT, incoterms TEXT, delivery_time TEXT, packaging TEXT, quality_requirements TEXT, notes TEXT, status TEXT NOT NULL DEFAULT 'new', created_by TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, deleted_at TEXT);

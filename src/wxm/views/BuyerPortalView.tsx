@@ -6,6 +6,8 @@
  * teklif talepleri + siparişler (tüm firmalar, okuma) ve faaliyet günlüğü.
  * Veri uçları BuyerPortal ile AYNIdır — tek doğruluk kaynağı portalRouter.
  */
+import { NewBuyerCompanyModal as NewCompanyModal } from '../components/NewBuyerCompanyModal';
+import { BUYER_COMPANY_FIELDS, type BuyerCompanyDetails } from '../../shared/buyerCompany';
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import { apiRequest } from '../../utils/databaseState';
 import {
@@ -37,7 +39,7 @@ const ACTION_LABELS: Record<string, string> = {
   'quotation.approved': 'Teklif onaylandı',
 };
 
-interface CompanyRow { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string; active: boolean; users: number; requests: number; orders: number; }
+interface CompanyRow extends Partial<BuyerCompanyDetails> { id: string; name: string; taxId: string | null; country: string | null; currency: string; createdAt: string; active: boolean; users: number; requests: number; orders: number; }
 interface PortalUserRow { id: string; username: string; role: string; roleLabel: string; active: boolean; email: string | null; createdAt: string; }
 interface RequestRow { id: string; productName: string; category: string | null; quantity: number; unit: string | null; status: string; createdAt: string; companyName?: string; }
 interface OrderRow { id: string; orderNumber: string; productName: string; quantity: number; currency: string; status: string; createdAt: string; companyName?: string; }
@@ -164,73 +166,6 @@ function CompanyUsersModal({ company, onClose, flash }: { company: CompanyRow; o
   );
 }
 
-/* ── Yeni firma modalı ── */
-function NewCompanyModal({ onClose, onDone, flash }: { onClose: () => void; onDone: () => void; flash: (m: string, err?: boolean) => void }) {
-  const [form, setForm] = useState({ name: '', taxId: '', country: '', currency: 'USD', ownerUsername: '', ownerPassword: '', ownerEmail: '' });
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<{ username: string; password?: string } | null>(null);
-
-  const submit = async () => {
-    setBusy(true); setError('');
-    try {
-      const r = await apiRequest('/api/portal/companies', { method: 'POST', body: JSON.stringify(form) });
-      setCreated({ username: r.ownerUsername, password: r.ownerPassword });
-      flash('Firma oluşturuldu.');
-      onDone();
-    } catch (e) { setError(e instanceof Error ? e.message : 'Firma oluşturulamadı.'); }
-    finally { setBusy(false); }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={onClose}>
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-5 space-y-4 max-h-[92vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-        <h3 className="text-sm font-bold uppercase tracking-wider text-slate-900 dark:text-slate-100 flex items-center gap-2"><Building2 size={16} className="text-blue-500" /> Yeni Alıcı Firma</h3>
-        {error && <div className="text-sm text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/20 rounded-lg px-3 py-2">{error}</div>}
-        {created ? (
-          <div className="space-y-3">
-            <div className="rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/20 p-3 text-sm text-emerald-800 dark:text-emerald-300">
-              Firma ve sahip hesabı oluşturuldu. Parola yalnızca bir kez gösterilir — kaydedin:
-            </div>
-            <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-sm space-y-1 font-mono">
-              <div><span className="text-slate-500">kullanıcı:</span> <b>{created.username}</b></div>
-              {created.password && <div><span className="text-slate-500">parola:</span> <b>{created.password}</b></div>}
-            </div>
-            <button onClick={onClose} className="w-full px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold">Tamam</button>
-          </div>
-        ) : (
-          <>
-            <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Firma Adı *</span>
-              <input value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" autoFocus /></label>
-            <div className="grid grid-cols-3 gap-2">
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Vergi No</span>
-                <input value={form.taxId} onChange={e => setForm({ ...form, taxId: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ülke</span>
-                <input value={form.country} onChange={e => setForm({ ...form, country: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Para Birimi</span>
-                <select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
-                  <option>USD</option><option>EUR</option><option>TRY</option>
-                </select></label>
-            </div>
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2">
-              <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Sahip Hesabı (company_owner)</div>
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Kullanıcı Adı *</span>
-                <input value={form.ownerUsername} onChange={e => setForm({ ...form, ownerUsername: e.target.value })} placeholder="örn. acme_owner" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Parola <span className="font-normal">(boş bırakılırsa üretilir)</span></span>
-                <input value={form.ownerPassword} onChange={e => setForm({ ...form, ownerPassword: e.target.value })} type="password" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
-              <label className="block"><span className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">E-posta</span>
-                <input value={form.ownerEmail} onChange={e => setForm({ ...form, ownerEmail: e.target.value })} type="email" className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" /></label>
-            </div>
-            <div className="flex gap-2 justify-end">
-              <button onClick={onClose} className="px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">İptal</button>
-              <button onClick={submit} disabled={busy || !form.name.trim() || !form.ownerUsername.trim()} className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-sm font-bold disabled:opacity-50">{busy ? 'Oluşturuluyor…' : 'Firma Oluştur'}</button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
 
 /* ── v42: Teklif talebi DETAYI + EXIMERA fiyatlandırma (admin panel yüzeyi — portalRouter ile aynı uçlar) ── */
 interface QuotationRow { id: string; quoteNumber: string; quoteDate: string; validUntil?: string; productName: string; quantity: number; unitPrice: number; totalPrice: number; currency: string; incoterms?: string; paymentTerms?: string; deliveryTime?: string; technicalTerms?: string; notes?: string; status: string; createdAt: string; }
@@ -547,7 +482,12 @@ export function BuyerPortalView({ initialTab, onTabChange }: { initialTab?: stri
                 {companies.length === 0 && !loading && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">Firma yok — "Yeni Firma" ile açın.</td></tr>}
                 {companies.map(c => (
                   <tr key={c.id} className="hover:bg-slate-50 dark:hover:bg-slate-900">
-                    <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div></td>
+                    <td className="px-4 py-3"><div className="font-bold text-slate-900 dark:text-slate-100">{c.name}</div><div className="text-xs text-slate-500">{c.country || '—'} · {c.currency}{c.taxId ? ` · VKN ${c.taxId}` : ''}</div>
+                      {BUYER_COMPANY_FIELDS.some(({ key }) => c[key]) && <details className="mt-1 max-w-sm text-xs text-slate-600 dark:text-slate-300">
+                        <summary className="cursor-pointer font-semibold">Firma Bilgileri</summary>
+                        <dl className="mt-2 space-y-1 break-words">{BUYER_COMPANY_FIELDS.map(({key,label}) => c[key] ? <div key={key}><dt className="font-semibold">{label}</dt><dd className="whitespace-pre-wrap">{c[key]}</dd></div> : null)}</dl>
+                      </details>}
+                    </td>
                     <td className="px-4 py-3">{c.active
                       ? <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-emerald-500/20">Aktif</span>
                       : <span className="px-2 py-0.5 rounded-full border text-[11px] font-bold bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400 dark:border-red-500/20">Pasif</span>}</td>

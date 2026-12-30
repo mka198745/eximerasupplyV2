@@ -1,3 +1,4 @@
+import { parseBuyerCompanyDetails } from '../shared/buyerCompany';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { randomUUID, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -2699,7 +2700,7 @@ portalRouter.get('/companies', ((req: any, res: any, next: any) => { void requir
   const filterParams: any[] = likeQ ? [likeQ, likeQ] : [];
   const total = Number((await db.db.prepare(`SELECT COUNT(*) c FROM companies c ${filter}`).get(...filterParams) as { c: number }).c) || 0;
   // users sayımı ANA DB'den (users ana modülde), kalan sayımlar PORTAL DB'den
-  const rows = await db.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.created_at,c.deleted_at,
+  const rows = await db.db.prepare(`SELECT c.id,c.name,c.tax_id,c.country,c.currency,c.created_at,c.deleted_at,c.legal_name,c.city,c.product_groups,c.contact_person,c.email,c.phone,c.swift,c.bank_info,c.certificates,
     (SELECT COUNT(*) FROM quotation_requests qr WHERE qr.company_id=c.id AND qr.deleted_at IS NULL) AS requests,
     (SELECT COUNT(*) FROM orders o WHERE o.company_id=c.id AND o.deleted_at IS NULL) AS orders
     FROM companies c ${filter} ORDER BY c.created_at DESC LIMIT ? OFFSET ?`).all(...filterParams, pageSize, offset) as Record<string, unknown>[];
@@ -2707,6 +2708,7 @@ portalRouter.get('/companies', ((req: any, res: any, next: any) => { void requir
   res.json({
     companies: rows.map(r => ({
       id: r.id, name: r.name, taxId: r.tax_id, country: r.country, currency: r.currency, createdAt: r.created_at,
+      legalName: r.legal_name, city: r.city, productGroups: r.product_groups, contactPerson: r.contact_person, email: r.email, phone: r.phone, swift: r.swift, bankInfo: r.bank_info, certificates: r.certificates,
       active: r.deleted_at === null,
       users: userCounts.get(String(r.id)) || 0, requests: Number(r.requests) || 0, orders: Number(r.orders) || 0,
     })),
@@ -2718,12 +2720,16 @@ portalRouter.post('/companies', ((req: any, res: any, next: any) => { void requi
   const session = res.locals.portalUser as PortalSession;
   if (session.role !== 'admin') { res.status(403).json({ error: 'Firma açma yalnızca EXIMERA iç birimi içindir.' }); return; }
   try {
-    const name = str(req.body?.name, 200, true)!;
+    const name = str(req.body?.name, 200, true)!.trim();
+    if (!name) throw new Error('Firma adı zorunludur.');
+    const details = parseBuyerCompanyDetails(req.body || {});
     const taxId = str(req.body?.taxId, 100);
     const country = str(req.body?.country, 100);
-    const currency = (str(req.body?.currency, 10) || 'USD').toUpperCase();
+    const currency = (str(req.body?.currency, 10) || 'USD').trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(currency)) throw new Error('Para birimi üç harfli olmalı.');
     const ownerUsername = str(req.body?.ownerUsername, 100, true)!;
     if (!/^[a-zA-Z0-9_@.\-]{3,100}$/.test(ownerUsername)) throw new Error('Kullanıcı adı en az 3 karakter, harf/rakam/_/@/./- içermeli.');
+    if (req.body?.ownerPassword != null && typeof req.body.ownerPassword !== 'string') throw new Error('Parola metin olmalı.');
     let ownerPassword = String(req.body?.ownerPassword || '');
     let generated = false;
     if (!ownerPassword) { ownerPassword = randomBytes(9).toString('base64url'); generated = true; }
@@ -2740,8 +2746,15 @@ portalRouter.post('/companies', ((req: any, res: any, next: any) => { void requi
     const ownerId = randomUUID();
     const now = new Date().toISOString();
     // Şirket PORTAL DB'de + sahip kullanıcısı ANA DB'de (çapraz-DB atomiklik yok)
-    await db.db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,created_at,updated_at) VALUES(?,?,?,?,?,?,?)').run(companyId, name, taxId, country, currency, now, now);
-    await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(ownerId, ownerUsername, hashPassword(ownerPassword), 'company_owner', ownerEmail, now, companyId);
+    await db.db.prepare('INSERT INTO companies(id,name,tax_id,country,currency,created_at,updated_at,legal_name,city,product_groups,contact_person,email,phone,swift,bank_info,certificates) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)')
+      .run(companyId, name, taxId, country, currency, now, now, details.legalName, details.city, details.productGroups, details.contactPerson, details.email, details.phone, details.swift, details.bankInfo, details.certificates);
+    try {
+      await getMainStore().db.prepare('INSERT INTO users(id,username,password_hash,role,email,created_at,company_id,active) VALUES(?,?,?,?,?,?,?,1)').run(ownerId, ownerUsername, hashPassword(ownerPassword), 'company_owner', ownerEmail, now, companyId);
+    } catch {
+      // No dependent data exists yet; never leave a company without its owner.
+      await db.db.prepare('DELETE FROM companies WHERE id=?').run(companyId);
+      throw new Error('Firma yöneticisi oluşturulamadı. Firma kaydı geri alındı.');
+    }
     audit('company.created', { by: session.username, companyId, name, ownerUsername }, companyId);
     // Üretilen parola yalnızca bu yanıtta bir kez gösterilir.
     res.status(201).json({ ok: true, companyId, ownerUsername, ownerPassword: generated ? ownerPassword : undefined, generated });

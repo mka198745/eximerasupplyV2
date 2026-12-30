@@ -16,6 +16,7 @@ import {
 import { apiRequest, getStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_CONTAINER_TYPES, SHIP_CONTAINER_FEATURES } from '../../shared/shipRfqContainers';
+import { SHIP_RFQ_OPERATION_TYPES as OP_TYPES } from '../../shared/shipRfqLabels';
 import { RFQ_REQUEST_SERVICES, SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 import { SHIP_COUNTRIES, SHIP_INCOTERMS } from '../../shared/shipRfqRouting';
 import { ShipReservationsView } from './ShipReservationsView';
@@ -39,7 +40,6 @@ const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
   ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
 ];
-const OP_TYPES: [string, string][] = [['import_port_agency', 'İthalat Liman Acenteliği'], ['export_port_agency', 'İhracat Liman Acenteliği'], ['transit_port_agency', 'Transit Liman Acenteliği'], ['vessel_husbandry', 'Gemi Destek ve İkmal Hizmetleri'], ['loading_operation', 'Yükleme Operasyonu'], ['discharging_operation', 'Tahliye Operasyonu'], ['project_cargo', 'Proje Yükü'], ['bulk_cargo', 'Dökme Yük'], ['container_cargo', 'Konteyner Yükü'], ['breakbulk_cargo', 'Parça Yük'], ['general_cargo', 'Genel Yük'], ['ro_ro', 'Tekerlekli Yük Taşımacılığı (Ro-Ro)'], ['tanker_operations', 'Tanker Operasyonları']];
 const PORT_CALL_EVENTS: [string, string][] = [
   ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
   ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],

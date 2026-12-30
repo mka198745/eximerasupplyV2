@@ -19,12 +19,13 @@ import {
 import { apiRequest, setStoredAuthToken, clearStoredAuthToken } from '../../utils/databaseState';
 import { cn } from '../../utils/cn';
 import { SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
-import { newShipQuotationTransport, validateShipQuotationTransport, shipTransportLabel, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
+import { newShipQuotationTransport, validateShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportForm, ShipQuotationTransportSummary } from './ShipQuotationTransport';
+import { ShipRfqRequestSummary, type ShipRfqRequestData } from './ShipRfqRequestSummary';
 
 interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
-interface RfqDetail {
+interface RfqDetail extends ShipRfqRequestData {
   id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; description: string | null; status: string;
   vessel: { name: string | null; imo: string | null; mmsi: string | null; type: string | null; flag: string | null; loa: number | null; beam: number | null; draft: number | null; gt: number | null; dwt: number | null; callSign: string | null };
   routing?: Partial<ShipQuotationTransport>;
@@ -483,34 +484,14 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
     const q = detail.myQuote;
     return (
       <div className="space-y-5">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3 min-w-0">
           <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-bold">← Geri</button>
-          <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{detail.rfqNo}</h1>
+          <h1 className="min-w-0 break-words text-xl font-extrabold text-slate-900 tracking-tight">{detail.rfqNo}</h1>
           <span className={cn('text-xs font-bold px-2.5 py-1 rounded-full border', statusTone(detail.status))}>{RFQ_STATUS_LABELS[detail.status] || detail.status}</span>
         </div>
         {detailBusy && <p className="text-sm text-slate-500">Yükleniyor…</p>}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 lg:p-6 space-y-4">
-          <h2 className="text-sm font-bold text-slate-900 uppercase tracking-wider">{detail.title}</h2>
-          <dl className="grid grid-cols-2 sm:grid-cols-3 gap-x-8 gap-y-3 text-sm">
-            <div><dt className="text-slate-500">Operasyon Tipi</dt><dd className="font-semibold text-slate-900">{detail.opType || '—'}</dd></div>
-            <div><dt className="text-slate-500">Yön</dt><dd className="font-semibold text-slate-900">{detail.direction === 'import' ? 'İthalat' : detail.direction === 'transit' ? 'Transit' : 'İhracat'}</dd></div>
-            <div><dt className="text-slate-500">Son Teklif</dt><dd className="font-semibold text-slate-900">{fmtDay(detail.deadline)}</dd></div>
-            <div><dt className="text-slate-500">Para Birimi</dt><dd className="font-semibold text-slate-900">{detail.currency}</dd></div>
-            <div className="sm:col-span-2"><dt className="text-slate-500">EXIMERA Talep Bilgileri — Yükleme Ülkesi / Teslim Şekli / Yükleme Adresi</dt><dd className="font-semibold text-slate-900 whitespace-pre-wrap break-words">{detail.routing?.loadingCountry ? shipTransportLabel('loadingCountry', detail.routing.loadingCountry) : '—'} / {detail.routing?.incoterm || '—'} / {detail.routing?.loadingAddress || '—'}</dd></div>
-            <div><dt className="text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900">{detail.vessel.name || '—'} {detail.vessel.imo ? `(IMO ${detail.vessel.imo})` : ''}</dd></div>
-            <div><dt className="text-slate-500">Tip/Bayrak</dt><dd className="font-semibold text-slate-900">{detail.vessel.type || '—'} / {detail.vessel.flag || '—'}</dd></div>
-            <div><dt className="text-slate-500">LOA / Beam / Draft</dt><dd className="font-semibold text-slate-900">{detail.vessel.loa ?? '—'} / {detail.vessel.beam ?? '—'} / {detail.vessel.draft ?? '—'}</dd></div>
-            <div><dt className="text-slate-500">GT / DWT</dt><dd className="font-semibold text-slate-900">{detail.vessel.gt ?? '—'} / {detail.vessel.dwt ?? '—'}</dd></div>
-            <div><dt className="text-slate-500">Liman</dt><dd className="font-semibold text-slate-900">{detail.port.name || '—'}, {detail.port.country || '—'}</dd></div>
-            <div><dt className="text-slate-500">Terminal / Berth</dt><dd className="font-semibold text-slate-900">{detail.port.terminal || '—'} / {detail.port.berth || '—'}</dd></div>
-            <div><dt className="text-slate-500">ETA / ETD</dt><dd className="font-semibold text-slate-900">{detail.port.eta || '—'} / {detail.port.etd || '—'}</dd></div>
-            <div><dt className="text-slate-500">Önceki/Sonraki Liman</dt><dd className="font-semibold text-slate-900">{detail.port.prevPort || '—'} → {detail.port.nextPort || '—'}</dd></div>
-            <div><dt className="text-slate-500">Yük</dt><dd className="font-semibold text-slate-900">{detail.cargo.description || '—'}</dd></div>
-            <div><dt className="text-slate-500">Miktar</dt><dd className="font-semibold text-slate-900">{detail.cargo.quantity ?? '—'} {detail.cargo.unit || ''}</dd></div>
-            <div><dt className="text-slate-500">Tehlikeli Yük</dt><dd className="font-semibold text-slate-900">{detail.cargo.dangerousGoods ? `Evet (IMO ${detail.cargo.imoClass || '?'})` : 'Hayır'}</dd></div>
-          </dl>
-          {detail.description && <p className="text-sm text-slate-600 whitespace-pre-wrap"><span className="font-bold">EXIMERA açıklaması:</span> {detail.description}</p>}
-          {detail.attachmentsNote && <p className="text-xs text-slate-500"><span className="font-bold">Ekler:</span> {detail.attachmentsNote}</p>}
+        <div className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 lg:p-6 space-y-4">
+          <ShipRfqRequestSummary detail={detail} />
           {(detail.documents || []).length > 0 && (
             <div className="rounded-xl border border-teal-200 bg-teal-50/40 overflow-hidden">
               <div className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-teal-700">RFQ Belgeleri ({(detail.documents || []).length})</div>
@@ -529,17 +510,7 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
             </div>
           )}
           <PortalMessagesCard context="rfq" contextId={detail.id} flash={flash} />
-          <div className="rounded-xl border border-slate-200 overflow-hidden">
-            <table className="w-full text-sm">
-              <thead><tr className="bg-slate-50 text-left text-xs font-bold uppercase tracking-wider text-slate-500"><th className="px-4 py-2">Hizmet</th><th className="px-4 py-2">Açıklama</th><th className="px-4 py-2">Miktar</th><th className="px-4 py-2">Zorunlu</th></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {detail.services.length === 0 ? <tr><td colSpan={4} className="px-4 py-3 text-slate-400">Talep edilen hizmet listesi girilmemiş.</td></tr> :
-                  detail.services.map((sv, i) => (
-                    <tr key={i}><td className="px-4 py-2 font-semibold text-slate-900">{SERVICE_LABELS[sv.serviceKey] || sv.serviceKey}</td><td className="px-4 py-2 text-slate-600">{sv.description || '—'}</td><td className="px-4 py-2 text-slate-600">{sv.quantity ?? '—'} {sv.unit || ''}</td><td className="px-4 py-2">{sv.required ? <Check size={14} className="text-emerald-600" /> : <span className="text-slate-400 text-xs">opsiyonel</span>}</td></tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
+
         </div>
 
         {q && <div className="rounded-lg border border-slate-200 p-3"><h4 className="mb-2 text-xs font-bold text-slate-700">Teklifinizdeki Gemi ve Liman Planı</h4><ShipQuotationTransportSummary value={q.transportPlan} /></div>}

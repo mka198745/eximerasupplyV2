@@ -958,6 +958,96 @@ try {
   console.log(
     "PASS ship reservations foundation: internal-only GET 401/403; accepted RFQ + winning quote only; loser/pending/deleted excluded; RFQ plan explicitly separate from null agency booking; no private quote/customer fields; search/pagination + literal escaping; 0 writes/audit changes. TEST ONLY fixture states, no award action.",
   );
+  // TEST ONLY complete current admin form -> assigned agency detail contract.
+  const visibleInput = {
+    title: "TEST ONLY agency-visible admin request",
+    priority: "urgent",
+    direction: "transit",
+    opType: "transit_port_agency",
+    currency: "EUR",
+    requestDate: "2028-02-29",
+    deadline: "2028-03-15",
+    description: "TEST ONLY public explanation\nSecond line",
+    containerType: "40_hc",
+    containerCount: 3,
+    containerFeatures: ["ventilation", "food_grade", "genset"],
+    loadingCountry: "TR",
+    incoterm: "FOB",
+    loadingAddress: "TEST ONLY loading address\nSecond line",
+    cargoDesc: "TEST ONLY cargo",
+    hsCode: "TEST ONLY HS",
+    quantity: 12,
+    unit: "TEST UNIT",
+    packageType: "TEST ONLY packages",
+    dangerousGoods: true,
+    imoClass: "TEST ONLY IMO CLASS",
+    specialHandling: "TEST ONLY handling",
+    attachmentsNote: "TEST ONLY attachments note",
+    customer: "TEST_ONLY_INTERNAL_CUSTOMER_NEVER_EXPOSE",
+    services: RFQ_REQUEST_SERVICES.map(([serviceKey], index) => ({
+      serviceKey,
+      quantity: index + 1,
+      unit: "TEST UNIT " + index,
+      description: "TEST ONLY service " + index,
+      required: index % 2 === 0,
+    })),
+  };
+  const visibleCreated = await request(
+    "/rfqs",
+    "POST",
+    visibleInput,
+    "admin",
+    201,
+  );
+  const visiblePath = "/rfqs/" + visibleCreated.id;
+  await request(visiblePath, "GET", undefined, "none", 401);
+  await request(visiblePath, "GET", undefined, "agency", 404);
+  ship.db
+    .prepare(
+      "INSERT INTO ship_rfq_agencies(id,rfq_id,agency_id,created_at) VALUES(?,?,?,?)",
+    )
+    .run("TEST_ONLY_VISIBLE_ASSIGNMENT", visibleCreated.id, "agency-test", now);
+  const visibleAdmin = await request(visiblePath);
+  const visibleAgency = await request(visiblePath, "GET", undefined, "agency");
+  for (const key of [
+    "title",
+    "priority",
+    "direction",
+    "opType",
+    "currency",
+    "requestDate",
+    "deadline",
+    "description",
+    "containerType",
+    "containerCount",
+    "containerFeatures",
+    "routing",
+    "cargo",
+    "services",
+    "attachmentsNote",
+  ])
+    assert.deepEqual(
+      visibleAgency[key],
+      visibleAdmin[key],
+      key + " travels unchanged to the assigned agency",
+    );
+  assert.equal(visibleAdmin.customer, visibleInput.customer);
+  assert(!Object.hasOwn(visibleAgency, "customer"));
+  assert(!Object.hasOwn(visibleAgency, "quotations"));
+  assert(!JSON.stringify(visibleAgency).includes(visibleInput.customer));
+  await request(
+    visiblePath,
+    "PATCH",
+    { title: "TEST ONLY forbidden agency edit" },
+    "agency",
+    403,
+  );
+  ship.db
+    .prepare("DELETE FROM ship_rfq_agencies WHERE id=?")
+    .run("TEST_ONLY_VISIBLE_ASSIGNMENT");
+  console.log(
+    "PASS complete admin RFQ visibility: all shareable general/container/routing/cargo/service/note fields match assigned agency GET; private customer and competitor/internal fields excluded; unauthenticated 401, unassigned 404, agency RFQ write 403. TEST ONLY temporary DB.",
+  );
   const legacyDetail = await request("/rfqs/legacy-test");
   assert(
     SHIP_RFQ_ROUTE_FIELDS.every(([key]) => legacyDetail.routing[key] === null),

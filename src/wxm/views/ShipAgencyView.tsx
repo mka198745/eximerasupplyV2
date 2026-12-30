@@ -37,7 +37,7 @@ const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
   ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
 ];
-const OP_TYPES: [string, string][] = [['import_port_agency', 'Import Port Agency'], ['export_port_agency', 'Export Port Agency'], ['transit_port_agency', 'Transit Port Agency'], ['vessel_husbandry', 'Vessel Husbandry'], ['loading_operation', 'Loading Operation'], ['discharging_operation', 'Discharging Operation'], ['project_cargo', 'Project Cargo'], ['bulk_cargo', 'Bulk Cargo'], ['container_cargo', 'Container Cargo'], ['breakbulk_cargo', 'Breakbulk Cargo'], ['general_cargo', 'General Cargo'], ['ro_ro', 'Ro-Ro'], ['tanker_operations', 'Tanker Operations']];
+const OP_TYPES: [string, string][] = [['import_port_agency', 'İthalat Liman Acenteliği'], ['export_port_agency', 'İhracat Liman Acenteliği'], ['transit_port_agency', 'Transit Liman Acenteliği'], ['vessel_husbandry', 'Gemi Destek ve İkmal Hizmetleri'], ['loading_operation', 'Yükleme Operasyonu'], ['discharging_operation', 'Tahliye Operasyonu'], ['project_cargo', 'Proje Yükü'], ['bulk_cargo', 'Dökme Yük'], ['container_cargo', 'Konteyner Yükü'], ['breakbulk_cargo', 'Parça Yük'], ['general_cargo', 'Genel Yük'], ['ro_ro', 'Tekerlekli Yük Taşımacılığı (Ro-Ro)'], ['tanker_operations', 'Tanker Operasyonları']];
 const PORT_CALL_EVENTS: [string, string][] = [
   ['nor_tendered', 'NOR Verildi'], ['nor_accepted', 'NOR Kabul'], ['pilot_on_board', 'Pilot Gemiye Geldi'],
   ['first_line', 'İlk Halat'], ['all_fast', 'Tam Bağlandı (All Fast)'], ['gangway_down', 'İskele İndi'],
@@ -595,15 +595,15 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">C. Gemi Bilgileri</div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-          <label className="sm:col-span-2"><span className={lbl}>Vessel Name</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>IMO</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Vessel Type</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Flag</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>LOA</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Beam</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Draft</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>GT</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>DWT</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
+          <label className="sm:col-span-2"><span className={lbl}>Gemi Adı</span><input value={form.vesselName} onChange={e => setForm({ ...form, vesselName: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>IMO Numarası</span><input value={form.imo} onChange={e => setForm({ ...form, imo: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Gemi Tipi</span><input value={form.vesselType} onChange={e => setForm({ ...form, vesselType: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Bayrak</span><input value={form.flag} onChange={e => setForm({ ...form, flag: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Tam Boy (LOA)</span><input value={form.loa} onChange={e => setForm({ ...form, loa: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Genişlik</span><input value={form.beam} onChange={e => setForm({ ...form, beam: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Su Çekimi</span><input value={form.draft} onChange={e => setForm({ ...form, draft: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Gros Tonaj (GT)</span><input value={form.gt} onChange={e => setForm({ ...form, gt: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Taşıma Kapasitesi (DWT)</span><input value={form.dwt} onChange={e => setForm({ ...form, dwt: e.target.value })} className={inp} /></label>
         </div>
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
@@ -629,16 +629,16 @@ function NewRfqForm({ record, onCancel, onDone, flash }: { record?: RfqEditData;
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">
         <div className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">E. Yük Bilgileri</div>
         <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-          <label className="sm:col-span-2"><span className={lbl}>Cargo Description</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Commodity</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>HS Code</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Quantity</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Unit</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Weight</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
-          <label><span className={lbl}>Package Type</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
+          <label className="sm:col-span-2"><span className={lbl}>Yük Açıklaması</span><input value={form.cargoDesc} onChange={e => setForm({ ...form, cargoDesc: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Emtia</span><input value={form.commodity} onChange={e => setForm({ ...form, commodity: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Armonize Sistem Kodu (HS Kodu)</span><input value={form.hsCode} onChange={e => setForm({ ...form, hsCode: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Miktar</span><input value={form.quantity} onChange={e => setForm({ ...form, quantity: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Birim</span><input value={form.unit} onChange={e => setForm({ ...form, unit: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Ağırlık</span><input value={form.weight} onChange={e => setForm({ ...form, weight: e.target.value })} className={inp} /></label>
+          <label><span className={lbl}>Ambalaj Türü</span><input value={form.packageType} onChange={e => setForm({ ...form, packageType: e.target.value })} className={inp} /></label>
           <label className="flex items-center gap-2 pt-5"><input type="checkbox" checked={form.dangerousGoods} onChange={e => setForm({ ...form, dangerousGoods: e.target.checked })} /> <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Tehlikeli Yük (DG)</span></label>
-          {form.dangerousGoods && <label><span className={lbl}>IMO Class</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}
-          <label className="sm:col-span-4"><span className={lbl}>Special Handling Requirements</span><textarea value={form.specialHandling} onChange={e => setForm({ ...form, specialHandling: e.target.value })} rows={2} className={inp} /></label>
+          {form.dangerousGoods && <label><span className={lbl}>IMO Sınıfı</span><input value={form.imoClass} onChange={e => setForm({ ...form, imoClass: e.target.value })} className={inp} /></label>}
+          <label className="sm:col-span-4"><span className={lbl}>Özel Elleçleme Gereksinimleri</span><textarea value={form.specialHandling} onChange={e => setForm({ ...form, specialHandling: e.target.value })} rows={2} className={inp} /></label>
         </div>
       </div>
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3">

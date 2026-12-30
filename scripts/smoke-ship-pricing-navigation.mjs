@@ -291,6 +291,79 @@ try {
     true,
     "Deselecting one feature preserves others",
   );
+  // TEST ONLY: Turkish labels must preserve the existing operation keys/payload.
+  const operationOptions = [
+    ["import_port_agency", "İthalat Liman Acenteliği"],
+    ["export_port_agency", "İhracat Liman Acenteliği"],
+    ["transit_port_agency", "Transit Liman Acenteliği"],
+    ["vessel_husbandry", "Gemi Destek ve İkmal Hizmetleri"],
+    ["loading_operation", "Yükleme Operasyonu"],
+    ["discharging_operation", "Tahliye Operasyonu"],
+    ["project_cargo", "Proje Yükü"],
+    ["bulk_cargo", "Dökme Yük"],
+    ["container_cargo", "Konteyner Yükü"],
+    ["breakbulk_cargo", "Parça Yük"],
+    ["general_cargo", "Genel Yük"],
+    ["ro_ro", "Tekerlekli Yük Taşımacılığı (Ro-Ro)"],
+    ["tanker_operations", "Tanker Operasyonları"],
+  ];
+  const operationType = createSection.getByRole("combobox", {
+    name: "Operasyon Tipi",
+    exact: true,
+  });
+  assert.deepEqual(
+    await operationType
+      .locator("option")
+      .evaluateAll((options) => options.map((o) => [o.value, o.textContent])),
+    operationOptions,
+  );
+  assert.equal(await operationType.inputValue(), "export_port_agency");
+  for (const [key, label] of operationOptions) {
+    await operationType.selectOption({ label });
+    assert.equal(await operationType.inputValue(), key);
+  }
+  await operationType.selectOption({ label: "İhracat Liman Acenteliği" });
+  const translatedFields = [
+    ["Gemi Adı", "vesselName", "TEST ONLY GEMİ"],
+    ["IMO Numarası", "imo", "TEST ONLY IMO"],
+    ["Gemi Tipi", "vesselType", "TEST ONLY Dökme yük gemisi"],
+    ["Bayrak", "flag", "TEST ONLY Türkiye"],
+    ["Tam Boy (LOA)", "loa", "100"],
+    ["Genişlik", "beam", "20"],
+    ["Su Çekimi", "draft", "5"],
+    ["Gros Tonaj (GT)", "gt", "1000"],
+    ["Taşıma Kapasitesi (DWT)", "dwt", "2000"],
+    ["Yük Açıklaması", "cargoDesc", "TEST ONLY Yük"],
+    ["Emtia", "commodity", "TEST ONLY Emtia"],
+    ["Armonize Sistem Kodu (HS Kodu)", "hsCode", "TEST ONLY HS"],
+    ["Miktar", "quantity", "10"],
+    ["Birim", "unit", "ton"],
+    ["Ağırlık", "weight", "10"],
+    ["Ambalaj Türü", "packageType", "TEST ONLY Çuval"],
+    ["IMO Sınıfı", "imoClass", "TEST ONLY SINIF"],
+    ["Özel Elleçleme Gereksinimleri", "specialHandling", "TEST ONLY Elleçleme"],
+  ];
+  const dangerousGoods = createSection.getByRole("checkbox", {
+    name: "Tehlikeli Yük (DG)",
+    exact: true,
+  });
+  assert.equal(
+    await createSection.getByLabel("IMO Sınıfı", { exact: true }).count(),
+    0,
+  );
+  await dangerousGoods.check();
+  for (const [label, , value] of translatedFields)
+    await createSection.getByLabel(label, { exact: true }).fill(value);
+  await dangerousGoods.uncheck();
+  assert.equal(
+    await createSection.getByLabel("IMO Sınıfı", { exact: true }).count(),
+    0,
+  );
+  await dangerousGoods.check();
+  assert.equal(
+    await createSection.getByLabel("IMO Sınıfı", { exact: true }).inputValue(),
+    "TEST ONLY SINIF",
+  );
   const routingGroup = page.getByRole("group", {
     name: "D. Liman Bilgileri",
     exact: true,
@@ -445,6 +518,15 @@ try {
     assert.equal(await containerType.inputValue(), "40_hc");
     assert.equal(await containerCount.inputValue(), "3");
     for (const field of [
+      operationType,
+      ...translatedFields.map(([label]) =>
+        createSection
+          .locator("label")
+          .filter({
+            has: page.locator("span").getByText(label, { exact: true }),
+          })
+          .locator("input,textarea"),
+      ),
       deadlineField,
       containerType,
       containerCount,
@@ -503,6 +585,10 @@ try {
     })
     .waitFor();
   assert.equal(captured.length, 1);
+  assert.equal(captured[0].opType, "export_port_agency");
+  assert.equal(captured[0].dangerousGoods, true);
+  for (const [, key, value] of translatedFields)
+    assert.equal(captured[0][key], value, key + " unchanged by localization");
   assert.equal(captured[0].deadline, "2024-03-15");
   assert.equal(captured[0].requestDate, "2024-02-29");
   assert.equal(captured[0].containerType, "40_hc");

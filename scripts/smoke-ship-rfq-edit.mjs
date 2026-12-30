@@ -265,7 +265,7 @@ try {
     original.deadline,
   );
   assert.equal(
-    await page.getByLabel("Vessel Name", { exact: true }).inputValue(),
+    await page.getByLabel("Gemi Adı", { exact: true }).inputValue(),
     original.vessel.name,
   );
   assert.equal(

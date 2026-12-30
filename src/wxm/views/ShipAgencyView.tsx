@@ -7,6 +7,8 @@
  * ve faaliyet günlüğü. Acente izolasyonu backend'de zorlanır — bu yüzey tüm
  * acenteleri görür; acente yüzeyi (ShipAgencyPortal) yalnız kendi verisini.
  */
+import { ShipOperationOverview } from '../../components/portal/ShipOperationOverview';
+import { SHIP_OPERATION_STATUS_LABELS as OP_STATUS_LABELS, SHIP_OPERATION_HIDDEN_STAGES as ADMIN_OP_REMOVED_STATUSES, SHIP_OPERATION_STATUS_OPTIONS as ADMIN_OP_STATUS_OPTIONS } from '../../shared/shipOperations';
 import { isShipRfqActive } from '../../shared/shipRfqComparison';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import {
@@ -38,10 +40,6 @@ interface OpDetail extends OpRow { opType: string | null; direction: string | nu
 interface AuditEntry { id: string; action: string; agencyName: string | null; actor: string; payload: Record<string, unknown>; createdAt: string }
 
 const RFQ_STATUS_LABELS: Record<string, string> = { draft: 'Taslak', published: 'Yayınlandı', sent: 'Gönderildi', viewed: 'Görüntülendi', in_preparation: 'Teklif Hazırlanıyor', quoted: 'Teklif Verildi', partially_quoted: 'Kısmi Teklif', expired: 'Süresi Doldu', under_evaluation: 'Değerlendiriliyor', awarded: 'Seçildi', rejected: 'Reddedildi', cancelled: 'İptal Edildi' };
-const OP_STATUS_LABELS: Record<string, string> = { created: 'Oluşturuldu', agency_assigned: 'Acente Atandı', pre_arrival: 'Pre-Arrival', documents_pending: 'Belgeler Bekleniyor', pre_arrival_completed: 'Pre-Arrival Tamam', arrival: 'Gemi Varışı', pilot_boarding: 'Kılavuz/Rıhtım', berthing: 'Yanaşma', cargo_started: 'Yük Başladı', cargo_completed: 'Yük Bitti', documentation_completed: 'Dokümantasyon Tamam', unberthing: 'Sözme', departure: 'Ayrılış', final_accounts: 'Final Hesaplar', settlement: 'Mutabakat', closed: 'Kapandı', cancelled: 'İptal' };
-// Admin detail actions only; labels above still render historical stages/timeline.
-const ADMIN_OP_REMOVED_STATUSES = new Set(['pre_arrival', 'pre_arrival_completed', 'arrival', 'pilot_boarding', 'berthing', 'unberthing']);
-const ADMIN_OP_STATUS_OPTIONS = Object.entries(OP_STATUS_LABELS).filter(([status]) => !ADMIN_OP_REMOVED_STATUSES.has(status));
 const SHIP_ROLES: [string, string][] = [
   ['ship_agency_admin', 'Acente Yöneticisi'], ['ship_agency_ops', 'Operasyon Müdürü'], ['ship_agency_pricing', 'Fiyatlandırma'],
   ['ship_agency_docs', 'Dokümantasyon'], ['ship_agency_finance', 'Finans'], ['ship_agency_cs', 'Müşteri Temsilcisi'],
@@ -1657,42 +1655,9 @@ function OpsTab({ flash }: { flash: (m: string, err?: boolean) => void }) {
     finally { setBusy(false); }
   };
   if (detail) {
-    const visibleStages = (detail.stages || []).filter(status => !ADMIN_OP_REMOVED_STATUSES.has(status));
     return (
       <section aria-label="Operasyon detayı" className="space-y-4">
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">1. Operasyon Özeti</h4>
-          <div className="flex flex-wrap items-center gap-3">
-            <button onClick={() => setDetail(null)} className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-bold">← Geri</button>
-            <h3 className="font-mono font-bold text-lg text-slate-900 dark:text-slate-100">{detail.opNo}</h3>
-            <span className={cn('px-2 py-0.5 rounded-full border text-[11px] font-bold', statusTone(detail.status))}>{OP_STATUS_LABELS[detail.status] || detail.status}</span>
-            <span className="ml-auto text-xs text-slate-500">{detail.agencyName}{detail.customer ? ` · Müşteri: ${detail.customer}` : ''}</span>
-          </div>
-        </div>
-        <div className="space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">2. Operasyon Aşamaları</h4>
-          {visibleStages.length > 0 ? <div aria-label="Operasyon aşamaları" className="flex flex-wrap items-center gap-1.5">
-            {visibleStages.map(st => (
-              <span key={st} className={cn('text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap',
-                st === detail.status ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-slate-400 border-slate-200 dark:bg-slate-950 dark:border-slate-800')}>
-                {OP_STATUS_LABELS[st] || st}
-              </span>
-            ))}
-          </div> : <p className="text-xs text-slate-400">Gösterilecek operasyon aşaması yok.</p>}
-        </div>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 p-4 space-y-3">
-          <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">3. Operasyon Bilgileri</h4>
-          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3 text-sm">
-            <div><dt className="text-xs text-slate-500">Gemi</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.vesselName || '—'} {detail.imo ? `(IMO ${detail.imo})` : ''}</dd></div>
-            <div><dt className="text-xs text-slate-500">Liman</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.portName || '—'}, {detail.portCountry || ''}</dd></div>
-            <div><dt className="text-xs text-slate-500">ETA/ETB/ETD</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.eta || '—'} / {detail.etb || '—'} / {detail.etd || '—'}</dd></div>
-            <div><dt className="text-xs text-slate-500">ATA/ATB/ATD</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.ata || '—'} / {detail.atb || '—'} / {detail.atd || '—'}</dd></div>
-            <div><dt className="text-xs text-slate-500">Yük</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.cargoDesc || '—'}</dd></div>
-            <div><dt className="text-xs text-slate-500">Miktar</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{detail.quantity ?? '—'} {detail.unit || ''}</dd></div>
-            <div><dt className="text-xs text-slate-500">Seçilen Tutar</dt><dd className="font-semibold text-slate-900 dark:text-slate-100">{fmtMoney(detail.awardedTotal, detail.awardedCurrency)}</dd></div>
-            <div><dt className="text-xs text-slate-500">Acente Notu</dt><dd className="font-semibold text-slate-900 dark:text-slate-100 whitespace-pre-wrap">{detail.agencyNotes || '—'}</dd></div>
-          </dl>
-        </div>
+        <ShipOperationOverview detail={detail} agencyName={detail.agencyName} customer={detail.customer} onBack={() => setDetail(null)} />
         <div className="rounded-2xl border border-blue-200 dark:border-blue-500/20 bg-blue-50/40 dark:bg-blue-500/10 p-4 space-y-3">
           <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">4. İç Birim Yönetimi</h4>
           <div className="flex flex-wrap items-center gap-2">

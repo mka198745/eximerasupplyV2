@@ -56,3 +56,7 @@ Detay ekranının bütün ana alanları sabit sıralı başlıklarla numaraland�
 Aşama verisi boş/eksik veya yalnız kaldırılan altı öğeden oluşuyorsa 2. bölümde “Gösterilecek operasyon aşaması yok.” görünür; sonraki bölüm numaraları kaymaz. Mevcut bilgi alanlarının etiketleri, form işlevleri, API ve DB değişmez. Detay bütünü erişilebilir `Operasyon detayı` bölgesiyle etiketlendi; özet satırı dar ekranda sarılabilir.
 
 Güncellenmiş `smoke-ship-operation-detail.mjs`, yedi başlığın sırası/metni, mevcut alan etiketlerinin değişmemesi, altı üst aşamanın yokluğu, kalan aşamaların korunması, boş/eksik/yalnız kaldırılan aşamalar, değişmeyen tarihî durum ve Timeline ile önceki durum/not/görev/belge kontrollerini 1440/768/390 ve koyu temada doğrular. Build, TypeScript ve diff kontrolleri de başarılıdır. Yalnız TEST ONLY tarayıcı fixture'ları kullanıldı; gerçek operasyon değiştirilmedi ve canlıya dağıtım yapılmadı.
+
+## Acente ekranı uyumu
+
+Sonraki adımda acentenin Operasyonlarım ekranı da bu düzene eşitlendi; ilk üç bölüm ve durum sunumu ortak bileşen/kataloğa taşındı. Adminin iç yönetim yetkileri ve özel bilgileri acenteye açılmadı. Ayrıntılar: [Operasyonlarım — Admin Uyumu](GEMI-ACENTESI-OPERASYONLARIM-ADMIN-UYUMU.md).

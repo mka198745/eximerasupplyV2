@@ -512,6 +512,48 @@ try {
     .prepare("SELECT * FROM ship_operations WHERE quotation_id=?")
     .get(rev.id);
   assert.equal(op.vessel_name, "TEST ONLY A REVISION");
+  // TEST ONLY operation parity uses existing agency-scoped APIs, never internal fields.
+  await request('/operations/'+op.id+'/notes','PATCH',{internalNotes:'TEST ONLY PRIVATE OP NOTE'},'admin');
+  const internalTask = await request('/operations/'+op.id+'/tasks','POST',{title:'TEST ONLY INTERNAL TASK',assignedRole:'internal'},'admin',201);
+  const agencyTask = await request('/operations/'+op.id+'/tasks','POST',{title:'TEST ONLY AGENCY TASK',assignedRole:'agency'},'admin',201);
+  const agencyOperation = await request('/operations/'+op.id,'GET',undefined,'agency');
+  assert.equal(agencyOperation.opNo,op.op_no);
+  assert.equal(agencyOperation.awardedTotal,op.awarded_total);
+  assert(!Object.hasOwn(agencyOperation,'internalNotes'));
+  assert(!Object.hasOwn(agencyOperation,'customer'));
+  assert(!JSON.stringify(agencyOperation).includes('TEST ONLY PRIVATE OP NOTE'));
+  assert(!JSON.stringify(agencyOperation).includes('TEST ONLY INTERNAL TASK'));
+  assert.deepEqual(agencyOperation.tasks.map(t=>t.id),[agencyTask.id]);
+  const adminOperation=await request('/operations/'+op.id);
+  assert.equal(adminOperation.internalNotes,'TEST ONLY PRIVATE OP NOTE');
+  assert(adminOperation.tasks.some(t=>t.id===internalTask.id));
+  for(const [path,method,data,status] of [
+    ['/operations/'+op.id,'GET',undefined,404],
+    ['/operations/'+op.id+'/status','PATCH',{status:'cargo_started'},404],
+    ['/operations/'+op.id+'/schedule','PATCH',{eta:'2028-07-01'},404],
+    ['/operations/'+op.id+'/notes','PATCH',{agencyNotes:'TEST ONLY BAD'},404],
+    ['/tasks/'+agencyTask.id,'PATCH',{status:'done'},404],
+  ]) await request(path,method,data,'agencyB',status);
+  assert(!(await request('/operations','GET',undefined,'agencyB')).operations.some(o=>o.id===op.id));
+  await request('/operations/'+op.id+'/notes','PATCH',{internalNotes:'TEST ONLY NOT ALLOWED'},'agency',403);
+  await request('/operations/'+op.id+'/status','PATCH',{status:'closed'},'agency',403);
+  await request('/operations/'+op.id+'/status','PATCH',{status:'cargo_started'},'docs',403);
+  await request('/operations/'+op.id+'/schedule','PATCH',{eta:'2028-07-01'},'docs',403);
+  await request('/tasks/'+agencyTask.id,'PATCH',{status:'done'},'docs',403);
+  await request('/tasks/'+internalTask.id,'PATCH',{status:'done'},'agency',403);
+  await request('/operations/'+op.id+'/tasks','POST',{title:'TEST ONLY forbidden creation'},'agency',403);
+  await request('/operations/'+op.id+'/requirements','POST',{category:'vessel_documents'},'agency',403);
+  const beforeAgencyStatus=await request('/operations/'+op.id,'GET',undefined,'agency');
+  await request('/operations/'+op.id+'/status','PATCH',{status:'cargo_started',note:'TEST ONLY agency update'},'agency');
+  await request('/operations/'+op.id+'/notes','PATCH',{agencyNotes:'TEST ONLY saved agency note'},'agency');
+  await request('/operations/'+op.id+'/schedule','PATCH',{etb:'2028-06-01T12:00'},'agency');
+  await request('/tasks/'+agencyTask.id,'PATCH',{status:'done'},'agency');
+  const afterAgencyStatus=await request('/operations/'+op.id,'GET',undefined,'agency');
+  assert.equal(afterAgencyStatus.status,'cargo_started');
+  assert.equal(afterAgencyStatus.agencyNotes,'TEST ONLY saved agency note');
+  assert.equal(afterAgencyStatus.etb,'2028-06-01T12:00');
+  assert.equal(afterAgencyStatus.awardedTotal,beforeAgencyStatus.awardedTotal);
+
   const accepted = (await request("/rfqs/" + rfq.id)).quotations.find(
     (q) => q.id === rev.id,
   );
@@ -678,7 +720,7 @@ try {
     "agency",
   );
   console.log(
-    "PASS TEST ONLY isolated quote transport: revision request authorization/tenant-specific notification and audit/duplicate suppression/rollback/immutable snapshot/latest revision guards; active comparison before pagination including 55 closed RFQs and date-only deadline boundary; commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
+    "PASS TEST ONLY isolated quote transport: operation agency scoping, admin-only note/customer/task privacy, read-only role and internal-action denials, permitted status/schedule/note/task persistence; revision request authorization/tenant-specific notification and audit/duplicate suppression/rollback/immutable snapshot/latest revision guards; active comparison before pagination including 55 closed RFQs and date-only deadline boundary; commercial validity/payment create/read/partial edit/revision/award persistence and invalid inputs zero writes; legacy terms preserved; additive/idempotent legacy migration; all legacy + new voyageNumber/buildYear fields persist/read; per-agency isolation including private item text; internal comparison with exact per-quote item mapping and empty legacy array; invalid types/numbers/dates/lengths/country-port pairs reject with zero writes; permissions; draft pricing reload; partial edits preserve prices and omitted fields; revision copy/immutability; explicit internal award uses winning plan for operation; reservations distinguish quote proposal from confirmed booking; legacy clients compatible; flat prices/zero/decimal totals and additive blank fields verified. MySQL runtime not tested.",
   );
 } finally {
   if (server) await new Promise((r) => server.close(r));

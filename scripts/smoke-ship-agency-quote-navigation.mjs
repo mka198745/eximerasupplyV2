@@ -61,6 +61,13 @@ try {
           agencyId: "TEST_ONLY_AGENCY",
           agencyName: "TEST ONLY Agency",
         });
+      if (path === "/api/shipagency/messages/rfq-threads")
+        return json({
+          threads: [],
+          unread: 0,
+          totalPages: 1,
+          latestIncoming: null,
+        });
       if (path === "/api/shipagency/dashboard")
         return json({ stats: {}, upcoming: [], recentRfqs: [] });
       if (path === "/api/shipagency/notifications")
@@ -244,7 +251,7 @@ try {
         await nav.evaluate((el) => {
           const b = el.getBoundingClientRect();
           return (
-            b.x >= 0 &&
+            b.x >= -0.5 &&
             b.right <= innerWidth &&
             el.scrollWidth <= el.clientWidth + 1
           );

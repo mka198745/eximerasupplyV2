@@ -1,5 +1,7 @@
 # Acente RFQ detayında admin talep bilgilerinin görünürlüğü
 
+> Sonraki güncelleme: RFQ mesajları header sohbet merkezine taşındı; teklif formundaki yedi mükerrer liman/adres girişi kaldırıldı. Güncel akış ve API sözleşmesi: [Header RFQ Mesajları](GEMI-ACENTESI-HEADER-RFQ-MESAJLARI.md).
+
 > Güncel RFQ detay hizalaması, kaldırılan hizmet detayları ve sadeleştirilmiş teklif girişleri (Sefer No / Gemi Yapım Yılı / tek Fiyat) için bkz. [Teklif Formu Sadeleştirmesi](GEMI-ACENTESI-TEKLIF-FORMU-SADELESTIRME.md). Aşağıdaki önceki alan listeleri bu güncellemeyle birlikte değerlendirilmelidir.
 
 ## Kapsam

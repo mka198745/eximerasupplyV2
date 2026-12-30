@@ -1,5 +1,7 @@
 # Gemi Acentesi — RFQ detayı ve teklif formu sadeleştirmesi
 
+> Sonraki güncelleme: RFQ mesajları header sohbet merkezine taşındı; teklif formundaki yedi mükerrer liman/adres girişi kaldırıldı. Güncel akış ve API sözleşmesi: [Header RFQ Mesajları](GEMI-ACENTESI-HEADER-RFQ-MESAJLARI.md).
+
 ## RFQ detayı
 
 Gemi Acentesi → Teklif Yönetimi → RFQ Talepleri → talep detayı:

@@ -145,9 +145,10 @@ export function ShipQuotationTransportForm({
       <p className="text-xs text-slate-500">
         Bu bilgiler yalnız kendi teklifinize kaydedilir ve EXIMERA tarafından
         görülür; ortak talebi veya diğer acentelerin tekliflerini değiştirmez.
-        Ülke/liman seçimleri, teslim şekli ve yükleme adresi talepteki
-        değerlerle başlatılır; değişiklikler teklifinizde ayrıca gösterilir.
-        Kesinleşmiş rezervasyon bildirimi değildir.
+        Ülke, teslim şekli, adres ve liman bilgileri yukarıdaki EXIMERA Talep
+        Bilgileri bölümünde gösterilir; burada tekrar düzenlenmez. Kayıtlı
+        teklif planı korunur. Bu form kesinleşmiş rezervasyon bildirimi
+        değildir.
       </p>
       {(
         [

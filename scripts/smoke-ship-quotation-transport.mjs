@@ -248,57 +248,20 @@ try {
     exact: true,
   });
   await form.waitFor();
-  assert.equal(
-    await form.getByLabel("Yükleme Ülkesi", { exact: true }).inputValue(),
-    "TR",
-  );
-  assert.equal(
-    await form.getByLabel("Teslim Şekli", { exact: true }).inputValue(),
-    "FOB",
-  );
-  assert.equal(
-    await form.getByLabel("Yükleme Adresi", { exact: true }).inputValue(),
-    shared.loadingAddress,
-  );
-  assert.equal(
-    await form.getByLabel("Yükleme Limanı", { exact: true }).inputValue(),
-    "TRMER",
-  );
-  assert.equal(
-    await form.getByLabel("Teslim Ülkesi", { exact: true }).inputValue(),
-    "NL",
-  );
-  assert.equal(
-    await form.getByLabel("Tahliye Limanı", { exact: true }).inputValue(),
-    "NLRTM",
-  );
-  const loadingCountry = form.getByLabel("Yükleme Ülkesi", { exact: true });
-  const loadingPort = form.getByLabel("Yükleme Limanı", { exact: true });
-  const deliveryCountry = form.getByLabel("Teslim Ülkesi", { exact: true });
-  const dischargePort = form.getByLabel("Tahliye Limanı", { exact: true });
-  assert.equal(await loadingCountry.locator("option").count(), 250);
-  await loadingCountry.selectOption("AF");
-  assert.equal(await loadingPort.isDisabled(), true);
-  await loadingCountry.selectOption("TR");
-  await loadingPort.selectOption("TRMER");
-  await deliveryCountry.selectOption("NL");
-  await dischargePort.selectOption("NLRTM");
-  await loadingCountry.selectOption("DE");
-  assert.equal(await loadingPort.inputValue(), "");
-  assert.equal(await dischargePort.inputValue(), "NLRTM");
-  await loadingPort.selectOption("DEHAM");
-  await deliveryCountry.selectOption("TR");
-  assert.equal(await dischargePort.inputValue(), "");
-  assert.equal(await loadingPort.inputValue(), "DEHAM");
-  await deliveryCountry.selectOption("NL");
-  await dischargePort.selectOption("NLRTM");
-  assert(
-    (
-      await loadingPort
-        .locator("option")
-        .evaluateAll((opts) => opts.map((o) => o.value).filter(Boolean))
-    ).every((code) => code.startsWith("DE")),
-  );
+  for (const label of [
+    "Yükleme Ülkesi",
+    "Teslim Şekli",
+    "Yükleme Adresi",
+    "Yükleme Limanı",
+    "Aktarma Limanı",
+    "Teslim Ülkesi",
+    "Tahliye Limanı",
+  ])
+    assert.equal(
+      await form.getByLabel(label, { exact: true }).count(),
+      0,
+      "Removed duplicate " + label,
+    );
   const plan = {
     ...newShipQuotationTransport(),
     vesselName: "TEST ONLY ACENTE GEMİ",
@@ -306,13 +269,7 @@ try {
     voyageNumber: "TEST_ONLY_SEFER_001",
     buildYear: "2020",
     flag: "TEST ONLY Bayrak",
-    loadingCountry: "DE",
-    incoterm: "CIF",
-    loadingAddress: "TEST ONLY agency address",
-    loadingPort: "DEHAM",
-    transshipmentPort: "TEST ONLY Aktarma",
-    deliveryCountry: "NL",
-    dischargePort: "NLRTM",
+    ...shared,
     freeStorageEntry: "2028-02-29T08:30",
     instructionsCutOff: "2028-02-29T10:00",
     customsCutOff: "2028-02-29T11:00",
@@ -469,8 +426,8 @@ try {
     plan.vesselName,
   );
   assert.equal(
-    await form.getByLabel("Yükleme Limanı", { exact: true }).inputValue(),
-    "DEHAM",
+    await form.getByLabel("Yükleme Limanı", { exact: true }).count(),
+    0,
   );
   const beforeCancel = mutations.length;
   await form
@@ -619,7 +576,7 @@ try {
   assert.equal(blocked.length, 0, "No award or unexpected writes");
   assert.deepEqual(errors, []);
   console.log(
-    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; country-filtered ports and independent resets; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
+    "PASS TEST ONLY intercepted browser: agency fills revised vessel/port fields including voyage/build year; removed controls absent; single service price and legacy totals preserved; admin country/port/address defaults synchronized but RFQ unchanged; duplicate routing controls removed; admin routing defaults and hidden legacy agency plan values preserved; 1440/768/390 control fit; year/price validation no request; draft save/reopen incl pricing; errors retain inputs; submission and revision preserve plan; cancel discards edits; admin compares agency-specific plans and reads accepted plan separately from pending confirmed booking; zero JS errors and zero real ship writes.",
   );
 } finally {
   await browser.close();

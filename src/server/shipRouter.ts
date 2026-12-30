@@ -2367,6 +2367,32 @@ async function msgContextAuth(s: ShipSession, db: ReturnType<typeof getShipStore
   return { ok: true, agencyId: String(f.agency_id), refNo: f.fda_no };
 }
 
+/** Header inbox: RFQ conversations only; listing never marks messages as read. */
+shipRouter.get('/messages/rfq-threads', async (req, res) => {
+  const s = res.locals.shipUser as ShipSession;
+  if (s.internal || !s.agencyId) { res.status(403).json({ error: 'Bu mesaj kutusu acente kullanıcıları içindir.' }); return; }
+  const db = getShipStore(), agencyId = s.agencyId;
+  const parsed = pageParams(req);
+  const page = Number.isSafeInteger(parsed.page) && parsed.page <= 1000000 ? parsed.page : 1;
+  const pageSize = Number.isSafeInteger(parsed.pageSize) ? parsed.pageSize : 10;
+  const search = parsed.q.slice(0, 200);
+  const from = `FROM ship_rfqs r JOIN ship_rfq_agencies a ON a.rfq_id=r.id WHERE a.agency_id=? AND r.deleted_at IS NULL`;
+  const filtered = from + (search ? ` AND (r.rfq_no LIKE ? ESCAPE '\\' OR r.title LIKE ? ESCAPE '\\')` : '');
+  const params = [agencyId, ...(search ? [like(search), like(search)] : [])];
+  const total = Number((await db.db.prepare(`SELECT COUNT(*) c ${filtered}`).get(...params) as { c: number }).c);
+  const summaryFrom = `FROM ship_messages m JOIN ship_rfqs r ON r.id=m.context_id JOIN ship_rfq_agencies a ON a.rfq_id=r.id AND a.agency_id=m.agency_id
+    WHERE m.context='rfq' AND m.agency_id=? AND m.deleted_at IS NULL AND r.deleted_at IS NULL AND m.from_side='internal'`;
+  const unread = Number((await db.db.prepare(`SELECT COUNT(*) c ${summaryFrom} AND m.read_at IS NULL`).get(agencyId) as { c: number }).c);
+  const latest = await db.db.prepare(`SELECT m.id,m.created_at ${summaryFrom} ORDER BY m.created_at DESC,m.id DESC LIMIT 1`).get(agencyId) as { id: string; created_at: string } | undefined;
+  const rows = await db.db.prepare(`SELECT r.id,r.rfq_no,r.title,r.created_at,
+    (SELECT COUNT(*) FROM ship_messages m WHERE m.context='rfq' AND m.context_id=r.id AND m.agency_id=? AND m.from_side='internal' AND m.read_at IS NULL AND m.deleted_at IS NULL) AS unread,
+    (SELECT MAX(m.created_at) FROM ship_messages m WHERE m.context='rfq' AND m.context_id=r.id AND m.agency_id=? AND m.deleted_at IS NULL) AS last_at
+    ${filtered} ORDER BY last_at DESC,r.created_at DESC,r.id LIMIT ? OFFSET ?`).all(agencyId, agencyId, ...params, pageSize, (page - 1) * pageSize) as Record<string, unknown>[];
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ threads: rows.map(row => ({ contextId: row.id, refNo: row.rfq_no, title: row.title, unread: Number(row.unread), lastAt: row.last_at || null })),
+    unread, latestIncoming: latest ? { id: latest.id, createdAt: latest.created_at } : null, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) });
+});
+
 shipRouter.get('/messages', async (req, res) => {
   const s = res.locals.shipUser as ShipSession;
   const db = getShipStore();
@@ -2374,6 +2400,26 @@ shipRouter.get('/messages', async (req, res) => {
   const contextId = String(req.query.contextId || '');
   const auth = await msgContextAuth(s, db, context, contextId, s.internal ? String(req.query.agencyId || '') || null : null);
   if (!auth.ok) { res.status(auth.error === 'Bu RFQ size atanmamış.' ? 403 : 404).json({ error: auth.error }); return; }
+  // Opt-in floating-chat view: latest page + stable backwards cursor. Legacy consumers keep their contract.
+  if (req.query.view === 'chat') {
+    let cursor: { created_at: string; id: string } | undefined;
+    if (req.query.beforeId) {
+      cursor = await db.db.prepare('SELECT id,created_at FROM ship_messages WHERE id=? AND context=? AND context_id=? AND agency_id=? AND deleted_at IS NULL')
+        .get(String(req.query.beforeId), context, contextId, String(auth.agencyId)) as typeof cursor;
+      if (!cursor) { res.status(404).json({ error: 'Mesaj sayfası bulunamadı.' }); return; }
+    }
+    const rows = await db.db.prepare(`SELECT * FROM ship_messages WHERE context=? AND context_id=? AND agency_id=? AND deleted_at IS NULL
+      ${cursor ? 'AND (created_at<? OR (created_at=? AND id<?))' : ''} ORDER BY created_at DESC,id DESC LIMIT 101`)
+      .all(context, contextId, String(auth.agencyId), ...(cursor ? [cursor.created_at, cursor.created_at, cursor.id] : [])) as Record<string, unknown>[];
+    const hasMore = rows.length > 100;
+    const visible = rows.slice(0, 100).reverse();
+    const unreadIds = visible.filter(row => row.from_side !== (s.internal ? 'internal' : 'agency') && !row.read_at).map(row => String(row.id));
+    if (unreadIds.length) await db.db.prepare(`UPDATE ship_messages SET read_at=?,read_by=? WHERE context=? AND context_id=? AND agency_id=? AND deleted_at IS NULL AND read_at IS NULL AND id IN (${unreadIds.map(() => '?').join(',')})`)
+      .run(new Date().toISOString(), s.username, context, contextId, String(auth.agencyId), ...unreadIds);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ context, contextId, refNo: auth.refNo, hasMore, messages: visible.map(row => ({ id: row.id, fromSide: row.from_side, author: row.author, body: row.body, createdAt: row.created_at })) });
+    return;
+  }
   const rows = await db.db.prepare('SELECT * FROM ship_messages WHERE context=? AND context_id=? AND agency_id=? AND deleted_at IS NULL ORDER BY created_at LIMIT 200').all(context, contextId, String(auth.agencyId)) as Record<string, unknown>[];
   const unread = rows.filter(r0 => String(r0.from_side) !== (s.internal ? 'internal' : 'agency') && !r0.read_at).length;
   await db.db.prepare('UPDATE ship_messages SET read_at=?, read_by=? WHERE context=? AND context_id=? AND agency_id=? AND from_side<>? AND read_at IS NULL')

@@ -39,7 +39,17 @@ export const SHIP_QUOTE_VESSEL_FORM_FIELDS = SHIP_QUOTE_VESSEL_FIELDS.filter(
   ([key]) => !["vesselType", "loa", "beam", "draft", "gt", "dwt"].includes(key),
 );
 export const SHIP_QUOTE_ROUTE_FORM_FIELDS = SHIP_QUOTE_ROUTE_FIELDS.filter(
-  ([key]) => key !== "vesselVoyage",
+  ([key]) =>
+    ![
+      "vesselVoyage",
+      "loadingCountry",
+      "incoterm",
+      "loadingAddress",
+      "loadingPort",
+      "transshipmentPort",
+      "deliveryCountry",
+      "dischargePort",
+    ].includes(key),
 );
 export const SHIP_QUOTE_TRANSPORT_FIELDS = [
   ...SHIP_QUOTE_VESSEL_FIELDS,

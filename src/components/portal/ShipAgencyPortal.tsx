@@ -22,6 +22,7 @@ import { SHIP_SERVICE_LABELS } from '../../shared/shipRfqServices';
 import { newShipQuotationTransport, validateShipQuotationTransport, type ShipQuotationTransport } from '../../shared/shipQuotationTransport';
 import { ShipQuotationTransportForm, ShipQuotationTransportSummary } from './ShipQuotationTransport';
 import { ShipRfqRequestSummary, type ShipRfqRequestData } from './ShipRfqRequestSummary';
+import { ShipAgencyMessenger, type RfqChatTarget } from './ShipAgencyMessenger';
 
 interface ShipMe { user: { id: string; username: string; role: string; roleLabel: string }; internal: boolean; agencyId: string | null; agencyName?: string }
 interface RfqRow { id: string; rfqNo: string; title: string; priority: string; opType: string; direction: string; currency: string; deadline: string | null; status: string; vesselName: string | null; imo: string | null; portName: string | null; portCountry: string | null; quantity: number | null; unit: string | null; eta: string | null; etd: string | null; createdAt: string; myStatus?: string; myQuote?: { id: string; status: string; total: number; currency: string } | null; agenciesCount?: number; quotesCount?: number; minTotal?: number }
@@ -127,6 +128,7 @@ export function ShipAgencyPortal() {
   const [quoteManagementOpen, setQuoteManagementOpen] = useState(true);
   const [flashMsg, setFlashMsg] = useState('');
   const [notifOpen, setNotifOpen] = useState(false);
+  const [currentRfq, setCurrentRfq] = useState<RfqChatTarget | null>(null);
 
   useEffect(() => {
     if (activeNav === 'rfqs' || activeNav === 'quotes') setQuoteManagementOpen(true);
@@ -284,6 +286,7 @@ export function ShipAgencyPortal() {
               <div className="text-xs font-bold text-slate-800">{me.user.username}</div>
               <div className="text-[11px] text-slate-500">{me.user.roleLabel}</div>
             </div>
+            <ShipAgencyMessenger currentRfq={currentRfq} />
             <PortalNotificationsBell onOpen={() => setNotifOpen(true)} />
             <div className="w-9 h-9 rounded-full bg-blue-600 text-white text-xs font-bold flex items-center justify-center uppercase">{me.user.username.slice(0, 2)}</div>
           </div>
@@ -293,7 +296,7 @@ export function ShipAgencyPortal() {
         <main className="flex-1 p-4 lg:p-6 max-w-[1200px] w-full mx-auto">
           {flashMsg && <div className="mb-4 text-sm text-blue-800 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2">{flashMsg}</div>}
           {activeNav === 'dashboard' && <AgencyDashboard canQuote={canQuote} onGo={setActiveNav} />}
-          {activeNav === 'rfqs' && <MyRfqs canQuote={canQuote} flash={flash} onChanged={() => {}} />}
+          {activeNav === 'rfqs' && <MyRfqs canQuote={canQuote} flash={flash} onChanged={() => {}} onRfqChange={setCurrentRfq} />}
           {activeNav === 'quotes' && <MyQuotes flash={flash} />}
           {activeNav === 'operations' && <MyOperations canOps={canOps} canDocs={canDocs} flash={flash} />}
           {activeNav === 'pdafda' && <PdaFdaScreen canFin={canFin} flash={flash} />}
@@ -423,12 +426,16 @@ function AgencyDashboard({ canQuote, onGo }: { canQuote: boolean; onGo: (nav: st
 }
 
 /* ── RFQ Talepleri + Teklif Hazırla ── */
-function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: string, err?: boolean) => void; onChanged: () => void }) {
+function MyRfqs({ canQuote, flash, onChanged, onRfqChange }: { canQuote: boolean; flash: (m: string, err?: boolean) => void; onChanged: () => void; onRfqChange: (target: RfqChatTarget | null) => void }) {
   const [rows, setRows] = useState<RfqRow[] | null>(null);
   const [listQ, setListQ] = useState('');
   const [detail, setDetail] = useState<RfqDetail | null>(null);
   const [detailBusy, setDetailBusy] = useState(false);
   const [quoteFormOpen, setQuoteFormOpen] = useState(false);
+  useEffect(() => {
+    onRfqChange(detail ? { contextId: detail.id, refNo: detail.rfqNo } : null);
+    return () => onRfqChange(null);
+  }, [detail?.id, detail?.rfqNo, onRfqChange]);
   const [form, setForm] = useState<{ items: { serviceKey: string; description: string; quantity: string; unit: string; unitPrice: string; originalPricing?: { quantity: number; unitPrice: number; lineTotal: number } }[]; taxAmount: string; extraAmount: string; currency: string; validity: string; paymentTerms: string; includedServices: string; excludedServices: string; notes: string }>({
     items: [{ serviceKey: 'port_agency', description: '', quantity: '1', unit: '', unitPrice: '' }], taxAmount: '', extraAmount: '', currency: 'USD', validity: '', paymentTerms: '', includedServices: '', excludedServices: '', notes: '',
   });
@@ -550,7 +557,6 @@ function MyRfqs({ canQuote, flash, onChanged }: { canQuote: boolean; flash: (m: 
               </div>
             </div>
           )}
-          <PortalMessagesCard context="rfq" contextId={detail.id} flash={flash} />
 
         </div>
 

@@ -353,9 +353,10 @@ try {
   });
   await plan.getByLabel("Gemi Adı", { exact: true }).waitFor();
   assert.equal(
-    await plan.getByLabel("Yükleme Ülkesi", { exact: true }).inputValue(),
-    "TR",
+    await plan.getByLabel("Yükleme Ülkesi", { exact: true }).count(),
+    0,
   );
+  assert.equal(await field(routing, "Yükleme Ülkesi").textContent(), "Türkiye");
   await back();
   current = {
     ...structuredClone(detail),

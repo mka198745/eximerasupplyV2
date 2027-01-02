@@ -4,11 +4,12 @@ import { databaseState, persistPreference } from '../../utils/databaseState';
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { Menu, X, Globe, ChevronDown, Sun, Moon, User, Sliders } from 'lucide-react';
+import { Menu, X, Globe, ChevronDown, Sun, Moon, User, Sliders, Boxes } from 'lucide-react';
 import { cn } from '../../utils/cn';
 import { Button } from '../ui/Button';
 import { useLanguage } from '../../utils/LanguageContext';
 import { Logo } from './Logo';
+import { ProductNavigation } from './ProductNavigation';
 import { DEFAULT_PRODUCT_SUBMENU_ITEMS, DEFAULT_STICKY_NAV_ITEMS } from '../../wxm/data/defaultConfig';
 import { ProductSubmenuItem } from '../../wxm/types';
 
@@ -54,6 +55,16 @@ export function Header() {
   const [pathname, setPathname] = useState(() => typeof window !== 'undefined' ? window.location.pathname : '/');
   const [isProductsHovered, setIsProductsHovered] = useState(false);
   const productsHoverTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const productsTriggerRef = useRef<HTMLDivElement>(null);
+  const productsButtonRef = useRef<HTMLButtonElement>(null);
+  const productsPanelRef = useRef<HTMLDivElement>(null);
+  const mobileButtonRef = useRef<HTMLButtonElement>(null);
+  const closeProducts = () => {
+    if (productsHoverTimeoutRef.current) clearTimeout(productsHoverTimeoutRef.current);
+    productsHoverTimeoutRef.current = null;
+    setIsProductsHovered(false);
+  };
+
 
   const handleProductsMouseEnter = () => {
     if (productsHoverTimeoutRef.current) {
@@ -68,8 +79,8 @@ export function Header() {
       clearTimeout(productsHoverTimeoutRef.current);
     }
     productsHoverTimeoutRef.current = setTimeout(() => {
-      setIsProductsHovered(false);
-    }, 350);
+      if (!productsTriggerRef.current?.contains(document.activeElement) && !productsPanelRef.current?.contains(document.activeElement)) setIsProductsHovered(false);
+    }, 200);
   };
 
   useEffect(() => {
@@ -114,6 +125,34 @@ export function Header() {
     document.addEventListener('click', handleClickOutside);
     return () => document.removeEventListener('click', handleClickOutside);
   }, []);
+
+  useEffect(() => {
+    if (!isProductsHovered) return;
+    const outside = (target: EventTarget | null) => target instanceof Node && !productsTriggerRef.current?.contains(target) && !productsPanelRef.current?.contains(target);
+    const click = (event: MouseEvent) => { if (outside(event.target)) closeProducts(); };
+    const focus = (event: FocusEvent) => { if (outside(event.target)) closeProducts(); };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeProducts(); productsButtonRef.current?.focus(); }
+    };
+    document.addEventListener('click', click);
+    document.addEventListener('focusin', focus);
+    document.addEventListener('keydown', escape);
+    return () => { document.removeEventListener('click', click); document.removeEventListener('focusin', focus); document.removeEventListener('keydown', escape); };
+  }, [isProductsHovered]);
+
+  useEffect(() => {
+    const breakpoint = window.matchMedia('(min-width: 767.99px)');
+    const resize = () => { closeProducts(); if (breakpoint.matches) setMobileOpen(false); };
+    breakpoint.addEventListener('change', resize);
+    return () => breakpoint.removeEventListener('change', resize);
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { setMobileOpen(false); mobileButtonRef.current?.focus(); } };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [mobileOpen]);
 
   const isSupplierPage = typeof window !== 'undefined' && (
     window.location.pathname.includes('tedarikci') || 
@@ -572,31 +611,21 @@ export function Header() {
               {headerConfig?.showPortalButtons !== false && (
                 <div className="flex items-center gap-1.5 ml-2 border-l border-slate-500/20 pl-2">
                   {headerConfig?.showOurProducts !== false && (
-                    <div 
-                      className="relative"
+                    <div
+                      ref={productsTriggerRef}
                       onMouseEnter={handleProductsMouseEnter}
                       onMouseLeave={handleProductsMouseLeave}
+                      className={cn('flex items-center overflow-hidden rounded-full border transition-colors', theme === 'light' ? 'border-teal-200 bg-teal-50 text-teal-800' : 'border-teal-400/25 bg-teal-400/10 text-teal-200', (isProductsActive || isProductsHovered) && (theme === 'light' ? 'border-teal-500 bg-teal-100' : 'border-teal-400/50 bg-teal-400/15'))}
                     >
-                      <a
-                        href="/urunlerimiz"
-                        onClick={() => {
-                          setIsProductsHovered(prev => !prev);
-                        }}
-                        className={cn(
-                          "flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border whitespace-nowrap transition-all duration-200 hover:scale-[1.03] active:scale-[0.97] cursor-pointer",
-                          (isProductsActive || isProductsHovered)
-                            ? theme === 'light'
-                              ? "bg-gradient-to-r from-emerald-600 to-teal-600 border-transparent text-white shadow-md shadow-emerald-600/30"
-                              : "bg-gradient-to-r from-emerald-500 to-teal-500 border-transparent text-white shadow-md shadow-emerald-500/30"
-                            : theme === 'light'
-                              ? "bg-emerald-50/80 border-emerald-200/90 text-emerald-700 hover:bg-emerald-100 hover:border-emerald-300 hover:shadow-sm"
-                              : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400/50"
-                        )}
-                      >
-                        <span>📦</span>
+                      <a href={headerConfig?.ourProductsHref || '/urunlerimiz'} onFocus={handleProductsMouseEnter} onClick={closeProducts} className="flex items-center gap-2 py-2 pl-3.5 pr-2 text-xs font-semibold whitespace-nowrap transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500">
+                        <Boxes size={14} aria-hidden="true" />
                         <span>{language === 'tr' ? (headerConfig?.ourProductsLabelTr || 'Ürünlerimiz') : (headerConfig?.ourProductsLabel || 'Our Products')}</span>
-                        <ChevronDown className={cn("w-3 h-3 opacity-75 transition-transform duration-200", isProductsHovered && "rotate-180")} />
                       </a>
+                      <button ref={productsButtonRef} type="button" aria-label={language === 'tr' ? 'Ürünlerimiz alt menüsü' : 'Products submenu'} aria-expanded={isProductsHovered} aria-controls="header-products-panel" onClick={() => { if (isProductsHovered) closeProducts(); else handleProductsMouseEnter(); }} onKeyDown={event => {
+                        if (event.key === 'ArrowDown') { event.preventDefault(); handleProductsMouseEnter(); requestAnimationFrame(() => productsPanelRef.current?.querySelector<HTMLAnchorElement>('a')?.focus()); }
+                      }} className="flex min-h-8 w-8 items-center justify-center border-l border-teal-500/20 transition-colors hover:bg-teal-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-500">
+                        <ChevronDown size={13} aria-hidden="true" className={cn('transition-transform motion-reduce:transition-none', isProductsHovered && 'rotate-180')} />
+                      </button>
                     </div>
                   )}
 
@@ -680,7 +709,8 @@ export function Header() {
 
               {/* Mobile Hamburger */}
               <button
-                onClick={() => setMobileOpen(!mobileOpen)}
+                ref={mobileButtonRef}
+                onClick={() => { closeProducts(); setMobileOpen(!mobileOpen); }}
                 className={cn(
                   "lg:hidden p-2 rounded-lg transition-all",
                   theme === 'light'
@@ -696,55 +726,11 @@ export function Header() {
           </div>
         </div>
 
-        {/* Hover-Activated Products Submenu Bar */}
-        <div
-          onMouseEnter={handleProductsMouseEnter}
-          onMouseLeave={handleProductsMouseLeave}
-          className={cn(
-            "hidden lg:block border-t transition-all duration-300 overflow-hidden",
-            isProductsHovered
-              ? "max-h-24 opacity-100 mt-2.5 pt-2.5 pb-2 translate-y-0 pointer-events-auto"
-              : "max-h-0 opacity-0 mt-0 py-0 -translate-y-2 pointer-events-none border-transparent",
-            theme === 'light'
-              ? scrolled ? "border-slate-200 bg-white/95 shadow-md shadow-slate-200/50" : "border-slate-200/80 bg-white/95 shadow-md"
-              : scrolled ? "border-white/10 bg-slate-950/95 shadow-lg shadow-black/70" : "border-slate-800/80 bg-slate-950/95 shadow-lg",
-            "backdrop-blur-xl"
-          )}
-        >
-          <div className="max-w-[1400px] mx-auto px-6 md:px-10 lg:px-16 flex items-center justify-center gap-2 flex-wrap">
-            {productSubmenuItems.map((sector) => {
-              const title = language === 'tr' ? (sector.labelTr || sector.label) : (sector.label || sector.labelTr);
-              const isActive = isSectorActive(sector);
-
-              return (
-                <a
-                  key={sector.id}
-                  href={sector.href}
-                  onClick={() => {
-                    setIsProductsHovered(false);
-                  }}
-                  className={cn(
-                    "flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold transition-all duration-150 border shadow-xs hover:scale-[1.03] active:scale-[0.98]",
-                    isActive
-                      ? theme === 'light'
-                        ? "bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-600/20"
-                        : "bg-blue-500 border-blue-500 text-white shadow-md shadow-blue-500/30"
-                      : theme === 'light'
-                        ? "bg-slate-50 border-slate-200/80 text-slate-700 hover:text-blue-600 hover:border-blue-300 hover:bg-white"
-                        : "bg-slate-900/60 border-white/5 text-slate-300 hover:text-white hover:border-white/20 hover:bg-slate-900"
-                  )}
-                >
-                  <span className="text-sm select-none" aria-hidden="true">{sector.icon}</span>
-                  <span>{title}</span>
-                  {sector.badge && (
-                    <span className="text-[9px] px-1.5 py-0.2 rounded-full font-bold bg-blue-100 dark:bg-blue-900/80 text-blue-700 dark:text-blue-300 ml-0.5">
-                      {sector.badge}
-                    </span>
-                  )}
-                </a>
-              );
-            })}
-          </div>
+        {/* Absolute disclosure: does not resize the header or cover links with a capped chip strip. */}
+        <div id="header-products-panel" ref={productsPanelRef} hidden={!isProductsHovered || headerConfig?.showOurProducts === false || headerConfig?.showPortalButtons === false} onMouseEnter={handleProductsMouseEnter} onMouseLeave={handleProductsMouseLeave} className="absolute inset-x-0 top-full hidden px-6 pt-3 lg:block lg:[&[hidden]]:hidden">
+          <nav aria-label={language === 'tr' ? 'Ürün sektörleri' : 'Product industries'} className="mx-auto max-h-[calc(100dvh-150px)] max-w-[1240px] overflow-y-auto overscroll-contain rounded-3xl">
+            <ProductNavigation items={productSubmenuItems} language={language} theme={theme} isActive={isSectorActive} onNavigate={closeProducts} catalogHref={headerConfig?.ourProductsHref || '/urunlerimiz'} />
+          </nav>
         </div>
       </header>
 
@@ -758,6 +744,7 @@ export function Header() {
           mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         )}
         aria-hidden={!mobileOpen}
+        inert={!mobileOpen}
       >
         <div className="flex flex-col h-full pt-24 pb-8 px-6 overflow-y-auto">
           <nav className="flex-1 space-y-1">
@@ -863,51 +850,12 @@ export function Header() {
             {headerConfig?.showPortalButtons !== false && (
               <div className="pt-4 mt-4 space-y-2.5 border-t border-slate-500/10">
                 {headerConfig?.showOurProducts !== false && (
-                  <div className="space-y-1">
-                    <a
-                      href={headerConfig?.ourProductsHref || "/urunlerimiz"}
-                      onClick={() => setMobileOpen(false)}
-                      className={cn(
-                        "flex items-center justify-center gap-2 w-full px-4 py-3 rounded-xl text-sm font-bold border shadow-sm",
-                        theme === 'light'
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100"
-                          : "bg-emerald-950/40 border-emerald-900/40 text-emerald-300 hover:bg-emerald-900/50"
-                      )}
-                    >
-                      <span>📦</span>
-                      <span>{language === 'tr' ? (headerConfig?.ourProductsLabelTr || 'Ürünlerimiz') : (headerConfig?.ourProductsLabel || 'Our Products')}</span>
+                  <section aria-label={language === 'tr' ? 'Ürün sektörleri' : 'Product industries'}>
+                    <a href={headerConfig?.ourProductsHref || '/urunlerimiz'} onClick={() => setMobileOpen(false)} className={cn('flex min-h-12 items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500', theme === 'light' ? 'border-teal-200 bg-teal-50 text-teal-800' : 'border-teal-400/20 bg-teal-400/10 text-teal-200')}>
+                      <span className="flex items-center gap-2"><Boxes size={18} aria-hidden="true" />{language === 'tr' ? (headerConfig?.ourProductsLabelTr || 'Ürünlerimiz') : (headerConfig?.ourProductsLabel || 'Our Products')}</span><ChevronDown size={16} aria-hidden="true" />
                     </a>
-                    <div className={cn(
-                      "grid grid-cols-2 gap-1.5 p-1.5 rounded-xl border mt-1.5",
-                      theme === 'light' ? "bg-slate-50/50 border-slate-200" : "bg-white/5 border-white/5"
-                    )}>
-                      {productSubmenuItems.map((sector) => {
-                        const title = language === 'tr' ? (sector.labelTr || sector.label) : (sector.label || sector.labelTr);
-                        const isActive = isSectorActive(sector);
-
-                        return (
-                          <a
-                            key={sector.id}
-                            href={sector.href}
-                            onClick={() => setMobileOpen(false)}
-                            className={cn(
-                              "flex items-center gap-1.5 px-2.5 py-2 rounded-lg text-xs font-semibold border transition-all duration-150 active:scale-[0.98]",
-                              isActive
-                                ? theme === 'light'
-                                  ? "bg-blue-600 border-blue-600 text-white"
-                                  : "bg-blue-500 border-blue-500 text-white"
-                                : theme === 'light'
-                                  ? "bg-white border-slate-150 text-slate-700 hover:bg-slate-50 hover:text-blue-600"
-                                  : "bg-slate-900/40 border-white/5 text-slate-300 hover:bg-slate-800 hover:text-white"
-                            )}
-                          >
-                            <span className="text-sm select-none flex-shrink-0" aria-hidden="true">{sector.icon}</span>
-                            <span className="truncate">{title}</span>
-                          </a>
-                        );
-                      })}
-                    </div>
-                  </div>
+                    <ProductNavigation compact items={productSubmenuItems} language={language} theme={theme} isActive={isSectorActive} onNavigate={() => setMobileOpen(false)} catalogHref={headerConfig?.ourProductsHref || '/urunlerimiz'} />
+                  </section>
                 )}
 
                 {headerConfig?.showBuyerPortal !== false && (

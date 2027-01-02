@@ -54,6 +54,8 @@ export interface ProductSubmenuItem {
   label: string;
   labelTr: string;
   icon: string;
+  /** Omitted/auto uses the modern sector icon; custom preserves the selected emoji. */
+  iconMode?: 'auto' | 'custom';
   href: string;
   active: boolean;
   badge?: string;

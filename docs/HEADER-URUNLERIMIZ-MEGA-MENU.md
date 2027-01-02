@@ -2,7 +2,7 @@
 
 ## Kapsam
 
-Yalnız public header'ın Ürünlerimiz alt menüsü ve ilgili gezinme kontrolleri yenilendi. Portal ekranları, ürün/sektör kataloğu, URL'ler, DB şeması, API, ana sayfa hero oranları ve dağıtım ayarları değiştirilmedi.
+İlk aşamada yalnız public header'ın Ürünlerimiz alt menüsü ve ilgili gezinme kontrolleri yenilendi. Portal ekranları, ürün/sektör kataloğu, URL'ler, DB şeması, API, ana sayfa hero oranları ve dağıtım ayarları değiştirilmedi.
 
 - Eski, yüksekliği `max-h-24` ile sınırlı küçük sektör çipleri yerine geniş bir mega menü.
 - Solda portföy tanıtımı ve Tüm Sektörler bağlantısı; sağda tutarlı çizgi ikonları, sektör başlıkları, en fazla iki satırlık açıklama ve mevcut rozetlerle üç sütunlu sektör kartları.
@@ -18,7 +18,7 @@ Mobilde kapalı overlay `inert` olur; Escape kapatır ve hamburger'e odak dönd�
 
 ## İçerik / SEO / güvenlik
 
-`ProductNavigation.tsx` yalnız ortak sunum bileşenidir; görünür sektörlerin kaynağı, sırası, dedup/active kuralları ve WXM ayarları `Header.tsx` içinde kalır. Varsayılan 13 sektör + Tüm Sektörler hedefi korunur. TR/EN etiket, açıklama, özel bağlantı ve rozetler korunur; bilinen sektörler modern çizgi ikonlarıyla, özel sektörler yapılandırılmış ikon/fallback ile gösterilir. Sayı gerçek görünür sektör listesinden hesaplanır; yeni sertifika/akreditasyon iddiası eklenmez.
+`ProductNavigation.tsx` yalnız ortak sunum bileşenidir; görünür sektörlerin kaynağı, sırası, dedup/active kuralları ve WXM ayarları `Header.tsx` tarafından kullanılan `src/shared/productNavigation.ts` içinde WXM önizlemesiyle paylaşılır (yönetim uyarlaması). Varsayılan 13 sektör + Tüm Sektörler hedefi korunur. TR/EN etiket, açıklama, özel bağlantı ve rozetler korunur; bilinen sektörler varsayılan olarak modern çizgi ikonlarıyla, özel sektörler yapılandırılmış ikon/fallback ile gösterilir. WXM yönetim uyarlamasındaki `iconMode: custom` seçeneği bilinen sektörlerde de ikon kütüphanesi seçimini gösterir. Sayı gerçek görünür sektör listesinden hesaplanır; yeni sertifika/akreditasyon iddiası eklenmez.
 
 Katalog/ürün bağlantıları gerçek `<a href>` öğeleridir; JS-only gezinmeye dönüştürülmez, route/canonical/robots değiştirilmez. Başlık ve açıklamalar React metni olarak render edilir; HTML çalıştırılmaz. Mevcut `showOurProducts` ve `showPortalButtons` ayarları paneli gizlemeye devam eder. Auth/DB/API veya yeni paket bağımlılığı eklenmedi.
 

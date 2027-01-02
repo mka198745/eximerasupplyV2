@@ -1,3 +1,6 @@
+import { ProductMenuPreview } from '../components/ProductMenuPreview';
+import { ProductSectorIcon } from '../../components/layout/ProductNavigation';
+import { visibleProductNavigationItems } from '../../shared/productNavigation';
 import { useState, useEffect } from 'react';
 import { HeaderConfig, FooterConfig, MediaItem, ProductSubmenuItem, IconEmojiItem, IconEmojiCategory } from '../types';
 import { DEFAULT_PRODUCT_SUBMENU_ITEMS, DEFAULT_STICKY_NAV_ITEMS } from '../data/defaultConfig';
@@ -146,6 +149,9 @@ export function HeaderFooterBuilderView({
   const [newPSubHref, setNewPSubHref] = useState('');
   const [newPSubIcon, setNewPSubIcon] = useState('📦');
   const [newPSubBadge, setNewPSubBadge] = useState('');
+  const [newPSubDesc, setNewPSubDesc] = useState('');
+  const [newPSubDescEn, setNewPSubDescEn] = useState('');
+  const [productPreviewDevice, setProductPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [selectedPreviewSubmenuId, setSelectedPreviewSubmenuId] = useState<string | null>(null);
 
   const rawProductSubmenuItems: ProductSubmenuItem[] = (
@@ -170,6 +176,9 @@ export function HeaderFooterBuilderView({
       href: newPSubHref.trim(),
       icon: newPSubIcon.trim() || '📦',
       badge: newPSubBadge.trim() || undefined,
+      desc: newPSubDesc.trim() || undefined,
+      descEn: newPSubDescEn.trim() || undefined,
+      iconMode: 'custom',
       active: true
     };
     onUpdateHeader({ productSubmenuItems: [...productSubmenuItems, newItem] });
@@ -178,9 +187,12 @@ export function HeaderFooterBuilderView({
     setNewPSubHref('');
     setNewPSubIcon('📦');
     setNewPSubBadge('');
+    setNewPSubDesc('');
+    setNewPSubDescEn('');
   };
 
   const handleUpdateProductSubmenuItem = (id: string, updates: Partial<ProductSubmenuItem>) => {
+    if (updates.icon !== undefined && updates.iconMode === undefined) updates = { ...updates, iconMode: 'custom' };
     const updated = productSubmenuItems.map(item =>
       item.id === id ? { ...item, ...updates } : item
     );
@@ -1249,9 +1261,9 @@ export function HeaderFooterBuilderView({
 
       {/* PRODUCT SUBMENU ITEMS BUILDER */}
       {activeTab === 'productSubmenu' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        <div className="flex min-w-0 flex-col gap-6" data-product-submenu-editor>
           {/* Editor Side */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="order-2 min-w-0 space-y-6">
             
             {/* Main Product Submenu Management Card */}
             <div className="p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800/60 rounded-2xl shadow-sm space-y-6">
@@ -1262,7 +1274,7 @@ export function HeaderFooterBuilderView({
                     Ürünlerimiz Alt Sekmeleri Yönetimi
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-1 max-w-xl">
-                    "Ürünlerimiz" sekmesine tıklandığında veya ürün/sektör sayfalarında açılan yatay alt sekmeleri (Tüm Sektörler, Endüstriyel Tarım Ürünleri, Metal ve Metalurji vb.) oluşturun, düzenleyin, aktif/pasif yapın ve sıralayın.
+                    Yeni mega menüdeki sektör kartlarını, iki dilde açıklamalarını ve bağlantılarını yönetin. Aktif/pasif, sıralama, ekleme, silme ve sıfırlama kontrolleri aynı şekilde çalışır. “Tüm Sektörler” kaydı menünün solundaki ana bağlantıdır.
                   </p>
                 </div>
                 
@@ -1307,6 +1319,7 @@ export function HeaderFooterBuilderView({
                       return (
                         <div
                           key={item.id}
+                          data-submenu-item={item.id}
                           className={`p-4 rounded-xl border transition-all space-y-3 ${
                             isActive
                               ? 'bg-slate-50 dark:bg-slate-950 border-slate-200/70 dark:border-slate-800/70'
@@ -1314,7 +1327,7 @@ export function HeaderFooterBuilderView({
                           }`}
                         >
                           {/* Item Top Bar */}
-                          <div className="flex items-center justify-between border-b border-slate-200/50 dark:border-slate-800/50 pb-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/50 dark:border-slate-800/50 pb-2.5">
                             <div className="flex items-center gap-2">
                               {/* Reorder Buttons */}
                               <div className="flex items-center">
@@ -1338,7 +1351,7 @@ export function HeaderFooterBuilderView({
 
                               <span className="text-xs font-mono font-bold text-slate-400 w-5">#{idx + 1}</span>
                               
-                              <span className="text-base select-none">{item.icon || '📦'}</span>
+                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-teal-500/20 bg-teal-500/5 text-teal-600 dark:text-teal-300" aria-hidden="true"><ProductSectorIcon item={item} /></span>
                               
                               <div>
                                 <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
@@ -1362,6 +1375,7 @@ export function HeaderFooterBuilderView({
                             <div className="flex items-center gap-2">
                               <button
                                 onClick={() => handleToggleProductSubmenuItem(item.id)}
+                                aria-pressed={isActive}
                                 className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
                                 title={isActive ? "Sekmeyi Pasife Al" : "Sekmeyi Aktife Al"}
                               >
@@ -1397,6 +1411,7 @@ export function HeaderFooterBuilderView({
                               <input
                                 type="text"
                                 value={item.labelTr || ''}
+                                aria-label="Türkçe Başlık"
                                 onChange={(e) => handleUpdateProductSubmenuItem(item.id, { labelTr: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                 placeholder="Örn: Endüstriyel Tarım Ürünleri"
@@ -1410,6 +1425,7 @@ export function HeaderFooterBuilderView({
                               <input
                                 type="text"
                                 value={item.label || ''}
+                                aria-label="İngilizce Başlık"
                                 onChange={(e) => handleUpdateProductSubmenuItem(item.id, { label: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                 placeholder="Örn: Industrial Agricultural Products"
@@ -1423,6 +1439,7 @@ export function HeaderFooterBuilderView({
                               <input
                                 type="text"
                                 value={item.href || ''}
+                                aria-label="Bağlantı"
                                 onChange={(e) => handleUpdateProductSubmenuItem(item.id, { href: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs font-mono text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                 placeholder="Örn: /endustriyel-tarim-urunleri"
@@ -1454,6 +1471,7 @@ export function HeaderFooterBuilderView({
                                 <input
                                   type="text"
                                   value={item.icon || '📦'}
+                                aria-label="Özel İkon"
                                   onChange={(e) => handleUpdateProductSubmenuItem(item.id, { icon: e.target.value })}
                                   className="w-11 text-center px-1.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                   maxLength={3}
@@ -1497,6 +1515,7 @@ export function HeaderFooterBuilderView({
                               <input
                                 type="text"
                                 value={item.badge || ''}
+                                aria-label="Rozet"
                                 onChange={(e) => handleUpdateProductSubmenuItem(item.id, { badge: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                 placeholder="Örn: YENİ, TREND, POPÜLER"
@@ -1505,17 +1524,25 @@ export function HeaderFooterBuilderView({
 
                             <div>
                               <label className="text-[10px] font-bold text-slate-400 dark:text-slate-500 block mb-1">
-                                Kısa Açıklama (Opsiyonel)
+                                Türkçe Kısa Açıklama (Opsiyonel)
                               </label>
                               <input
                                 type="text"
                                 value={item.desc || ''}
+                                aria-label="Türkçe Açıklama"
                                 onChange={(e) => handleUpdateProductSubmenuItem(item.id, { desc: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg outline-none focus:border-blue-500"
                                 placeholder="Opsiyonel kategori açıklaması"
                               />
                             </div>
+                            <label className="block"><span className="mb-1 block text-[10px] font-bold text-slate-400">İngilizce Kısa Açıklama (Opsiyonel)</span>
+                              <input aria-label="İngilizce Açıklama" value={item.descEn || ''} onChange={e => handleUpdateProductSubmenuItem(item.id, { descEn: e.target.value })} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200" placeholder="Short industry description" />
+                            </label>
+                            <label className="block"><span className="mb-1 block text-[10px] font-bold text-slate-400">Mega Menü İkonu</span>
+                              <select aria-label="Mega Menü İkonu" value={item.iconMode || 'auto'} onChange={e => handleUpdateProductSubmenuItem(item.id, { iconMode: e.target.value as 'auto' | 'custom' })} className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"><option value="auto">Otomatik sektör ikonu</option><option value="custom">Seçilen ikon / emoji</option></select>
+                            </label>
                           </div>
+                          {item.id === 'sec-all' && <p className="text-[10px] text-teal-700 dark:text-teal-300">Bu kayıt sol panelde ana bağlantıdır; kart sayısına dahil değildir. Pasife alındığında sitedeki mevcut davranış korunur: bu kaydın yerine genel katalog bağlantısı gösterilir.</p>}
                         </div>
                       );
                     })}
@@ -1535,6 +1562,7 @@ export function HeaderFooterBuilderView({
                     <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Türkçe Başlık *</label>
                     <input
                       type="text"
+                      aria-label="Yeni Türkçe Başlık"
                       value={newPSubLabelTr}
                       onChange={(e) => setNewPSubLabelTr(e.target.value)}
                       placeholder="Örn: Maden & Mermer"
@@ -1546,6 +1574,7 @@ export function HeaderFooterBuilderView({
                     <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">İngilizce Başlık</label>
                     <input
                       type="text"
+                      aria-label="Yeni İngilizce Başlık"
                       value={newPSubLabel}
                       onChange={(e) => setNewPSubLabel(e.target.value)}
                       placeholder="Örn: Mining & Marble"
@@ -1557,6 +1586,7 @@ export function HeaderFooterBuilderView({
                     <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Hedef URL (Href) *</label>
                     <input
                       type="text"
+                      aria-label="Yeni Bağlantı"
                       value={newPSubHref}
                       onChange={(e) => setNewPSubHref(e.target.value)}
                       placeholder="Örn: /mermer veya /urunlerimiz?category=maden"
@@ -1624,6 +1654,7 @@ export function HeaderFooterBuilderView({
                     <label className="text-[10px] font-bold text-slate-500 dark:text-slate-400 block mb-1">Rozet / Badge (Opsiyonel)</label>
                     <input
                       type="text"
+                      aria-label="Yeni Rozet"
                       value={newPSubBadge}
                       onChange={(e) => setNewPSubBadge(e.target.value)}
                       placeholder="Örn: YENİ, TREND"
@@ -1631,6 +1662,8 @@ export function HeaderFooterBuilderView({
                     />
                   </div>
 
+                  <label className="block"><span className="mb-1 block text-[10px] font-bold text-slate-500">Türkçe Kısa Açıklama</span><input aria-label="Yeni Türkçe Açıklama" value={newPSubDesc} onChange={e => setNewPSubDesc(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900" /></label>
+                  <label className="block"><span className="mb-1 block text-[10px] font-bold text-slate-500">İngilizce Kısa Açıklama</span><input aria-label="Yeni İngilizce Açıklama" value={newPSubDescEn} onChange={e => setNewPSubDescEn(e.target.value)} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs dark:border-slate-800 dark:bg-slate-900" /></label>
                   <div className="flex items-end">
                     <button
                       onClick={handleAddProductSubmenuItem}
@@ -1647,20 +1680,7 @@ export function HeaderFooterBuilderView({
                 <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800/60">
                   <span className="text-[10px] font-bold text-slate-400 block mb-1.5">Hızlı Şablonlar:</span>
                   <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { icon: '📦', labelTr: 'Tüm Sektörler', label: 'All Sectors', href: '/tum-sektorler' },
-                      { icon: '🌱', labelTr: 'Endüstriyel Tarım Ürünleri', label: 'Industrial Agricultural Products', href: '/endustriyel-tarim-urunleri' },
-                      { icon: '🔥', labelTr: 'Metal ve Metalurji', label: 'Metal & Metallurgy', href: '/metal-ve-metalurji' },
-                      { icon: '🧪', labelTr: 'Kimya', label: 'Chemical', href: '/kimya-urunleri' },
-                      { icon: '🥤', labelTr: 'Plastik', label: 'Plastics', href: '/plastik' },
-                      { icon: '🌾', labelTr: 'Gübre', label: 'Fertilizers', href: '/gubre' },
-                      { icon: '💿', labelTr: 'Kauçuk', label: 'Rubber', href: '/kaucuk' },
-                      { icon: '🪵', labelTr: 'Yapı Malzemeleri', label: 'Construction Materials', href: '/yapi-malzemeleri' },
-                      { icon: '🧱', labelTr: 'Çimento', label: 'Cement', href: '/cimento' },
-                      { icon: '🏛️', labelTr: 'Mermer', label: 'Marble', href: '/mermer' },
-                      { icon: '🪨', labelTr: 'Klinker', label: 'Clinker', href: '/klinker' },
-                      { icon: '✂️', labelTr: 'Tekstil', label: 'Textile', href: '/urunlerimiz?category=textile' }
-                    ].map(preset => (
+                    {DEFAULT_PRODUCT_SUBMENU_ITEMS.map(preset => (
                       <button
                         key={preset.href}
                         type="button"
@@ -1669,6 +1689,8 @@ export function HeaderFooterBuilderView({
                           setNewPSubLabelTr(preset.labelTr);
                           setNewPSubLabel(preset.label);
                           setNewPSubHref(preset.href);
+                          setNewPSubDesc(preset.desc || '');
+                          setNewPSubDescEn(preset.descEn || '');
                         }}
                         className="text-[10px] flex items-center gap-1 px-2 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-400 hover:text-blue-600 transition-all cursor-pointer"
                       >
@@ -1682,136 +1704,23 @@ export function HeaderFooterBuilderView({
             </div>
           </div>
 
-          {/* Real Web Site Preview Mockup */}
-          <div className="space-y-6">
-            <div className="p-6 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-850 rounded-2xl space-y-6 flex flex-col justify-between shadow-sm">
-              <div className="flex items-center justify-between">
-                <div className="space-y-1">
-                  <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest">Canlı Ürünler Alt Barı Önizlemesi</h4>
-                  <p className="text-[11px] text-slate-500 leading-relaxed font-sans">
-                    Ziyaretçilerin web sitesinde göreceği yatay ürün alt sekmelerinin anlık interaktif simulasyonu.
-                  </p>
-                </div>
-              </div>
-
-              {/* Web Header Preview with Product Subbar */}
-              <div className={`p-5 rounded-2xl border transition-all duration-300 relative overflow-hidden ${previewTheme === 'light' ? 'bg-slate-100 border-slate-200 text-slate-900' : 'bg-slate-950 border-white/5 text-slate-100'}`}>
-                
-                {/* Simulated Main Nav Header */}
-                <div className="flex flex-col gap-4 border-b border-dashed pb-4 border-slate-400/20">
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-                    
-                    {/* Logo Mock */}
-                    <div className="flex items-center gap-1.5 flex-shrink-0 select-none">
-                      <div className="w-6 h-6 rounded bg-teal-500 flex items-center justify-center text-[10px] text-slate-900 font-black">EX</div>
-                      <span className="text-xs font-black tracking-tight">EXIMERA</span>
-                    </div>
-
-                    {/* Desktop Navigation Links Middle */}
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      <div className={`px-2 py-1 rounded text-[10px] font-bold ${previewTheme === 'light' ? 'bg-slate-200 text-slate-800' : 'bg-white/5 text-white'}`}>
-                        {previewLanguage === 'tr' ? 'Anasayfa' : 'Home'}
-                      </div>
-                      
-                      {/* Highlighted Products Button */}
-                      <div className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-extrabold bg-blue-600 text-white shadow-sm shadow-blue-600/30">
-                        <span>📦</span>
-                        <span>{previewLanguage === 'tr' ? (header.ourProductsLabelTr || 'Ürünlerimiz') : (header.ourProductsLabel || 'Our Products')}</span>
-                      </div>
-                    </div>
-
-                    {/* Right Hand interactive toggles */}
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      {/* Theme Toggle in preview */}
-                      <div className={`flex items-center p-0.5 rounded-full border ${previewTheme === 'dark' ? 'bg-slate-900 border-white/10' : 'bg-slate-200 border-slate-300'}`}>
-                        <button
-                          onClick={() => setPreviewTheme('dark')}
-                          className={`p-1 rounded-full ${previewTheme === 'dark' ? 'bg-blue-600 text-white' : 'text-slate-400'}`}
-                          title="Dark Mode"
-                        >
-                          <Moon size={11} />
-                        </button>
-                        <button
-                          onClick={() => setPreviewTheme('light')}
-                          className={`p-1 rounded-full ${previewTheme === 'light' ? 'bg-amber-500 text-white' : 'text-slate-400'}`}
-                          title="Light Mode"
-                        >
-                          <Sun size={11} />
-                        </button>
-                      </div>
-
-                      {/* Language Switcher in preview */}
-                      <button
-                        onClick={() => setPreviewLanguage(previewLanguage === 'tr' ? 'en' : 'tr')}
-                        className={`flex items-center gap-1 px-2 py-1 rounded text-[9px] font-bold border ${previewTheme === 'light' ? 'bg-white border-slate-200 text-slate-700' : 'bg-slate-900 border-slate-700 text-slate-200'}`}
-                      >
-                        <Globe size={10} />
-                        <span>{previewLanguage.toUpperCase()}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* The Product Subbar Simulator */}
-                <div className="pt-4 pb-1">
-                  <span className="text-[8px] font-extrabold uppercase tracking-widest text-slate-400 block mb-2 text-center">
-                    ÜRÜNLERİMİZ AKTİF ALT SEKME BARI
-                  </span>
-                  
-                  <div className={`flex flex-col gap-2 p-3 rounded-xl border transition-all ${previewTheme === 'light' ? 'bg-white/90 border-slate-200 shadow-xs' : 'bg-slate-900/80 border-white/10'}`}>
-                    {productSubmenuItems.filter(s => s.active !== false).length === 0 ? (
-                      <span className="text-[10px] text-slate-400 italic text-center py-2">Aktif ürün alt sekmesi bulunmuyor</span>
-                    ) : (
-                      <div className="flex flex-wrap items-center justify-center gap-1.5">
-                        {productSubmenuItems.filter(s => s.active !== false).map((child) => {
-                          const isSelected = selectedPreviewSubmenuId === child.id;
-                          const title = previewLanguage === 'tr' ? (child.labelTr || child.label) : (child.label || child.labelTr);
-                          return (
-                            <button
-                              key={child.id}
-                              type="button"
-                              onClick={() => setSelectedPreviewSubmenuId(isSelected ? null : child.id)}
-                              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-all cursor-pointer hover:scale-[1.03] ${
-                                isSelected
-                                  ? previewTheme === 'light'
-                                    ? "bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-600/20"
-                                    : "bg-blue-500 border-blue-500 text-white shadow-md shadow-blue-500/30"
-                                  : previewTheme === 'light'
-                                    ? "bg-slate-50 border-slate-200/80 text-slate-700 hover:text-blue-600 hover:border-blue-300 hover:bg-white"
-                                    : "bg-slate-900/60 border-white/5 text-slate-300 hover:text-white hover:border-white/20 hover:bg-slate-900"
-                              }`}
-                            >
-                              <span className="text-xs select-none" aria-hidden="true">{child.icon}</span>
-                              <span>{title}</span>
-                              {child.badge && (
-                                <span className="text-[8px] px-1 py-0.2 rounded-full font-bold bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 ml-0.5">
-                                  {child.badge}
-                                </span>
-                              )}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-[9px] text-slate-400 text-center mt-2">
-                    💡 Önizleme butonlarına tıklayarak aktif durum renklerini ve yazılarını test edebilirsiniz.
-                  </p>
-                </div>
-              </div>
-
-              {/* Informational Guidelines Card */}
-              <div className="p-4 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-100 dark:border-emerald-900/40 rounded-xl space-y-2">
-                <span className="text-xs font-extrabold text-emerald-900 dark:text-emerald-300 flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-emerald-600 dark:text-emerald-400" />
-                  Otomatik Eşzamanlama
-                </span>
-                <p className="text-[11px] text-emerald-800 dark:text-emerald-400 leading-relaxed font-sans">
-                  Burada yaptığınız değişiklikler (yeni sektör ekleme, sıralama, isim ve link güncelleme, aktif/pasif yapma) hem masaüstü yapışkan barda hem de mobil açılır menüde anında geçerli olur.
-                </p>
+          <section className="order-1 min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900" aria-label="Mega Menü Önizlemesi">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div><h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Mega Menü Önizlemesi</h3><p className="mt-1 text-xs text-slate-500">Sitede kullanılan bileşenle anlık önizleme. Bir karta tıklamak yalnız seçili görünümü değiştirir, sayfadan ayrılmazsınız.</p></div>
+              <div className="flex flex-wrap gap-2">
+                <div className="flex gap-1" role="group" aria-label="Önizleme cihazı">{(['desktop','mobile'] as const).map(device => <button key={device} type="button" aria-pressed={productPreviewDevice === device} onClick={() => setProductPreviewDevice(device)} className={`rounded-lg border px-3 py-2 text-xs font-semibold ${productPreviewDevice === device ? 'border-teal-500 bg-teal-500/10 text-teal-700 dark:text-teal-300' : 'border-slate-200 text-slate-500 dark:border-slate-700'}`}>{device === 'desktop' ? 'Masaüstü' : 'Mobil'}</button>)}</div>
+                <button type="button" aria-label="Önizleme temasını değiştir" onClick={() => setPreviewTheme(previewTheme === 'dark' ? 'light' : 'dark')} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300">{previewTheme === 'dark' ? <Moon size={14}/> : <Sun size={14}/>} {previewTheme === 'dark' ? 'Koyu' : 'Açık'}</button>
+                <button type="button" aria-label="Önizleme dilini değiştir" onClick={() => setPreviewLanguage(previewLanguage === 'tr' ? 'en' : 'tr')} className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-600 dark:border-slate-700 dark:text-slate-300"><Globe size={14}/>{previewLanguage.toUpperCase()}</button>
               </div>
             </div>
-          </div>
+            <div className="flex flex-wrap gap-2 text-[10px] text-slate-500"><span className="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">{visibleProductNavigationItems(header.productSubmenuItems).filter(item => item.id !== 'sec-all').length} aktif sektör kartı</span><span className="rounded-full bg-slate-100 px-3 py-1 dark:bg-slate-800">Tüm Sektörler: {productSubmenuItems.some(item => item.id === 'sec-all' && item.active !== false) ? 'Aktif ana bağlantı' : 'Genel katalog bağlantısı'}</span></div>
+            {header.showOurProducts === false || header.showPortalButtons === false ? <p role="status" className="rounded-xl bg-amber-50 p-4 text-xs text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">Ürünlerimiz menüsü üst bilgi ayarlarında gizli. Sitede görünmesi için ilgili üst bilgi görünürlük ayarını açın.</p> :
+              <div data-product-preview className={`max-w-full overflow-x-auto rounded-2xl border p-3 ${previewTheme === 'light' ? 'border-slate-200 bg-slate-100' : 'border-slate-800 bg-slate-950'}`}>
+                <ProductMenuPreview items={visibleProductNavigationItems(header.productSubmenuItems)} theme={previewTheme} language={previewLanguage} mobile={productPreviewDevice === 'mobile'} catalogHref={header.ourProductsHref || '/urunlerimiz'} selectedId={selectedPreviewSubmenuId} onSelect={id => setSelectedPreviewSubmenuId(selectedPreviewSubmenuId === id ? null : id)} />
+              </div>}
+            <p className="text-[11px] leading-relaxed text-slate-500">Açıklamalar iki satırla gösterilir; seçili dilde açıklama yoksa diğer dil kullanılır. Mevcut site kuralı gereği listeden kaldırılan Kahve bağlantısı otomatik eklenir; gizlemek için silmek yerine pasife alın.</p>
+            <p className="text-[11px] leading-relaxed text-slate-500">Başlık, bağlantı, açıklama, rozet, sıra ve görünürlük değişiklikleri mevcut kayıt akışıyla saklanır; masaüstü mega menüsü ile mobil kart listesi aynı veriyi kullanır. Otomatik ikon seçeneği modern çizgi ikonlarını, özel ikon seçeneği mevcut kütüphaneden seçiminizi gösterir.</p>
+          </section>
         </div>
       )}
 

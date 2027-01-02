@@ -10,7 +10,8 @@ import { Button } from '../ui/Button';
 import { useLanguage } from '../../utils/LanguageContext';
 import { Logo } from './Logo';
 import { ProductNavigation } from './ProductNavigation';
-import { DEFAULT_PRODUCT_SUBMENU_ITEMS, DEFAULT_STICKY_NAV_ITEMS } from '../../wxm/data/defaultConfig';
+import { visibleProductNavigationItems } from '../../shared/productNavigation';
+import { DEFAULT_STICKY_NAV_ITEMS } from '../../wxm/data/defaultConfig';
 import { ProductSubmenuItem } from '../../wxm/types';
 
 const navItems = [
@@ -285,41 +286,7 @@ export function Header() {
 
   const showExploreMenu = headerConfig?.showExploreMenu !== false;
 
-  const rawSubmenuItems: ProductSubmenuItem[] = (
-    headerConfig?.productSubmenuItems && Array.isArray(headerConfig.productSubmenuItems) && headerConfig.productSubmenuItems.length > 0
-      ? headerConfig.productSubmenuItems
-      : DEFAULT_PRODUCT_SUBMENU_ITEMS
-  );
-  const hasKahve = rawSubmenuItems.some((i: ProductSubmenuItem) => i.href === '/kahve' || i.id === 'sec-kahve');
-  const baseSubmenuItems = hasKahve ? rawSubmenuItems : [
-    ...rawSubmenuItems,
-    {
-      id: 'sec-kahve',
-      label: 'Coffee & Green Coffee',
-      labelTr: 'Kahve',
-      icon: '☕',
-      href: '/kahve',
-      active: true,
-      badge: 'Yeni',
-      desc: 'Yeşil kahve (Green Coffee), Specialty lotlar, kavrulmuş çekirdek ve endüstriyel kahve türevleri.',
-      descEn: 'Green coffee, specialty lots, roasted beans and industrial coffee derivatives.'
-    }
-  ];
-  const seenIds = new Set<string>();
-  const mergedSubmenuItems = baseSubmenuItems
-    .filter((item: ProductSubmenuItem) => {
-      if (!item.id) return true;
-      if (seenIds.has(item.id)) return false;
-      seenIds.add(item.id);
-      return true;
-    })
-    .map((item: ProductSubmenuItem) => {
-      if (item.id === 'sec-kahve' || item.labelTr?.toLowerCase() === 'kahve') {
-        return { ...item, href: '/kahve', active: item.active !== false };
-      }
-      return item;
-    });
-  const productSubmenuItems: ProductSubmenuItem[] = mergedSubmenuItems.filter((item: ProductSubmenuItem) => item.active !== false);
+  const productSubmenuItems = visibleProductNavigationItems(headerConfig?.productSubmenuItems);
 
   const isSectorActive = (sector: ProductSubmenuItem) => {
     if (!sector.href) return false;

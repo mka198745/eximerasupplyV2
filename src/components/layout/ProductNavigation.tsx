@@ -35,6 +35,18 @@ const icons: Record<string, LucideIcon> = {
   "sec-textile": Scissors,
 };
 
+/** Same icon logic for public cards, WXM editor rows and previews. */
+export function ProductSectorIcon({ item }: { item: ProductSubmenuItem }) {
+  const Icon = item.iconMode !== "custom" ? icons[item.id] : undefined;
+  return Icon ? (
+    <Icon size={18} strokeWidth={1.6} data-product-icon="auto" />
+  ) : item.icon ? (
+    <span data-product-icon="custom">{item.icon}</span>
+  ) : (
+    <Boxes size={18} />
+  );
+}
+
 /** Shared presentation only: Header remains the source for configured links, visibility and active state. */
 export function ProductNavigation({
   items,
@@ -44,6 +56,7 @@ export function ProductNavigation({
   onNavigate,
   catalogHref,
   compact = false,
+  onPreviewSelect,
 }: {
   items: ProductSubmenuItem[];
   language: "tr" | "en";
@@ -52,6 +65,7 @@ export function ProductNavigation({
   onNavigate: () => void;
   catalogHref: string;
   compact?: boolean;
+  onPreviewSelect?: (id: string) => void;
 }) {
   const light = theme === "light";
   const all = items.find((item) => item.id === "sec-all");
@@ -121,7 +135,12 @@ export function ProductNavigation({
         </div>
         <a
           href={all?.href || catalogHref}
-          onClick={onNavigate}
+          onClick={(event) => {
+            if (onPreviewSelect) {
+              event.preventDefault();
+              onPreviewSelect(all?.id || "");
+            } else onNavigate();
+          }}
           aria-current={all && isActive(all) ? "page" : undefined}
           className={cn(
             "relative mt-5 flex min-h-11 items-center justify-between gap-3 rounded-xl bg-teal-700 px-4 py-3 text-xs font-bold text-[#fff] transition-colors hover:bg-teal-800 motion-reduce:transition-none",
@@ -183,7 +202,6 @@ export function ProductNavigation({
           )}
         >
           {sectors.map((sector) => {
-            const Icon = icons[sector.id];
             const active = isActive(sector);
             const description =
               language === "tr"
@@ -193,7 +211,12 @@ export function ProductNavigation({
               <a
                 key={sector.id}
                 href={sector.href}
-                onClick={onNavigate}
+                onClick={(event) => {
+                  if (onPreviewSelect) {
+                    event.preventDefault();
+                    onPreviewSelect(sector.id);
+                  } else onNavigate();
+                }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "group flex min-w-0 items-start gap-3 rounded-2xl border p-3 transition-colors duration-200 motion-reduce:transition-none",
@@ -221,13 +244,7 @@ export function ProductNavigation({
                   )}
                   aria-hidden="true"
                 >
-                  {Icon ? (
-                    <Icon size={18} strokeWidth={1.6} />
-                  ) : sector.icon ? (
-                    <span>{sector.icon}</span>
-                  ) : (
-                    <Boxes size={18} />
-                  )}
+                  <ProductSectorIcon item={sector} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex items-start justify-between gap-1.5">

@@ -219,7 +219,7 @@ export function IconLibraryView({
 
     const updated = productSubmenuItems.map((p) => {
       if (p.id === submenuId) {
-        return { ...p, icon: assigningItem.symbol };
+        return { ...p, icon: assigningItem.symbol, iconMode: 'custom' as const };
       }
       return p;
     });

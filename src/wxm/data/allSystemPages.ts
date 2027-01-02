@@ -1,3 +1,4 @@
+import { TARIM_SEO } from '../../components/landing/tarim/tarimCatalog';
 import { HERO_LINES, HERO_HEADLINE_LINES, PROCESS_LINES, INDUSTRY_LINES, WHY_SUBTITLE, BLOG_LINES, BLOG_SUBTITLE, HOME_SECTOR_NAMES, upgradeHomepageCopy } from './homepageContent';
 import { PageConfig, SectionInstance } from '../types';
 
@@ -622,8 +623,8 @@ export const ALL_SYSTEM_PAGES: PageConfig[] = [
       metaKeywords: 'endüstriyel tarım, tarım ürünleri, defne yaprağı, kekik, adaçayı, baharat tedariği, Eximera Trade',
       canonicalUrl: 'https://eximeratrade.com/endustriyel-tarim-urunleri',
       ogTitle: 'Endüstriyel Tarım Sourcing Çözümleri | EXIMERA',
-      ogDescription: 'Fitosaniter ve nem kontrollü, SGS denetimli premium tıbbi aromatik bitki ve endüstriyel baharat tedariği.',
-      ogImage: '/images/og-tarim.jpg',
+      ogDescription: TARIM_SEO.description,
+      ogImage: '/images/tarim-botanical-hero.webp',
       twitterCard: 'summary_large_image',
       robotsTxt: 'User-agent: *\nAllow: /endustriyel-tarim-urunleri',
       sitemapEnabled: true

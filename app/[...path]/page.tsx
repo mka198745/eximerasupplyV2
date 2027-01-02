@@ -1,3 +1,8 @@
+import {
+  isTarimPath,
+  TARIM_CANONICAL,
+  TARIM_SEO,
+} from "../../src/components/landing/tarim/tarimCatalog";
 /**
  * EXIMERA — Catch-all page (App Router).
  *
@@ -10,14 +15,28 @@ import type { Metadata } from "next";
 import { additionalSectorForPath } from "../../src/shared/additionalProductSectors";
 import AppShell from "../AppShell";
 
-/** Metadata only for the five new category routes; other routes retain existing behavior. */
+/** Metadata for agriculture and the five new categories; other routes retain existing behavior. */
 export async function generateMetadata({
   params,
 }: {
   params: Promise<{ path: string[] }>;
 }): Promise<Metadata> {
   const { path } = await params;
-  const sector = additionalSectorForPath("/" + path.join("/"));
+  const pathname = "/" + path.join("/");
+  if (isTarimPath(pathname))
+    return {
+      title: TARIM_SEO.title,
+      description: TARIM_SEO.description,
+      alternates: { canonical: TARIM_CANONICAL },
+      openGraph: {
+        title: TARIM_SEO.title,
+        description: TARIM_SEO.description,
+        url: TARIM_CANONICAL,
+        type: "website",
+        images: ["https://eximeratrade.com/images/tarim-botanical-hero.webp"],
+      },
+    };
+  const sector = additionalSectorForPath(pathname);
   if (!sector) return {};
   return {
     title: `${sector.labelTr} | Eximera Supply Chain`,

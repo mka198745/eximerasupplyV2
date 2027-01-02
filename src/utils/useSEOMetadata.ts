@@ -1,3 +1,4 @@
+import { isTarimPath, TARIM_SEO } from '../components/landing/tarim/tarimCatalog';
 import { additionalSectorForPath } from '../shared/additionalProductSectors';
 import { databaseState } from './databaseState';
 import { useEffect } from 'react';
@@ -96,23 +97,28 @@ export function useSEOMetadata(pathname: string, pagesState?: PageConfig[]) {
 
     // OpenGraph Tags
     const ogTitle = seo.ogTitle || seo.metaTitle;
-    const ogDesc = seo.ogDescription || seo.metaDescription;
+    // Replace only the old built-in unverified claim, preserving custom CMS metadata.
+    const legacyTarimDescription = 'Fitosaniter ve nem kontrollü, SGS denetimli premium tıbbi aromatik bitki ve endüstriyel baharat tedariği.';
+    const ogDesc = isTarimPath(currentPath) && seo.ogDescription === legacyTarimDescription
+      ? TARIM_SEO.description : seo.ogDescription || seo.metaDescription;
+    const ogImage = isTarimPath(currentPath) && seo.ogImage === '/images/og-tarim.jpg'
+      ? '/images/tarim-botanical-hero.webp' : seo.ogImage;
     const ogUrl = seo.canonicalUrl || window.location.href;
 
     updateMetaTag('property', 'og:title', ogTitle);
     updateMetaTag('property', 'og:description', ogDesc);
     updateMetaTag('property', 'og:url', ogUrl);
     updateMetaTag('property', 'og:type', 'website');
-    if (seo.ogImage) {
-      updateMetaTag('property', 'og:image', seo.ogImage);
+    if (ogImage) {
+      updateMetaTag('property', 'og:image', ogImage);
     }
 
     // Twitter Tags
     updateMetaTag('name', 'twitter:card', seo.twitterCard || 'summary_large_image');
     updateMetaTag('name', 'twitter:title', ogTitle);
     updateMetaTag('name', 'twitter:description', ogDesc);
-    if (seo.ogImage) {
-      updateMetaTag('name', 'twitter:image', seo.ogImage);
+    if (ogImage) {
+      updateMetaTag('name', 'twitter:image', ogImage);
     }
 
   }, [pathname, pagesState]);

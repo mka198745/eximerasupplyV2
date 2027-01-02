@@ -2,11 +2,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { DEFAULT_HEADER } from "../src/wxm/data/defaultConfig.ts";
-import { TARIM_PRODUCTS } from "../src/components/landing/tarim/tarimData.ts";
-import {
-  EMPTY_FILTERS,
-  filterBotanicals,
-} from "../src/components/landing/tarim/tarimCatalog.ts";
+import { GROUPS } from "../src/components/landing/tarim/tarimCatalog.ts";
 const base = process.env.SMOKE_BASE_URL || "http://localhost:3000";
 assert(["localhost", "127.0.0.1"].includes(new URL(base).hostname));
 const require = createRequire(
@@ -111,10 +107,28 @@ try {
   const { page, context } = await setup();
   const root = page.locator("#tarim-page-root");
   assert.equal(await root.getByRole("heading", { level: 1 }).count(), 1);
-  assert.equal(
-    await root.locator("[data-tarim-product]").count(),
-    TARIM_PRODUCTS.length,
-  );
+  async function assertRemoved(scope) {
+    assert.equal(
+      await scope
+        .locator(
+          "#tarim-urun-katalogu, .ta-comparison, #tarim-tedarik-sureci, #tarim-sss, [data-tarim-product]",
+        )
+        .count(),
+      0,
+    );
+    assert.equal(await scope.getByText(/02 \/|03 \/|04 \/|05 \//).count(), 0);
+    assert.equal(await scope.locator(".ta-group-grid article").count(), 3);
+    for (const href of await scope
+      .locator('a[href^="#"]')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")))) {
+      assert.equal(
+        await scope.locator(href).count(),
+        1,
+        `Dangling section link: ${href}`,
+      );
+    }
+  }
+  await assertRemoved(root);
   assert(
     await root
       .locator(".ta-hero-visual img")
@@ -136,81 +150,20 @@ try {
   });
   assert.deepEqual(accessibility, [], JSON.stringify(accessibility));
 
-  for (const [label, value] of [
-    ["Menşe", "india"],
-    ["Kullanım alanı", "cosmetics"],
-    ["Katalog belge etiketi", "halal-kosher"],
-  ]) {
-    await root.getByLabel(label, { exact: true }).selectOption(value);
-    const key =
-      label === "Menşe"
-        ? "origin"
-        : label === "Kullanım alanı"
-          ? "application"
-          : "certification";
-    assert.equal(
-      await root.locator("[data-tarim-product]").count(),
-      filterBotanicals({ ...EMPTY_FILTERS, [key]: value }).length,
-    );
-    await root
-      .getByRole("button", { name: "Filtreleri sıfırla", exact: true })
-      .first()
-      .click();
-  }
-  await root
-    .getByRole("button", { name: /3 ürünü inceleyin/ })
-    .first()
-    .click();
-  assert.equal(await root.locator("[data-tarim-product]").count(), 3);
-  await root.getByRole("button", { name: "Tüm ürünler", exact: true }).click();
-  const search = root.getByRole("searchbox", { name: "Ürün kataloğunda ara" });
-  await search.fill("IZMIR");
-  assert.equal(await root.locator("[data-tarim-product]").count(), 1);
-  await search.fill("TEST ONLY NO MATCH");
-  await root
-    .getByText("Bu kriterlerde ürün bulunamadı.", { exact: true })
-    .waitFor();
-  await root
-    .getByRole("button", { name: "Filtreleri sıfırla", exact: true })
-    .last()
-    .click();
-  await root
-    .locator(".ta-catalog-layout")
-    .screenshot({ path: "/tmp/tarim-catalog-desktop.png" });
-  const detail = root.getByRole("button", {
-    name: "İzmir Bilyeli Kekik — Ürün detayı",
-    exact: true,
-  });
-  await detail.click();
+  const trigger = root
+    .getByRole("button", { name: "Tedarik talebi oluştur", exact: true })
+    .first();
+  await trigger.click();
   let dialog = page.getByRole("dialog");
   await dialog.waitFor();
-  assert(
-    await dialog
-      .getByText(/doğrulanmış ölçüm veya parti analiz sonucu değildir/)
-      .isVisible(),
-  );
   await page.keyboard.press("Shift+Tab");
   assert(
     await dialog.evaluate((node) => node.contains(document.activeElement)),
   );
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
-  assert(await detail.evaluate((node) => node === document.activeElement));
-  await root
-    .getByRole("button", { name: "Ürün bulucuyu aç", exact: true })
-    .click();
-  dialog = page.getByRole("dialog");
-  await dialog
-    .getByRole("textbox", { name: "Ürün bulucuda ara" })
-    .fill("rosemary");
-  assert.equal(await dialog.locator(".ta-finder-results button").count(), 2);
-  await page.keyboard.press("Escape");
-  await root
-    .getByRole("button", {
-      name: "İzmir Bilyeli Kekik — Teklif iste",
-      exact: true,
-    })
-    .click();
+  assert(await trigger.evaluate((node) => node === document.activeElement));
+  await trigger.click();
   dialog = page.getByRole("dialog");
   const submittedBefore = writes.filter(
     (write) => write.path === "/api/storage/submissions",
@@ -226,6 +179,7 @@ try {
     ["company", "TEST ONLY Botanical Company"],
     ["name", "TEST ONLY Person"],
     ["email", "test-only@example.invalid"],
+    ["product", "TEST ONLY Botanical Ingredient"],
     ["quantity", "TEST ONLY 5 MT"],
     ["destination", "TEST ONLY destination"],
   ])
@@ -252,15 +206,18 @@ try {
   );
   assert.equal(submitted.length, 2);
   assert.equal(submitted[1].data.formId, "form-contact");
-  assert.equal(submitted[1].data.data.product, "İzmir Bilyeli Kekik");
+  assert.equal(
+    submitted[1].data.data.product,
+    "TEST ONLY Botanical Ingredient",
+  );
   assert.equal(submitted[1].data.data.privacyAcknowledged, "true");
   await page.keyboard.press("Escape");
-  await root.locator(".ta-faqs summary").first().click();
-  assert.equal(await root.locator(".ta-faqs details[open]").count(), 1);
   const schema = JSON.parse(
     await root.locator('script[type="application/ld+json"]').textContent(),
   );
-  assert.equal(schema.mainEntity.itemListElement.length, TARIM_PRODUCTS.length);
+  assert.equal(schema.mainEntity.itemListElement.length, GROUPS.length);
+  for (const entry of schema.mainEntity.itemListElement)
+    assert.equal(await root.locator(new URL(entry.url).hash).count(), 1);
   assert(!JSON.stringify(schema).includes("ratingValue"));
   assert(!JSON.stringify(schema).includes("sku"));
   await context.close();
@@ -274,10 +231,7 @@ try {
   ]) {
     const { page: p, context: c } = await setup(width, theme, language);
     await fits(p);
-    assert.equal(
-      await p.locator("[data-tarim-product]").count(),
-      TARIM_PRODUCTS.length,
-    );
+    await assertRemoved(p.locator("#tarim-page-root"));
     if (width === 1440) {
       await p.addScriptTag({ path: require.resolve("axe-core/axe.min.js") });
       const violations = await p.evaluate(async () =>
@@ -298,7 +252,17 @@ try {
       await p.screenshot({ path: "/tmp/tarim-dark-mobile.png" });
     if (width === 320)
       await p.screenshot({ path: "/tmp/tarim-light-mobile.png" });
-    await p.locator("[data-tarim-product] button").first().click();
+    await p
+      .locator("#tarim-page-root")
+      .getByRole("button", {
+        name:
+          language === "tr"
+            ? "Tedarik talebi oluştur"
+            : "Create a sourcing enquiry",
+        exact: true,
+      })
+      .first()
+      .click();
     const d = p.getByRole("dialog");
     await d.waitFor();
     assert(
@@ -332,7 +296,7 @@ try {
     JSON.stringify(writes),
   );
   console.log(
-    `PASS agriculture redesign: preserved 10 entries, filters/search/groups/empty state, details, focus trap/Escape/return, local finder, RFQ required fields + error retention + server receipt only, FAQs, safe schema, image, light/dark TR/EN, widths 1440/1024/768/600/390/320. All writes mocked; ${errors.length} known baseline React #418 reports separately observed.`,
+    `PASS agriculture redesign: requested sections absent, hero/3 groups/final CTA preserved, no dangling anchors or schema URLs, focus trap/Escape/return, RFQ required fields + error retention + server receipt only, safe schema, image, light/dark TR/EN, widths 1440/1024/768/600/390/320. All writes mocked; ${errors.length} known baseline React #418 reports separately observed.`,
   );
 } finally {
   await browser.close();

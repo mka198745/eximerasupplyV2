@@ -1,5 +1,19 @@
 # Endüstriyel Tarım Ürünleri — modern sayfa tasarımı
 
+## Son revizyon — bölümlerin kaldırılması
+
+Kullanıcı isteğiyle **02 / Hammadde Kataloğu**, **03 / Yakından Bakın**, **04 / Tedarik Yaklaşımımız** ve **05 / Merak Edilenler** sayfa çıktısından kaldırıldı. Aşağıdaki ilk tasarım açıklamaları tarihsel kapsamı anlatır; katalog/karşılaştırma/süreç/SSS artık bu sayfada gösterilmez.
+
+- Giriş alanı, botanik görsel, 01 / Ürün Evreni ve sayfa sonu talep alanı korunur.
+- Silinen bölümlere giden navigasyon bağlantıları temizlendi; girişteki keşif bağlantısı mevcut ürün gruplarına gider.
+- Ürün grupları artık kaldırılan kataloğu filtreleyen butonlar değil, aynı isim/açıklamaları taşıyan tanıtım kartlarıdır. Ürün verileri ve diğer sayfalar silinmedi.
+- Yalnız kaldırılan katalogdan açılabilen detay/ürün bulucu kodları ve bunlara ait state kaldırıldı. Mevcut gerçek kayıt yapan talep formu korunur.
+- JSON-LD yalnız görünür üç grubu ve gerçek sayfa çapalarını listeler; olmayan ürün çapaları kaldırıldı.
+- **PASS:** TypeScript, production build, diff; mevcut geçici DB talep sözleşmesi testi; güncellenen tarayıcı testiyle dört bölümün yokluğu, kalan alanlar, kırık çapa bulunmaması, RFQ, odak, TR/EN, açık/koyu, 320–1440px ve açık/koyu axe kontrolleri doğrulandı.
+- Bilinen React #418 bildirimi testte ayrıca raporlanır; genel hydration sorunu bu revizyonda değiştirilmedi. Gerçek API yazmaları mocklandı; canlı dağıtım yapılmadı, runtime DB dosyaları commit edilmedi.
+
+---
+
 ## Kapsam
 
 `/endustriyel-tarim-urunleri` sayfası yeniden tasarlandı. Türkçe karakterli mevcut alias ve sondaki `/` desteği korunur. Header, ana sayfa hero oranları, global CSS/breakpoint'ler, diğer landing/portal sayfaları ve veritabanı şeması değiştirilmedi.

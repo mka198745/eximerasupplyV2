@@ -3,6 +3,10 @@ import {
   ArrowUpRight,
   Boxes,
   Coffee,
+  Fish,
+  Leaf,
+  Nut,
+  CookingPot,
   Construction,
   Disc3,
   Factory,
@@ -20,6 +24,11 @@ import type { ProductSubmenuItem } from "../../wxm/types";
 import { cn } from "../../utils/cn";
 
 const icons: Record<string, LucideIcon> = {
+  "sec-baharatlar": CookingPot,
+  "sec-ekstraktlar": Leaf,
+  "sec-su-urunleri": Fish,
+  "sec-hindistan-cevizi": Nut,
+  "sec-tarim-emtialari": Wheat,
   "sec-kahve": Coffee,
   "sec-aktif-karbon": FlaskConical,
   "sec-tarim": Sprout,

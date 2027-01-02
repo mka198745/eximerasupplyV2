@@ -1,3 +1,4 @@
+import { additionalSectorForPath } from '../shared/additionalProductSectors';
 import { databaseState } from './databaseState';
 import { useEffect } from 'react';
 import { PageConfig } from '../wxm/types';
@@ -32,6 +33,21 @@ export function useSEOMetadata(pathname: string, pagesState?: PageConfig[]) {
     // The Buyer Portal is a login-required area — it manages its own SEO
     // (noindex, nofollow) inside the portal component.
     if ((pathname || window.location.pathname).startsWith('/portal')) return;
+
+    // Do not overwrite the new category metadata with the home-page fallback.
+    const sector = additionalSectorForPath(pathname || window.location.pathname);
+    if (sector) {
+      const title = `${sector.labelTr} | Eximera Supply Chain`;
+      const url = `https://eximeratrade.com${sector.href}`;
+      document.title = title;
+      updateMetaTag('name', 'description', sector.desc || '');
+      updateLinkTag('canonical', url);
+      updateMetaTag('property', 'og:title', title);
+      updateMetaTag('property', 'og:description', sector.desc || '');
+      updateMetaTag('property', 'og:url', url);
+      updateMetaTag('property', 'og:type', 'website');
+      return;
+    }
 
     let pages: PageConfig[] = DEFAULT_PAGES;
     if (pagesState && pagesState.length > 0) {

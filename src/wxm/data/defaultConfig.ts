@@ -1,3 +1,4 @@
+import { PRODUCT_MENU_CATALOG_VERSION } from "../../shared/productMenuUpgrade";
 import { SYSTEM_PRODUCT_SUBMENU_ITEMS as DEFAULT_PRODUCT_SUBMENU_ITEMS } from "../../shared/systemSectors";
 import { ThemeConfig, HeaderConfig, FooterConfig, PageConfig, MediaItem, FormConfig, FormSubmission, AuditLog, AnalyticsConfig, RoleConfig } from '../types';
 import { ALL_SYSTEM_PAGES } from './allSystemPages';
@@ -166,6 +167,7 @@ export const DEFAULT_HEADER: HeaderConfig = {
   ourProductsLabelTr: 'Ürünlerimiz',
   ourProductsHref: '/urunlerimiz',
   productSubmenuItems: DEFAULT_PRODUCT_SUBMENU_ITEMS,
+  productMenuCatalogVersion: PRODUCT_MENU_CATALOG_VERSION,
   showBuyerPortal: true,
   buyerPortalLabel: 'Portal',
   buyerPortalLabelTr: 'PORTAL',

@@ -1,5 +1,7 @@
 # WXM — Ürünlerimiz mega menü yönetimi
 
+> Güncel katalog genişletmesi: [Beş yeni alt sekme](URUNLERIMIZ-YENI-ALT-SEKMELER.md). Güncel varsayılanlar 18 sektör kartı + Tüm Sektörler (19 kayıt); aşağıdaki ilk aşama test sayıları tarihsel kapsama aittir.
+
 ## Kapsam ve kullanım
 
 Admin / WXM Yönetim Portalı → Üst & Alt Bilgi → Ürünlerimiz Alt Sekmeleri.

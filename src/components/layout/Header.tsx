@@ -1,3 +1,4 @@
+import { additionalSectorForPath } from '../../shared/additionalProductSectors';
 import { databaseState, persistPreference } from '../../utils/databaseState';
 /**
  * Header — Sticky, transparent-to-dark header with mega menu support
@@ -163,7 +164,7 @@ export function Header() {
   // Active page helpers
   const isHomeActive = pathname === '/' || pathname === '';
 
-  const isProductsActive = pathname.startsWith('/urunlerimiz') ||
+  const isProductsActive = !!additionalSectorForPath(pathname) || pathname.startsWith('/urunlerimiz') ||
                            decodeURIComponent(pathname).startsWith('/ürünlerimiz') ||
                            pathname.startsWith('/products') ||
                            pathname.startsWith('/tum-sektorler') ||

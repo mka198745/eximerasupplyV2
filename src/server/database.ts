@@ -1,3 +1,4 @@
+import { migrateProductMenu } from './productMenuMigration';
 /**
  * EXIMERA — Modüler Veritabanı Engine Abstraction
  *
@@ -2153,6 +2154,8 @@ async function seedAllStores(main: DBStore, wxm: DBStore, portal: DBStore): Prom
   if (process.env.WXM_ADMIN_USERNAME && process.env.WXM_ADMIN_PASSWORD && !(await main.db.prepare('SELECT id FROM users LIMIT 1').get())) {
     await main.createAdmin(process.env.WXM_ADMIN_USERNAME, process.env.WXM_ADMIN_PASSWORD);
   }
+  // Add only missing new menu categories once; SQLite/MySQL share this WXM-only path.
+  await migrateProductMenu(wxm);
   // Marka logosu v2 göçü: eski varsayılan logoUrl'ler yeni sürümlü dosyalara
   // yönlendirilir (tarayıcı önbelleği eski görseli servis etmesin; özel URL'ler korunur).
   const headerRow = await wxm.get('wxm_header');

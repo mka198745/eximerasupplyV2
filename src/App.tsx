@@ -29,6 +29,8 @@ import { Blog } from './components/blog/Blog';
 import { FloatingQuotePopup } from './components/sections/FloatingQuotePopup';
 import { BecomeSalesPartner } from './components/sections/BecomeSalesPartner';
 import { BecomeSupplier } from './components/sections/BecomeSupplier';
+import { ProductCategoryPage } from './components/products/ProductCategoryPage';
+import { additionalSectorForPath } from './shared/additionalProductSectors';
 import ProductsPage from './components/products/ProductsPage';
 import TumSektorlerPage from './components/products/TumSektorlerPage';
 import TarimLandingPage from './components/landing/TarimLandingPage';
@@ -284,6 +286,8 @@ export default function App() {
                       pathname === '/about-us' ||
                       pathname === '/about-us/';
 
+  const additionalProductSector = additionalSectorForPath(pathname);
+
   const isProductsPage = pathname.startsWith('/urunlerimiz') ||
                          decodeURIComponent(pathname).startsWith('/ürünlerimiz') ||
                          pathname.startsWith('/products');
@@ -438,7 +442,9 @@ export default function App() {
   // İş portalları (Talep 28 — P0): /uretici/:sektor? ve /hizmet/:sektor?
   const workPortalRoute = parseWorkPortalPath(pathname);
 
-  const activePageId = isBlogPage
+  const activePageId = additionalProductSector
+    ? `page-${additionalProductSector.id}`
+    : isBlogPage
     ? 'page-blog'
     : isSupplierPage
     ? 'page-supplier'
@@ -523,7 +529,7 @@ export default function App() {
 
       {/* Main content */}
       <main id="main-content">
-        {(activeSections.length > 0 || (activePageId === 'page-home' && activePageConfig)) && !isSupplierPage && !isSalesPartnerPage && !isTarimLandingPage && !isMetalLandingPage && !isKimyaLandingPage && !isPlastikLandingPage && !isGubreLandingPage && !isKaucukLandingPage && !isYapiMalzemeleriLandingPage && !isCimentoLandingPage && !isMermerLandingPage && !isKlinkerLandingPage && !isKahveLandingPage && !isAktifKarbonLandingPage && !isTumSektorlerPage && !isBlogPage && !isPrivacyPage && !isTermsPage && !isCookiePage && !isContactPage && !isAboutPage ? (
+        {(activeSections.length > 0 || (activePageId === 'page-home' && activePageConfig)) && !additionalProductSector && !isSupplierPage && !isSalesPartnerPage && !isTarimLandingPage && !isMetalLandingPage && !isKimyaLandingPage && !isPlastikLandingPage && !isGubreLandingPage && !isKaucukLandingPage && !isYapiMalzemeleriLandingPage && !isCimentoLandingPage && !isMermerLandingPage && !isKlinkerLandingPage && !isKahveLandingPage && !isAktifKarbonLandingPage && !isTumSektorlerPage && !isBlogPage && !isPrivacyPage && !isTermsPage && !isCookiePage && !isContactPage && !isAboutPage ? (
           activeSections.map((sec: any) => {
             if (sec.id === 'sec-hero-home') return <Hero key={sec.id} mode="default" />;
             if (sec.id === 'sec-gateway-home') return <GatewayCards key={sec.id} />;
@@ -559,6 +565,8 @@ export default function App() {
             <BecomeSupplier />
           ) : isSalesPartnerPage ? (
             <BecomeSalesPartner />
+          ) : additionalProductSector ? (
+            <ProductCategoryPage sector={additionalProductSector} />
           ) : isTarimLandingPage ? (
             <TarimLandingPage />
           ) : isMetalLandingPage ? (

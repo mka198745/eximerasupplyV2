@@ -1,5 +1,7 @@
 # Header — Ürünlerimiz mega menüsü
 
+> Güncel katalog genişletmesi: [Beş yeni alt sekme](URUNLERIMIZ-YENI-ALT-SEKMELER.md). Güncel varsayılanlar 18 sektör kartı + Tüm Sektörler (19 kayıt); aşağıdaki ilk aşama test sayıları tarihsel kapsama aittir.
+
 ## Kapsam
 
 İlk aşamada yalnız public header'ın Ürünlerimiz alt menüsü ve ilgili gezinme kontrolleri yenilendi. Portal ekranları, ürün/sektör kataloğu, URL'ler, DB şeması, API, ana sayfa hero oranları ve dağıtım ayarları değiştirilmedi.

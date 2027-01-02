@@ -129,6 +129,8 @@ export interface HeaderConfig {
   ourProductsLabelTr?: string;
   ourProductsHref?: string;
   productSubmenuItems?: ProductSubmenuItem[];
+  /** Additive product menu upgrade marker; preserves later deletions. */
+  productMenuCatalogVersion?: number;
   showBuyerPortal?: boolean;
   buyerPortalLabel?: string;
   buyerPortalLabelTr?: string;

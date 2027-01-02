@@ -1274,7 +1274,7 @@ export function HeaderFooterBuilderView({
                     Ürünlerimiz Alt Sekmeleri Yönetimi
                   </h3>
                   <p className="text-[11px] text-slate-500 mt-1 max-w-xl">
-                    Yeni mega menüdeki sektör kartlarını, iki dilde açıklamalarını ve bağlantılarını yönetin. Aktif/pasif, sıralama, ekleme, silme ve sıfırlama kontrolleri aynı şekilde çalışır. “Tüm Sektörler” kaydı menünün solundaki ana bağlantıdır.
+                    Yeni mega menüdeki sektör kartlarını, iki dilde açıklamalarını ve bağlantılarını yönetin. Baharatlar, Ekstraktlar, Su Ürünleri, Hindistan Cevizi Bazlı Ürünler ve Tarım Emtiaları da aynı listeden yönetilir. Aktif/pasif, sıralama, ekleme, silme ve sıfırlama kontrolleri aynı şekilde çalışır. “Tüm Sektörler” kaydı menünün solundaki ana bağlantıdır.
                   </p>
                 </div>
                 

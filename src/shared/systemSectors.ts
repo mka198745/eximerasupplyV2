@@ -1,3 +1,4 @@
+import { ADDITIONAL_PRODUCT_SECTORS } from "./additionalProductSectors";
 import type { ProductSubmenuItem } from "../wxm/types";
 
 /** Existing system product/industry catalog. Navigation and producer registration share IDs. */
@@ -156,6 +157,7 @@ export const SYSTEM_PRODUCT_SUBMENU_ITEMS: ProductSubmenuItem[] = [
     descEn:
       "Raw cotton, polyester staple fiber, spun yarns and technical textiles.",
   },
+  ...ADDITIONAL_PRODUCT_SECTORS,
 ];
 
 /** The all-sectors navigation link is not an industry. */

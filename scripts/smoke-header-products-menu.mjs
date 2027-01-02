@@ -132,7 +132,7 @@ try {
   );
   await fits(page, panel.locator("[data-product-navigation=desktop]"));
   const links = panel.getByRole("link");
-  assert.equal(await links.count(), 14);
+  assert.equal(await links.count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length);
   for (const item of DEFAULT_PRODUCT_SUBMENU_ITEMS)
     assert.equal(
       await panel.locator(`a[href="${item.href}"]`).count(),
@@ -232,7 +232,7 @@ try {
     await hamburger.click();
     const menu = p.locator("[data-product-navigation=mobile]");
     await menu.waitFor({ state: "visible" });
-    assert.equal(await menu.getByRole("link").count(), 14);
+    assert.equal(await menu.getByRole("link").count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length);
     await menu.scrollIntoViewIfNeeded();
     await fits(p, menu);
     const first = menu.locator('a[href="/endustriyel-tarim-urunleri"]');
@@ -360,7 +360,7 @@ try {
     JSON.stringify(writes),
   );
   console.log(
-    "PASS public product menu: desktop 1440/1024 + scaled tablet 768, mobile 320/390/600, dark/light and TR/EN, hover/click/keyboard/Escape/focus/outside dismissal, no header shift or clipped links, 14 preserved destinations, active state and real navigation, CMS labels/custom links/badges/descriptions/hide flags and safe text; no new JS error types (known baseline React #418 reported separately), all preference writes mocked.",
+    "PASS public product menu: desktop 1440/1024 + scaled tablet 768, mobile 320/390/600, dark/light and TR/EN, hover/click/keyboard/Escape/focus/outside dismissal, no header shift or clipped links, 19 destinations (14 preserved + 5 new categories), active state and real navigation, CMS labels/custom links/badges/descriptions/hide flags and safe text; no new JS error types (known baseline React #418 reported separately), all preference writes mocked.",
   );
 } finally {
   await browser.close();

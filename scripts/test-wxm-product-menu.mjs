@@ -92,7 +92,19 @@ try {
   );
   await preview.locator('[data-product-navigation="desktop"]').waitFor();
   const rows = page.locator("[data-submenu-item]");
-  assert.equal(await rows.count(), 14);
+  assert.equal(await rows.count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length);
+  for (const item of DEFAULT_PRODUCT_SUBMENU_ITEMS.slice(-5)) {
+    const addedRow = page.locator(`[data-submenu-item="${item.id}"]`);
+    assert.equal(
+      await addedRow.getByLabel("Türkçe Başlık", { exact: true }).inputValue(),
+      item.labelTr,
+    );
+    assert.equal(await preview.locator(`a[href="${item.href}"]`).count(), 1);
+    await addedRow.getByTitle("Sekmeyi Pasife Al").click();
+    assert.equal(await preview.locator(`a[href="${item.href}"]`).count(), 0);
+    await addedRow.getByTitle("Sekmeyi Aktife Al").click();
+    await preview.locator(`a[href="${item.href}"]`).waitFor();
+  }
   const id = await rows.nth(1).getAttribute("data-submenu-item");
   const row = page.locator(`[data-submenu-item="${id}"]`);
   const href = await row.getByLabel("Bağlantı", { exact: true }).inputValue();
@@ -153,10 +165,10 @@ try {
   await page
     .getByRole("button", { name: "Alt Sekmeyi Ekle", exact: true })
     .click();
-  assert.equal(await rows.count(), 15);
+  assert.equal(await rows.count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length + 1);
   await preview.locator('a[href="/test-only"]').waitFor();
   await rows.last().getByTitle("Bu Alt Sekmeyi Sil").click();
-  assert.equal(await rows.count(), 14);
+  assert.equal(await rows.count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length);
   await page.getByRole("button", { name: "Sıfırla", exact: true }).click();
   await page
     .getByRole("button", { name: "Evet, Sıfırla", exact: true })
@@ -164,7 +176,7 @@ try {
   await preview
     .getByText("TEST ONLY sector", { exact: true })
     .waitFor({ state: "detached" });
-  assert.equal(await rows.count(), 14);
+  assert.equal(await rows.count(), DEFAULT_PRODUCT_SUBMENU_ITEMS.length);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
     path: "/tmp/wxm-product-menu-mobile.png",

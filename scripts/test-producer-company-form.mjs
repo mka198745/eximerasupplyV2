@@ -23,7 +23,7 @@ try {
   const { DEFAULT_PRODUCT_SUBMENU_ITEMS } =
     await import("../src/wxm/data/defaultConfig.ts");
   assert.equal(DEFAULT_PRODUCT_SUBMENU_ITEMS, SYSTEM_PRODUCT_SUBMENU_ITEMS);
-  assert.equal(PRODUCER_INDUSTRY_SECTORS.length, 13);
+  assert.equal(PRODUCER_INDUSTRY_SECTORS.length, 18);
   assert(!PRODUCER_INDUSTRY_SECTORS.some((item) => item.id === "sec-all"));
   assert.deepEqual(
     parseProducerIndustrySectors(["sec-metal", "sec-metal", "sec-textile"]),
@@ -191,7 +191,7 @@ try {
     { industrySectors: ["TEST_ONLY_UNKNOWN"] },
     { industrySectors: ["fabrika"] },
     { industrySectors: ["sec-all"] },
-    { industrySectors: Array(14).fill("sec-metal") },
+    { industrySectors: Array(PRODUCER_INDUSTRY_SECTORS.length + 1).fill("sec-metal") },
     ...PRODUCER_COMPANY_FIELDS.map(({ key, maxLength }) => ({
       [key]: "x".repeat(maxLength + 1),
     })),
@@ -386,7 +386,7 @@ try {
     count,
   );
   console.log(
-    "PASS producer company: shared 13-sector catalog, multi-select JSON readback, invalid sector IDs/types rejected, firm type unchanged, legacy/idempotent migration, full-field persistence/readback, old clients, generated/custom password, validation, duplicates, RBAC, tenant-safe draft profile, no automatic approval/documents, service schema/API separation, safe audit, owner-failure compensation.",
+    "PASS producer company: shared 18-sector catalog, multi-select JSON readback, invalid sector IDs/types rejected, firm type unchanged, legacy/idempotent migration, full-field persistence/readback, old clients, generated/custom password, validation, duplicates, RBAC, tenant-safe draft profile, no automatic approval/documents, service schema/API separation, safe audit, owner-failure compensation.",
   );
 } finally {
   if (server) await new Promise((resolve) => server.close(resolve));
